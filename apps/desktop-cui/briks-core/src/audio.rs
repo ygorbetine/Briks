@@ -18,6 +18,13 @@ use webrtc::track::track_remote::TrackRemote;
 
 pub const RATE: u32 = 48_000;
 pub const FRAME: usize = 960; // 20 ms
+/// pacotes "atrasados" seguidos (25 = 0,5 s) a partir dos quais a sequência é tratada como reiniciada
+pub(crate) const LATE_RESYNC: u32 = 25;
+/// Conta mais um pacote atrasado; `true` = a sequência recuou de vez e o receptor deve recomeçar dela.
+pub(crate) fn late_resync(late: &mut u32) -> bool {
+    *late += 1;
+    if *late >= LATE_RESYNC { *late = 0; true } else { false }
+}
 // Os buffers por peer guardam ESTÉREO intercalado (E, D): a voz (mono) entra duplicada, o áudio da transmissão entra em estéreo.
 const PRIME: usize = FRAME * 3 * 2; // 60 ms antes de começar a tocar
 /// Áudio de transmissão ("peer#screen"): 100 ms antes de começar a tocar. A imagem da transmissão sai com a reprodução suavizada
@@ -314,13 +321,23 @@ impl Audio {
         let gen = SINK_GEN.fetch_add(1, Ordering::Relaxed);
         self.sinks.lock().unwrap().insert(peer.clone(), Sink { gen, ..Default::default() });
         let mut expect: Option<u16> = None;
+        let mut late = 0u32;
         let mut spk = Speaker::default();
         let mut pcm = vec![0.0f32; FRAME * ch];
         while let Ok((pkt, _)) = track.read_rtp().await {
             let seq = pkt.header.sequence_number;
             if let Some(e) = expect {
                 let d = seq.wrapping_sub(e) as i16;
-                if d < 0 { continue; } // atrasado/duplicado
+                if d < 0 {
+                    // atrasado/duplicado — mas se a sequência recuou de vez (emissor reiniciou o áudio, servidor reescreveu), seguir
+                    // descartando deixaria só este ouvinte sem som até reconectar: depois de LATE_RESYNC seguidos, recomeça daqui
+                    if !late_resync(&mut late) { continue; }
+                    expect = None;
+                }
+                else { late = 0; }
+            }
+            if let Some(e) = expect {
+                let d = seq.wrapping_sub(e) as i16;
                 if d > 0 {
                     // perda de d pacotes: PLC nos primeiros, FEC (dentro deste pacote) no último
                     let lost = (d as usize).min(4);
@@ -728,6 +745,16 @@ impl Drop for MicTest { fn drop(&mut self) { self.stop(); } }
 #[cfg(test)]
 mod unit {
     use super::*;
+
+    /// Sequência que recua de vez: os primeiros atrasados são descartados, o 25º manda recomeçar.
+    #[test]
+    fn late_packets_resync_after_a_burst() {
+        let mut late = 0;
+        for _ in 0..LATE_RESYNC - 1 { assert!(!late_resync(&mut late)); }
+        assert!(late_resync(&mut late));
+        assert_eq!(late, 0);
+        assert!(!late_resync(&mut late));
+    }
 
     /// Nivelador: voz baixa sobe (até 3x), voz alta fica como está, silêncio não é levantado.
     #[test]

@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.10", {
+        "Transmissão: o som da transmissão não fica mais mudo só para uma pessoa; se a faixa de áudio reiniciar, quem ouve volta a receber o som sozinho, sem precisar reconectar.",
+        NULL } },
     { "1.6.9", {
         "Sobreposição: a posição, o tamanho e o liga/desliga das miniaturas de transmissão agora ficam salvos por pessoa e valem na próxima vez que ela transmitir, mesmo depois de sair e reentrar na sala.",
         NULL } },
