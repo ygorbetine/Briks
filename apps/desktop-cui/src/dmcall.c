@@ -30,6 +30,7 @@ static void rnd_hex(char *o, int n) {
     for (int i = 0; i < n; i++) { if (rand_s(&v)) v = (unsigned)GetTickCount64() * 2654435761u + (unsigned)i; o[i] = H[v & 15]; }
     o[n] = 0;
 }
+void friends_banner_text(const char *text);   /* ui_friends.c */
 static void say(app_state_t *s, const char *t) { snprintf(s->notice, sizeof s->notice, "%s", t); call_toast(t); }
 
 void dmcall_log(const char *text) {
@@ -129,7 +130,8 @@ bool dmcall_event(app_state_t *s, const char *ev, const jval *j) {
     if (!strcmp(kind, "ginv") && !gone) {
         const char *gn = json_str(d, "name", "um grupo"), *iv = json_str(d, "inviter", f->name);
         char t[200]; snprintf(t, sizeof t, "%s convidou você para %s", iv[0] ? iv : f->name, gn);
-        notify_post(s, NT_INFO, NULL, "Briks", t); say(s, t);
+        notify_post(s, NT_REQUEST, NULL, "Briks", t); say(s, t);   /* como "quer ser seu amigo": avisa até em chamada, com o Briks em segundo plano */
+        if (s->screen != SCREEN_CALL) friends_banner_text(t);   /* com o Briks em foco: faixa no topo da conversa (a bolha do sistema só sai em segundo plano) */
         chat_dm_wake(s, fp);   /* abre o canal direto para o cartão chegar */
         dmcall_log("sinal ginv de amigo: aviso mostrado, abrindo canal direto");
     }

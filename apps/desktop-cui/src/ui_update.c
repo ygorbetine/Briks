@@ -69,6 +69,10 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.11", {
+        "Convite de grupo: quando não dá para criar ou enviar o convite, o Briks agora mostra o motivo numa janela (antes o botão parecia não fazer nada).",
+        "Convite de grupo: quem é convidado recebe o aviso do mesmo jeito que um pedido de amizade, até durante uma chamada; quem convida vê a confirmação de envio.",
+        NULL } },
     { "1.6.10", {
         "Transmissão: o som da transmissão não fica mais mudo só para uma pessoa; se a faixa de áudio reiniciar, quem ouve volta a receber o som sozinho, sem precisar reconectar.",
         NULL } },

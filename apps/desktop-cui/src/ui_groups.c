@@ -16,6 +16,7 @@
 #include <commdlg.h>
 #include "core.h"
 #include "ginvite.h"
+#include "dmcall.h"
 #include "sons.h"
 
 static void new_id(char *out, size_t cap) {
@@ -244,12 +245,21 @@ static char *snap_build(const app_state_t *s, const group_t *g, long long versio
     return b.p;
 }
 
+/* Falha ao gerar/enviar o convite: antes ia só para `s->notice`, que a tela do grupo nunca mostra (o botão parecia morto). Agora abre a janela
+ * "Convite do grupo" com o motivo e registra no rede.log. */
+static void ginv_fail(app_state_t *s, const char *fmt, const char *a) {
+    char m[240]; snprintf(m, sizeof m, fmt, a ? a : "");
+    snprintf(s->ginv_err, sizeof s->ginv_err, "%s", m); snprintf(s->notice, sizeof s->notice, "%s", m);
+    free(s->ginv_code); s->ginv_code = NULL; s->ginv_wait = false; s->ginv_open = true;
+    char lg[300]; snprintf(lg, sizeof lg, "convite de grupo: falhou: %s", m); dmcall_log(lg);
+}
+
 static void group_publish(app_state_t *s, int gi, bool want_code) {   /* pede ao core para assinar o estado atual do grupo (só dono/administrador) */
     group_t *g = &s->groups[gi];
-    if (!g->can_moderate) { snprintf(s->notice, sizeof s->notice, "Só o dono e os administradores podem gerar o código do grupo."); return; }
+    if (!g->can_moderate) { ginv_fail(s, "Só o dono e os administradores podem gerar o convite do grupo.", NULL); return; }
     long long ver = 0; free(stored_snap(g, &ver));
     char why[120]; char *snap = snap_build(s, g, ver + 1, why, sizeof why);
-    if (!snap) { snprintf(s->notice, sizeof s->notice, "Grupo só neste computador por enquanto: %s.", why); return; }
+    if (!snap) { ginv_fail(s, "Não foi possível assinar o grupo: %s.", why); return; }
     if (want_code) s->ginv_wait = true;
     send_obj("group.sign", snap, NULL, NULL); free(snap);
 }
@@ -380,19 +390,19 @@ void groups_core_event(app_state_t *s, const jval *j, const char *ev) {
     if (strcmp(ev, "group.result")) return;
     const char *op = json_str(j, "op", ""); const jval *okv = json_get(j, "ok"); const bool ok = okv && okv->type == J_BOOL && okv->b;
     if (!strcmp(op, "sign")) {
-        if (!ok) { snprintf(s->notice, sizeof s->notice, "Não foi possível assinar o grupo: %s", json_str(j, "message", "erro")); s->ginv_wait = false; return; }
+        if (!ok) { if (s->ginv_wait) ginv_fail(s, "Não foi possível assinar o grupo: %s", json_str(j, "message", "erro")); else { snprintf(s->notice, sizeof s->notice, "Não foi possível assinar o grupo: %s", json_str(j, "message", "erro")); dmcall_log("grupo: assinar falhou"); } return; }
         sbuf b = { 0 }; dump(&b, json_get(j, "snapshot"));
         pend_add(1, json_str(j, "group_id", ""), b.p);
         send_obj("group.send", b.p, NULL, NULL);   /* quem está na sala e é membro recebe agora */
         free(b.p);
         ginvite_signed(s, json_str(j, "group_id", ""), json_str(json_get(j, "snapshot"), "name", ""), json_str(j, "code", ""));   /* "Convidar amigo": o cartão segue pela DM (fila local) */
-        if (s->ginv_wait) { s->ginv_short[0] = 0; s->ginv_short_st = 0; s->ginv_short_msg[0] = 0; s->ginv_wait = false; free(s->ginv_code); s->ginv_code = _strdup(json_str(j, "code", "")); s->ginv_open = s->ginv_code != NULL; }
+        if (s->ginv_wait) { s->ginv_err[0] = 0; s->ginv_short[0] = 0; s->ginv_short_st = 0; s->ginv_short_msg[0] = 0; s->ginv_wait = false; free(s->ginv_code); s->ginv_code = _strdup(json_str(j, "code", "")); s->ginv_open = s->ginv_code != NULL; }
     } else if (!strcmp(op, "code")) {
         static bool retried;   /* o estado guardado do grupo foi recusado: assina o estado atual uma vez e tenta de novo; se falhar, mostra o motivo */
         if (!ok && !retried && s->active_group >= 0 && s->active_group < s->group_count) { retried = true; group_publish(s, s->active_group, true); return; }
-        if (!ok) { retried = false; snprintf(s->notice, sizeof s->notice, "Não foi possível gerar o código do grupo: %s", json_str(j, "message", "erro")); return; }
+        if (!ok) { retried = false; ginv_fail(s, "Não foi possível gerar o código do grupo: %s", json_str(j, "message", "erro")); return; }
         retried = false;
-        if (ok) { s->ginv_short[0] = 0; s->ginv_short_st = 0; s->ginv_short_msg[0] = 0; free(s->ginv_code); s->ginv_code = _strdup(json_str(j, "code", "")); s->ginv_open = s->ginv_code != NULL; }
+        if (ok) { s->ginv_err[0] = 0; s->ginv_short[0] = 0; s->ginv_short_st = 0; s->ginv_short_msg[0] = 0; free(s->ginv_code); s->ginv_code = _strdup(json_str(j, "code", "")); s->ginv_open = s->ginv_code != NULL; }
     } else if (!strcmp(op, "verify")) {
         const bool invite = !strcmp(json_str(j, "tag", ""), "invite");
         if (!ok) { if (invite) { snprintf(s->join_err, sizeof s->join_err, "%s", json_str(j, "message", "Convite inválido.")); ginvite_verified(s, "", false, json_str(j, "message", "")); } return; }   /* de um peer, "versão antiga" é normal: silêncio */
@@ -495,10 +505,11 @@ static bool is_member(const group_t *g, const char *id) { for (int i = 0; i < g-
 static void add_member(app_state_t *s, int gi, const person_t *p, bool invite) {
     group_t *g = &s->groups[gi];
     if (!g->can_moderate || g->nm >= GROUP_MAX_MEMBERS || is_member(g, p->id)) {
-        snprintf(s->notice, sizeof s->notice, !g->can_moderate ? "Só o dono e os administradores podem convidar para o grupo." : is_member(g, p->id) ? "%s já está no grupo." : "O grupo já está cheio.", p->name);
+        char m[160]; snprintf(m, sizeof m, !g->can_moderate ? "Só o dono e os administradores podem convidar para o grupo." : is_member(g, p->id) ? "%s já está no grupo." : "O grupo já está cheio.", p->name);
+        if (invite) ginv_fail(s, "%s", m); else snprintf(s->notice, sizeof s->notice, "%s", m);
         return;
     }
-    if (s->busy) { snprintf(s->notice, sizeof s->notice, "Aguarde a operação em andamento terminar e convide de novo."); return; }   /* antes: adicionava na lista e saía sem salvar nem avisar */
+    if (s->busy) { if (invite) ginv_fail(s, "%s", "Aguarde a operação em andamento terminar e convide de novo."); else snprintf(s->notice, sizeof s->notice, "Aguarde a operação em andamento terminar e convide de novo."); return; }   /* antes: adicionava na lista e saía sem salvar nem avisar */
     gmember_t *m = &g->m[g->nm++]; memset(m, 0, sizeof *m); snprintf(m->id, sizeof m->id, "%s", p->id); snprintf(m->name, sizeof m->name, "%s", p->name);
     snprintf(m->fp, sizeof m->fp, "%s", p->fp); snprintf(m->jwk, sizeof m->jwk, "%s", p->jwk);
     if (invite) { for (int i = 0; i < s->friend_count; i++) if (!strcmp(s->friends[i].id, p->id)) { ginvite_expect(p->id, g->id); break; } }   /* amigo: o convite também vai pela conversa */
@@ -773,6 +784,11 @@ void groups_dialogs(cui_ctx *ui, app_state_t *s) {
         }
     }
     cui_dialog(ui, "Convite do grupo", &s->ginv_open, .width = 460.0f) {
+        if (s->ginv_err[0] && !s->ginv_code) {   /* não deu para gerar: diz o motivo em vez de abrir vazio */
+            cui_text(ui, "Não foi possível criar o convite.", .font = CUI_FONT_MEDIUM, .size = 14);
+            cui_text(ui, s->ginv_err, .size = 12.5f, .color = CUI_RGB(0xf5d9a0), .width = CUI_FILL);
+            cui_dialog_footer(ui) { if (cui_button(ui, "Fechar", .variant = CUI_BUTTON_SECONDARY)) { s->ginv_open = false; s->ginv_err[0] = 0; } }
+        } else {
         cui_text(ui, "Mande este código para a pessoa convidada. Ele é assinado por você e só funciona para quem está na lista de membros.", .size = 12.5f, .color = B_MUTED);
         char head[64] = ""; if (s->ginv_code) snprintf(head, sizeof head, "%.40s…", s->ginv_code);
         if (s->ginv_short_st == 2) {   /* código curto pronto: grande, fácil de ditar */
@@ -791,6 +807,7 @@ void groups_dialogs(cui_ctx *ui, app_state_t *s) {
         cui_text(ui, "Convite longo (funciona até sem internet, só para quem está na lista):", .size = 12, .color = B_MUTED);
         cui_text(ui, head, .size = 12, .color = B_MUTED, .nowrap = true);
         cui_dialog_footer(ui) { if (cui_button(ui, "Copiar convite longo", .variant = CUI_BUTTON_SECONDARY, .icon = CUI_ICON_COPY) && s->ginv_code) set_clip(s->ginv_code); }
+        }
     }
     int gi = s->active_group; group_t *g = (gi >= 0 && gi < s->group_count) ? &s->groups[gi] : NULL;
     if (!g) { s->chan_open = s->members_open = s->gren_open = s->gleave_open = g_ren_open = g_del_open = g_memrm_open = false; return; }

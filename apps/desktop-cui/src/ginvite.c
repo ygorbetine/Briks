@@ -17,6 +17,7 @@
 #include <time.h>
 #include <windows.h>
 
+void friends_banner_text(const char *text);   /* ui_friends.c */
 #define PFX "briks-invite:1|"
 #define NINV 64
 #define EXPIRE_S (7 * 24 * 3600)   /* um convite recebido vale 7 dias */
@@ -127,6 +128,7 @@ void ginvite_signed(app_state_t *s, const char *gid, const char *gname, const ch
     char wire[300]; snprintf(wire, sizeof wire, PFX "%s|%s|%s", gid, n, iv);   /* texto curto assinado; o código vai em campo próprio (package) */
     if (strlen(code) <= 45000 && chat_dm_post(s, fi, wire, code)) {
         snprintf(s->notice, sizeof s->notice, "Convite enviado a %s. Aguardando a entrega…", s->friends[fi].name);
+        { char bn[100]; snprintf(bn, sizeof bn, "Convite enviado a %s", s->friends[fi].name); friends_banner_text(bn); }   /* confirmação visível (o notice não aparece na tela do grupo) */
         char key[96]; ginv_key(key, sizeof key, gid, s->friends[fi].id);
         dmcall_signal_ginv(s, &s->friends[fi], gid, n, iv, key);   /* avisa pela caixa de chegada, sem depender do canal direto */
         dmcall_log("convite de grupo: sinal ginv enviado e mensagem na fila");
