@@ -177,6 +177,9 @@ pub fn limit_wav_peak(b: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub fn sha256_hex(b: &[u8]) -> String { crate::filetransfer::hex(&Sha256::digest(b)) }
+/// Autor do som no catálogo: até 12 caracteres, sem controles (regra de `group_sync::check_sounds`).
+pub fn short_by(by: &str) -> String { by.chars().filter(|c| !c.is_control()).take(12).collect() }
+
 pub fn valid_hash(h: &str) -> bool { h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) }
 
 pub fn clean_name(s: &str) -> Option<String> {
@@ -277,6 +280,7 @@ impl Store {
     }
 
     /// Valida o arquivo e o guarda. Sem `scope`/nome o item não entra no índice (só cache).
+    /// `by` guarda só os 12 primeiros caracteres da impressão digital: é o limite que `group_sync::check_sounds` aceita no catálogo assinado.
     pub fn import_bytes(&mut self, raw: &[u8], name: &str, emoji: &str, scope: &str, by: &str) -> Result<Item> {
         if !valid_scope(scope) { return Err(anyhow!("destino inválido")); }
         let Some(name) = clean_name(name) else { return Err(anyhow!("dê um nome ao som")) };
@@ -291,7 +295,7 @@ impl Store {
         }
         if self.count(scope) >= limit { return Err(anyhow!("limite de {limit} sons atingido")); }
         self.write_file(&hash, p.format.ext(), bytes)?;
-        let it = Item { hash, name, emoji: clean_emoji(emoji), scope: scope.into(), by: by.into(), size: bytes.len() as u64, dur_ms: p.dur_ms, fmt: p.format.ext().into(), fav: false, uses: 0, last_ms: 0, added_ms: now_ms() };
+        let it = Item { hash, name, emoji: clean_emoji(emoji), scope: scope.into(), by: short_by(by), size: bytes.len() as u64, dur_ms: p.dur_ms, fmt: p.format.ext().into(), fav: false, uses: 0, last_ms: 0, added_ms: now_ms() };
         self.items.push(it.clone());
         self.save();
         Ok(it)
@@ -604,6 +608,18 @@ mod tests {
         assert!(pk <= PEAK_CEIL + 0.001 && pk > PEAK_CEIL - 0.01, "pico {pk}");
         assert!(limit_wav_peak(&wav(500, 0.3)).is_none(), "som baixo não muda");
         assert_eq!(probe(&l).unwrap().dur_ms, 500, "a duração se mantém");
+    }
+
+    /// A impressão digital inteira (64 caracteres) entrava como autor e `check_sounds` recusava o catálogo: o grupo não assinava nem gerava convite.
+    #[test]
+    fn author_is_cut_to_what_the_group_catalog_accepts() {
+        let d = tmpdir("by");
+        let mut s = Store::open(&d);
+        let fp = "c4e6fef0cb9e3ac2911c9ec775fc66e069f8ba08aaa856ee4c32c58a56e12158";
+        let it = s.import_bytes(&wav(800, 0.4), "Som", "", "g:abc", fp).unwrap();
+        assert_eq!(it.by, &fp[..12]);
+        assert!(it.by.chars().count() <= 12);
+        assert_eq!(short_by("a\nb"), "ab");
     }
 
     #[test]

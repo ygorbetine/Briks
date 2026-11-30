@@ -14,6 +14,11 @@ int  ginvite_code_len(const char *id);                                         /
 int  ginvite_state(const char *id);                                             /* -1 se não conhece */
 int  ginvite_pending_from(const char *user_id);                                 /* convites pendentes (não expirados) deste amigo */
 int  ginvite_pending_total(void);
+/* lista dos convites recebidos esperando resposta (aba Pendentes de Amigos, ao lado dos pedidos de amizade) */
+typedef struct { char id[48], name[64], inviter[64], from[48]; bool has_code, busy; } ginv_item_t;
+int  ginvite_pending_list(ginv_item_t *out, int max);
+void ginvite_accept_id(app_state_t *s, const char *id);                        /* Entrar: mesma conferência (group.verify) do cartão */
+void ginvite_decline_id(const char *id);                                       /* Recusar */
 void ginvite_expect(const char *friend_user, const char *gid);                  /* "Convidar": envia pela DM assim que o core assinar o grupo */
 void ginvite_set_code(const char *id, const char *code);                     /* chat.invite: pacote estruturado do convite recebido */
 void ginvite_acked(const char *id);                                       /* chat.ack: o cartão enviado chegou */

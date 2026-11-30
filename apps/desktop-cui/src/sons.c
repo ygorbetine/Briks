@@ -218,8 +218,10 @@ static void send_scoped(const char *cmd, const son_t *x, const char *more) {
 static bool removed_here(const char *gid, const char *hash) { for (int i = 0; i < g_nrm; i++) if (!strcmp(g_rm[i].gid, gid) && !strcmp(g_rm[i].hash, hash)) return true; return false; }
 
 static void app_entry(char **buf, size_t *n, size_t *cap, bool *first, const char *h, const char *nm, const char *em, unsigned sz, unsigned d, const char *by) {
-    char en[160], ee[160], eb[160], t[600];
-    json_escape(nm, en, sizeof en); json_escape(em, ee, sizeof ee); json_escape(by, eb, sizeof eb);
+    char en[160], ee[160], eb[160], t[600], sb[13];
+    /* autor: só os 12 primeiros caracteres da impressão digital (o core recusa mais que isso: "autor de som inválido" impedia assinar o grupo e gerar convite) */
+    { size_t k = 0; for (; by && by[k] && k < 12 && (unsigned char)by[k] >= 0x20 && (unsigned char)by[k] < 0x7f; k++) sb[k] = by[k]; sb[k] = 0; }
+    json_escape(nm, en, sizeof en); json_escape(em, ee, sizeof ee); json_escape(sb, eb, sizeof eb);
     int k = snprintf(t, sizeof t, "%s{\"h\":\"%s\",\"n\":\"%s\",\"e\":\"%s\",\"s\":%u,\"d\":%u,\"b\":\"%s\"}", *first ? "" : ",", h, en, ee, sz, d, eb);
     if (k <= 0) return;
     if (*n + (size_t)k + 2 > *cap) { *cap = (*n + (size_t)k) * 2 + 64; *buf = realloc(*buf, *cap); }

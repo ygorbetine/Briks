@@ -7,6 +7,7 @@
 #include "core.h"
 #include "dmcall.h"
 #include "ppres.h"
+#include "ginvite.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -404,7 +405,29 @@ static void activity_tab(cui_ctx *ui, app_state_t *s) {
     if (!shown) empty_state(ui, CUI_ICON_USERS, "Nada acontecendo por enquanto", "Quando um amigo ficar online ou entrar na sua chamada, ele aparece aqui com o que está fazendo.");
 }
 
+static int pend_total(const app_state_t *s) { return s->pending_count + ginvite_pending_total(); }   /* pedidos de amizade + convites de grupo esperando resposta */
+
+static void group_invites_pending(cui_ctx *ui, app_state_t *s) {   /* convites de grupo recebidos: Entrar/Recusar aqui, como o Aceitar/Recusar dos pedidos de amizade */
+    ginv_item_t it[16]; const int n = ginvite_pending_list(it, 16); if (!n) return;
+    cui_text(ui, "CONVITES DE GRUPO", .size = 11, .color = B_MUTED);
+    for (int i = 0; i < n; i++) {
+        cui_push_id_int(ui, 9500 + i);
+        ROW_BEGIN(ui, NULL) {
+            briks_avatar(ui, it[i].inviter, row_narrow() ? 32 : 36, friend_photo(it[i].from));
+            cui_column(ui, .gap = 1, .width = CUI_FILL) {
+                cui_text(ui, it[i].name, .nowrap = true);
+                char sub[120]; snprintf(sub, sizeof sub, it[i].has_code ? "%s convidou você para este grupo" : "%s convidou você (o convite ainda está chegando…)", it[i].inviter);
+                cui_text(ui, sub, .size = 11.5f, .color = B_MUTED, .nowrap = true);
+            }
+            if (cui_icon_button(ui, CUI_ICON_CHECK, .variant = CUI_BUTTON_PRIMARY, .tooltip = "Entrar no grupo", .disabled = !it[i].has_code || it[i].busy, .loading = it[i].busy)) ginvite_accept_id(s, it[i].id);
+            if (cui_icon_button(ui, CUI_ICON_X, .tooltip = "Recusar")) ginvite_decline_id(it[i].id);
+        }
+        cui_pop_id(ui);
+    }
+}
+
 static void pending_tab(cui_ctx *ui, app_state_t *s) {
+    group_invites_pending(ui, s);
     if (s->pending_count) {
         cui_text(ui, "RECEBIDOS", .size = 11, .color = B_MUTED);
         for (int i = 0; i < s->pending_count; i++) {
@@ -441,7 +464,7 @@ static void pending_tab(cui_ctx *ui, app_state_t *s) {
             cui_pop_id(ui);
         }
     }
-    if (!s->pending_count && !s->outgoing_count) empty_state(ui, CUI_ICON_INBOX, "Nenhum pedido pendente", "Pedidos que você enviar ou receber aparecem aqui.");
+    if (!pend_total(s) && !s->outgoing_count) empty_state(ui, CUI_ICON_INBOX, "Nenhum pedido pendente", "Pedidos de amizade e convites de grupo aparecem aqui.");
 }
 
 static void blocked_tab(cui_ctx *ui, app_state_t *s) {
@@ -553,12 +576,13 @@ static void add_tab(cui_ctx *ui, app_state_t *s) {
 
 void friends_hub(cui_ctx *ui, app_state_t *s) {
     blocked_load(s);
+    const int ptot = pend_total(s);
     static const char *const tabs[] = { "Todos", "Online", "Pendentes", "Bloqueados", "Adicionar", "Atividade" };
-    char pend[24]; snprintf(pend, sizeof pend, "Pendentes %d", s->pending_count);
+    char pend[24]; snprintf(pend, sizeof pend, "Pendentes %d", ptot);
     static const char *const shorts[] = { "Todos", "Online", "Pend.", "Bloq.", "Novo", "Ativ." };
     const bool mid = g_panel_w >= 600, tiny = g_panel_w < 400;   /* largo: nomes inteiros; estreito: nomes curtos */
-    const char *items[6] = { tabs[0], tabs[1], s->pending_count ? pend : tabs[2], tabs[3], tabs[4], tabs[5] };
-    if (!mid) { items[0] = shorts[0]; items[1] = shorts[1]; items[2] = s->pending_count ? pend : shorts[2]; items[3] = shorts[3]; items[4] = shorts[4]; items[5] = shorts[5]; }
+    const char *items[6] = { tabs[0], tabs[1], ptot ? pend : tabs[2], tabs[3], tabs[4], tabs[5] };
+    if (!mid) { items[0] = shorts[0]; items[1] = shorts[1]; items[2] = ptot ? pend : shorts[2]; items[3] = shorts[3]; items[4] = shorts[4]; items[5] = shorts[5]; }
     g_hub_h = cui_get_rect(ui, cui_make_id(ui, "friends-hub")).h;
     cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .height = CUI_PX(56), .pad_left = 18, .pad_right = 18 + g_tools_w, .gap = 10, .align = CUI_ALIGN_CENTER, .bg = CUI_RGBA(0xffffff0a),
             .radius_tl = (int)g_th.panel_radius - 1, .radius_tr = (int)g_th.panel_radius - 1) {
@@ -575,9 +599,9 @@ void friends_hub(cui_ctx *ui, app_state_t *s) {
                     cui_box(ui, .id = "t", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(32), .radius = 12, .bg = on ? CUI_RGBA(0xffffff1c) : CUI_RGBA(0x00000000),
                             .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
                         cui_icon(ui, tab_icons[i], 16, on ? B_TEXT : B_MUTED);
-                        if (i == 2 && s->pending_count) cui_box(ui, .width = CUI_PX(32), .height = CUI_PX(32), .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_START, .pad = 4) { cui_box(ui, .width = CUI_PX(9), .height = CUI_PX(9), .radius = 5, .bg = B_DANGER); }   /* convite recebido esperando resposta */
+                        if (i == 2 && ptot) cui_box(ui, .width = CUI_PX(32), .height = CUI_PX(32), .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_START, .pad = 4) { cui_box(ui, .width = CUI_PX(9), .height = CUI_PX(9), .radius = 5, .bg = B_DANGER); }   /* convite recebido esperando resposta */
                     }
-                    if (briks_hover(ui, "t")) briks_tip(i == 2 && s->pending_count ? pend : tabs[i]);
+                    if (briks_hover(ui, "t")) briks_tip(i == 2 && ptot ? pend : tabs[i]);
                     if (briks_clicked(ui, "t")) s->friends_tab = i;
                     cui_pop_id(ui);
                 }
@@ -585,10 +609,10 @@ void friends_hub(cui_ctx *ui, app_state_t *s) {
         } else cui_tabs(ui, "friends-tabs", items, 6, &s->friends_tab, .variant = CUI_TABS_PILL, .full_width = true);
     }
     cui_separator(ui);
-    if (s->pending_count && s->friends_tab != 2) cui_box(ui, .width = CUI_FILL, .pad_x = 14, .pad_top = 10) {   /* convites recebidos: indicador vermelho com o número, leva aos pedidos */
+    if (ptot && s->friends_tab != 2) cui_box(ui, .width = CUI_FILL, .pad_x = 14, .pad_top = 10) {   /* convites recebidos: indicador vermelho com o número, leva aos pedidos */
         cui_box(ui, .id = "pend-ind", .dir = CUI_ROW, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 8, .radius = 14, .bg = B_A(B_DANGER, 0x24), .border = 1, .border_color = B_A(B_DANGER, 0x66), .align = CUI_ALIGN_CENTER) {
             cui_box(ui, .width = CUI_PX(8), .height = CUI_PX(8), .radius = 4, .bg = B_DANGER);
-            cui_textf(ui, s->pending_count == 1 ? "%d pedido de amizade para responder" : "%d pedidos de amizade para responder", s->pending_count);
+            cui_textf(ui, ptot == 1 ? "%d pedido para responder" : "%d pedidos para responder", ptot);
         }
         if (briks_clicked(ui, "pend-ind")) s->friends_tab = 2;
     }

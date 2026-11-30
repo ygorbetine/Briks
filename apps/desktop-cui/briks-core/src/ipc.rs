@@ -950,6 +950,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         tokio::spawn(async move { while let Some(e) = h.events.recv().await { if fwd.send((fpc.clone(), e)).await.is_err() { break; } } });
                         dm_seq += 1;
                         let knock = wake.map(|u| crate::dmlink::knock(RealtimeCfg::new(&url, &key), &u, &my_fp));
+                        crate::netlog::write(&format!("dm canal {}: abrindo (toque na caixa do amigo: {})", fp.chars().take(8).collect::<String>(), if knock.is_some() { "sim" } else { "nao" }));
                         dm_links.insert(fp.clone(), DmLink { cmd: h.cmd, knock, authed: false, seq: dm_seq });
                         out(&mut wr, json!({ "ev": "dm.state", "fp": fp, "state": "conectando" })).await?;
                     }
@@ -1033,6 +1034,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         }
                     }
                     MeshEvent::Peer { state, .. } => {
+                        crate::netlog::write(&format!("dm canal {}: {}", fp.chars().take(8).collect::<String>(), state));
                         if state == "autenticado" {
                             if let Some(l) = dm_links.get_mut(&fp) { l.authed = true; if let Some(k) = l.knock.take() { k.close().await; } }   // achou o amigo: o toque na caixa dele nao e mais preciso
                             flush_attach(&dm_links, &fp).await;   // o amigo apareceu: segue a fila de anexos

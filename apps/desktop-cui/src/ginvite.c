@@ -159,6 +159,18 @@ static void inv_accept(app_state_t *s, inv_t *e) {
     free(esc); free(b);
 }
 
+int ginvite_pending_list(ginv_item_t *out, int max) {
+    if (!g_loaded) load(); int n = 0;
+    for (int i = 0; i < NINV && n < max; i++) if (g_inv[i].used && g_inv[i].st == GINV_PENDING && !expired(&g_inv[i])) {
+        ginv_item_t *o = &out[n++]; const inv_t *e = &g_inv[i];
+        snprintf(o->id, sizeof o->id, "%s", e->id); snprintf(o->name, sizeof o->name, "%s", e->name); snprintf(o->inviter, sizeof o->inviter, "%s", e->inviter);
+        snprintf(o->from, sizeof o->from, "%s", e->from); o->has_code = e->code != NULL; o->busy = g_wait == i;
+    }
+    return n;
+}
+void ginvite_accept_id(app_state_t *s, const char *id) { inv_t *e = find(id); if (e && e->st == GINV_PENDING && g_wait < 0) inv_accept(s, e); }
+void ginvite_decline_id(const char *id) { inv_t *e = find(id); if (e && e->st == GINV_PENDING) mark(e, GINV_DECLINED); }
+
 /* ---- cartão no balão ---- */
 bool ginvite_card(cui_ctx *ui, app_state_t *s, const msg_t *m) {
     char gid[48], name[64], inv[64]; const char *code;

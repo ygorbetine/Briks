@@ -69,6 +69,11 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.12", {
+        "Convite de grupo: corrigido o erro \"autor de som inválido\" que impedia criar convite em grupos com sons no painel.",
+        "Convite de grupo: o convite recebido agora aparece em Amigos > Pendentes, com Entrar e Recusar, junto dos pedidos de amizade.",
+        "Conversa: o Briks passa a registrar no rede.log as etapas da conexão direta com o amigo, para achar por que mensagens ficam na fila.",
+        NULL } },
     { "1.6.11", {
         "Convite de grupo: quando não dá para criar ou enviar o convite, o Briks agora mostra o motivo numa janela (antes o botão parecia não fazer nada).",
         "Convite de grupo: quem é convidado recebe o aviso do mesmo jeito que um pedido de amizade, até durante uma chamada; quem convida vê a confirmação de envio.",
