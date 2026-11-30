@@ -387,12 +387,31 @@ impl Actor {
         self.rt.close().await;
     }
 
-    async fn emit(&self, e: MeshEvent) { let _ = self.ev.send(e).await; }
+    async fn emit(&self, e: MeshEvent) {
+        // diagnóstico: erros e estados de cada par ficam no rede.log (antes só chegavam à UI, que muitas vezes os ignora)
+        match &e {
+            MeshEvent::Error(m) => self.dlog(&format!("erro: {m}")),
+            MeshEvent::Peer { peer_id, state } => self.dlog(&format!("par {}: {state}", peer_id.chars().take(8).collect::<String>())),
+            _ => {}
+        }
+        let _ = self.ev.send(e).await;
+    }
+
+    /// Identificação curta da sala para o rede.log (o mesmo valor nos dois lados; não revela o nome da sala).
+    fn room_tag(&self) -> String { self.room_hash.chars().take(8).collect() }
+
+    /// Linha de diagnóstico desta sala no rede.log: "sala <tipo> <id curto>: <texto>".
+    fn dlog(&self, msg: &str) { crate::netlog::write(&format!("sala {} {}: {}", self.cfg.namespace, self.room_tag(), msg)); }
 
     async fn on_rt(&mut self, e: RtEvent) {
         match e {
-            RtEvent::Status(s) => { if let Some(msg) = s.strip_prefix("error: ") { self.emit(MeshEvent::Error(msg.to_string())).await; } }
+            RtEvent::Status(s) => {
+                // diagnóstico: estado da sinalização desta sala (antes ficava mudo quando o canal era recusado ou ficava reconectando)
+                self.dlog(&format!("sinalizacao {s}"));
+                if let Some(msg) = s.strip_prefix("error: ") { self.emit(MeshEvent::Error(msg.to_string())).await; }
+            }
             RtEvent::PeerJoined { peer_id, meta } => {
+                self.dlog(&format!("apareceu na presenca {} (na sala: {}, pares: {})", peer_id.chars().take(8).collect::<String>(), self.present.len() + 1, self.peers.len()));
                 self.present.insert(peer_id.clone());
                 self.joined.insert(peer_id.clone(), meta["joinedAt"].as_u64().unwrap_or(u64::MAX));
                 if self.blocked.contains(&peer_id) || self.peers.len() >= MAX_PEERS || self.peers.contains_key(&peer_id) { return; }
@@ -401,6 +420,7 @@ impl Actor {
                 if is_initiator(&self.cfg.local_peer, &peer_id) { self.start_offer(&peer_id, true).await; }
             }
             RtEvent::PeerLeft(p) => {
+                self.dlog(&format!("saiu da presenca {}", p.chars().take(8).collect::<String>()));
                 self.present.remove(&p);
                 self.joined.remove(&p);
                 self.peer_gone(&p).await;
@@ -410,14 +430,15 @@ impl Actor {
                 match self.validator.check(&payload, |p| present.contains(p), now_ms()) {
                     Ok(env) => self.on_signal(env).await,
                     Err(Reject::NotPresent) => {
+                        self.dlog(&format!("sinal de {} guardado (ainda nao esta na presenca)", payload["fromPeerId"].as_str().unwrap_or("?").chars().take(8).collect::<String>()));
                         // a oferta chegou antes da presença do remetente: antes era descartada (e ninguém reenviava, o par ficava sem conectar)
                         let now = now_ms();
                         self.pending_sig.retain(|(t, _)| now - *t <= PENDING_SIG_MS);
                         if self.pending_sig.len() >= PENDING_SIG_MAX { self.pending_sig.remove(0); }
                         self.pending_sig.push((now, payload));
                     }
-                    Err(Reject::Duplicate) | Err(Reject::SelfEcho) | Err(Reject::Target) | Err(Reject::Room) => {}
-                    Err(_) => {}
+                    Err(Reject::Duplicate) | Err(Reject::SelfEcho) | Err(Reject::Target) => {}
+                    Err(r) => self.dlog(&format!("sinal recusado: {r:?}")),
                 }
             }
         }
@@ -441,7 +462,7 @@ impl Actor {
         let stalled: Vec<String> = self.peers.iter()
             .filter(|(id, p)| now - p.born > STALL_MS && !p.proven && p.pc.connection_state() != RTCPeerConnectionState::Connected && self.present.contains(*id) && is_initiator(&self.cfg.local_peer, id))
             .map(|(k, _)| k.clone()).collect();
-        for id in stalled { self.drop_for_reconnect(&id).await; }
+        for id in stalled { self.dlog(&format!("par {} parado sem conectar: refazendo", id.chars().take(8).collect::<String>())); self.drop_for_reconnect(&id).await; }
     }
 
     /// Fecha a conexão do par e agenda `Reconnect` (usado quando a conexão falhou ou nunca saiu de "negociando").
@@ -551,6 +572,7 @@ impl Actor {
         let recv_cam = Arc::new(RecvState::default());
         let pc = self.new_pc(peer_id, gen, recv.clone(), recv_cam.clone()).await?;
         let polite = !is_initiator(&self.cfg.local_peer, peer_id);
+        self.dlog(&format!("par {} criado ({})", peer_id.chars().take(8).collect::<String>(), if polite { "espera a oferta" } else { "oferece" }));
         self.peers.insert(peer_id.into(), Peer { pc, gen, polite, making_offer: false, ignore_offer: false, pending_ice: vec![], dc: None, fp: None, jwk: None, my_nonce: String::new(), proven: false, sent_proof: false, name: String::new(), vsender: [None, None], recv_v2: false, fec_dc: None, csender: None, asender: false, reneg_pending: false, recv_slots: false, recv, recv_cam, vcodecs: vec!["h264".into()], born: now_ms(), caps_known: false });
         Ok(())
     }
@@ -590,7 +612,7 @@ impl Actor {
         if let Some(p) = self.peers.get_mut(peer_id) { p.making_offer = false; }
         if let Some(dc) = dc_new { self.wire_dc(peer_id, gen, &dc); }
         match res {
-            Ok(o) => self.send_signal("webrtc.offer", peer_id, json!({ "sdp": o })).await,
+            Ok(o) => { self.dlog(&format!("oferta enviada a {}", peer_id.chars().take(8).collect::<String>())); self.send_signal("webrtc.offer", peer_id, json!({ "sdp": o })).await }
             Err(e) => self.emit(MeshEvent::Error(format!("offer: {e}"))).await,
         }
     }
@@ -601,6 +623,7 @@ impl Actor {
         if !self.peers.contains_key(&from) {
             if self.peers.len() >= MAX_PEERS || self.add_peer(&from).await.is_err() { return; }
         }
+        if env.kind != "webrtc.ice-candidate" { self.dlog(&format!("sinal {} recebido de {}", env.kind, from.chars().take(8).collect::<String>())); }
         match env.kind.as_str() {
             "webrtc.offer" => {
                 let Ok(sdp) = serde_json::from_value::<RTCSessionDescription>(env.payload["sdp"].clone()) else { return };
@@ -1431,7 +1454,7 @@ impl Actor {
                 { let (itx, id) = (self.itx.clone(), peer.clone()); dc.on_open(Box::new(move || { let (itx, id) = (itx.clone(), id.clone()); Box::pin(async move { let _ = itx.send(Internal::DcOpen { peer: id, gen }).await; }) })); }
                 if let Some(p) = self.peers.get_mut(&peer) { p.dc = Some(dc); }
             }
-            Internal::DcOpen { peer, gen } => { if self.gen_ok(&peer, gen) { self.send_challenge(&peer).await; } }
+            Internal::DcOpen { peer, gen } => { if self.gen_ok(&peer, gen) { self.dlog(&format!("canal de dados aberto com {}", peer.chars().take(8).collect::<String>())); self.send_challenge(&peer).await; } }
             Internal::DcMsg { peer, gen, text } => { if self.gen_ok(&peer, gen) { self.on_dc_text(&peer, &text).await; } }
         }
     }
@@ -1491,6 +1514,8 @@ impl Actor {
                 if !identity::verify(&jwk, &canon, sig) { self.emit(MeshEvent::Error("prova de identidade inválida".into())).await; return; }
                 p.fp = Some(identity::fingerprint(&jwk)); p.jwk = Some(jwk); p.proven = true; p.my_nonce.clear();
                 p.name = v["displayName"].as_str().unwrap_or("").chars().take(64).collect();
+                let fp8: String = p.fp.as_deref().unwrap_or("").chars().take(8).collect();
+                self.dlog(&format!("identidade de {fp8} comprovada"));
                 self.after_auth(peer).await;
             }
             "chat.message" => {
