@@ -86,7 +86,7 @@ pub fn watch_inbox(cfg: RealtimeCfg, my_user_id: &str, my_fp: String, tx: mpsc::
                 continue;
             }
             if let RtEvent::PeerJoined { peer_id, meta } = &e {
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                let now = crate::clock::now_ms_u64();
                 if let Some((fp, kind, data)) = read_signal(meta, &my_fp, &my_user, now) {
                     crate::netlog::write(&format!("sinal {kind} recebido de {}", &fp[..fp.len().min(8)]));
                     if live.len() < 64 && live.insert(peer_id.clone(), (fp.clone(), kind.clone(), data.clone())).is_none() {

@@ -391,7 +391,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                                     if let Some(a) = &au { a.set_mic_muted(mic_muted); a.set_deaf(deafened); a.apply_cfg(&audio_cfg); }
                                     // Padrão: chat/status/presença/expulsão pelas data channels do próprio LiveKit (sem teto de peers). BRIKS_SFU_MESH=1: híbrido com a malha P2P (até 5).
                                     let with_mesh = std::env::var("BRIKS_SFU_MESH").map(|v| v == "1").unwrap_or(false);
-                                    let dcfg = if with_mesh { None } else { Some(crate::sfudata::DataCfg { identity: id.clone(), name: name.clone(), room_hash: secure_room_id(&ns, &room), owner_fp: v["owner_fp"].as_str().map(String::from), joined_at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }) };
+                                    let dcfg = if with_mesh { None } else { Some(crate::sfudata::DataCfg { identity: id.clone(), name: name.clone(), room_hash: secure_room_id(&ns, &room), owner_fp: v["owner_fp"].as_str().map(String::from), joined_at: crate::clock::now_ms_u64() }) };
                                     match try_sfu_with(sc, &accounts, &ns, &room, au.clone().zip(au_rx), dcfg, probe.take()).await {
                                         Ok(h) if !with_mesh => {
                                             // SFU puro: sem malha nem Realtime. O peer_id local é a identidade no SFU.
@@ -459,7 +459,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         if let Some(c) = mesh_cmd.take() { let _ = c.send(MeshCmd::Close).await; }
                         local_peer = uuid::Uuid::new_v4().to_string();
                         let topic = topic_name(&ns, &secure_room_id(&ns, &room));
-                        let joined_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                        let joined_at = crate::clock::now_ms_u64();
                         let (rt, mut rt_rx) = realtime::connect(RealtimeCfg::new(&url, &key), topic, local_peer.clone(), json!({ "peerId": local_peer, "joinedAt": joined_at, "clientVersion": "native-0.1" }));
                         let (st_tx, st_rx) = mpsc::channel::<String>(16);
                         let (fw_tx, fw_rx) = mpsc::channel(256);
@@ -602,7 +602,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         let ev = if sign {
                             match serde_json::from_value::<crate::group_sync::Snapshot>(v["snapshot"].clone()) {
                                 Ok(mut s) => {
-                                    s.ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                                    s.ts = crate::clock::now_ms_u64();
                                     match crate::group_sync::sign(&me, &mut s) {
                                         Ok(_) => json!({ "ev": "group.result", "op": "sign", "ok": true, "group_id": s.group_id, "snapshot": s, "code": crate::group_sync::to_code(&s) }),
                                         Err(e) => json!({ "ev": "group.result", "op": "sign", "ok": false, "group_id": s.group_id, "message": e.to_string() }),
@@ -648,7 +648,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         let me = match &identity { Some(i) => Some(i.clone()), None => load_or_create_identity(&cfg.data_dir).ok().map(Arc::new) };
                         let Some(me) = me else { out(&mut wr, json!({ "ev": "friend.result", "op": op, "ok": false, "message": "identidade indisponível" })).await?; continue };
                         identity = Some(me.clone());
-                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                        let now = crate::clock::now_ms_u64();
                         let ev = match op.as_str() {
                             "invite" => {
                                 let nonce = format!("{:016x}{:016x}", now, rand_core::RngCore::next_u64(&mut rand_core::OsRng));
@@ -887,7 +887,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                             continue;
                         }
                         let hold = Duration::from_secs(v["hold_s"].as_u64().unwrap_or(45).clamp(5, 900));
-                        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                        let ts = crate::clock::now_ms_u64();
                         let meta = crate::dmlink::signal_meta(&id, kind, &v["data"], ts, to);
                         if let Some(old) = signals.remove(&key) { old.close().await; }
                         if signals.len() >= 16 { if let Some(k) = signals.keys().next().cloned() { if let Some(o) = signals.remove(&k) { o.close().await; } } }
@@ -906,7 +906,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         tokio::spawn(async move {
                             for chunk in targets.chunks(4) {
                                 for to in chunk {
-                                    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                                    let ts = crate::clock::now_ms_u64();
                                     let meta = crate::dmlink::signal_meta(&id, kind, &json!({ "ack": ack }), ts, to);
                                     let _ = crate::dmlink::send_signal(RealtimeCfg::new(&url, &rkey), to, meta, Duration::from_secs(4));   // fecha sozinho depois de 4 s
                                 }
@@ -941,7 +941,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         }
                         let room = crate::identity::dm_channel(&my_fp, &fp);
                         let peer = uuid::Uuid::new_v4().to_string();
-                        let joined_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                        let joined_at = crate::clock::now_ms_u64();
                         let topic = topic_name("chat", &secure_room_id("chat", &room));
                         let (rt, rt_rx) = realtime::connect(RealtimeCfg::new(&url, &key), topic, peer.clone(), json!({ "peerId": peer, "joinedAt": joined_at, "clientVersion": "native-0.1" }));
                         let (ice_list, _) = crate::ice::load_with(&|k| std::env::var(k).ok(), &cfg.data_dir, &turn_rt.turn.servers());

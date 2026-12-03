@@ -50,6 +50,7 @@ mod annot;
 mod sons;
 mod sonsnet;
 mod share;
+mod clock;
 mod signaling;
 
 use anyhow::{anyhow, Result};

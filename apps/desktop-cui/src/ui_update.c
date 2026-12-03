@@ -69,6 +69,10 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.14", {
+        "Chamadas: o Briks não depende mais da hora do Windows. Quem estava com a hora ou o fuso errado ficava \"em outro universo\" e não via ninguém na sala; agora o app usa a hora do servidor.",
+        "Se o seu PC estiver com a hora errada, o rede.log passa a avisar a diferença.",
+        NULL } },
     { "1.6.13", {
         "Diagnóstico: o Briks passa a registrar no rede.log a conexão de cada sala (sinalização, quem aparece e sai, ofertas, erros e identidade), para achar por que dois amigos não se enxergam na chamada.",
         NULL } },

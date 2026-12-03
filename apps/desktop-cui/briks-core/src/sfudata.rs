@@ -101,7 +101,7 @@ fn hist_batches(msgs: Vec<ChatWire>) -> Vec<Vec<ChatWire>> {
     out
 }
 
-fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
+fn now_ms() -> i64 { crate::clock::now_ms() }
 
 /// JSON canônico assinado: array (sem ambiguidade de separador, mesmo com `|` no nome).
 fn canon(parts: Vec<Value>) -> String { serde_json::to_string(&Value::Array(parts)).expect("canônico") }

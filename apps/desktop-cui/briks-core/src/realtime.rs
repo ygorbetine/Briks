@@ -146,8 +146,14 @@ async fn session(cfg: &RealtimeCfg, topic: &str, peer_id: &str, meta: &mut Value
     let target = parse_target(&cfg.url)?;
     let io = tokio::time::timeout(Duration::from_secs(15), open_io(&target)).await.map_err(|_| anyhow!("tempo esgotado ao conectar ao Realtime"))??;
     let ws_url = format!("{}://{}:{}/realtime/v1/websocket?apikey={}&vsn=1.0.0", if target.tls { "wss" } else { "ws" }, target.host, target.port, cfg.anon_key);
-    let (ws, _) = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::client_async(ws_url, io)).await
+    let (ws, resp) = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::client_async(ws_url, io)).await
         .map_err(|_| anyhow!("tempo esgotado no handshake do Realtime"))?.map_err(|e| anyhow!("WebSocket recusado: {e}"))?;
+    // hora do servidor (cabeçalho Date): o app conta o tempo a partir dela, não do relógio do Windows (PC com hora/fuso errado)
+    if let Some(d) = resp.headers().get("date").and_then(|v| v.to_str().ok()) {
+        if let Some(skew) = crate::clock::sync_from_http_date(d) {
+            crate::netlog::write(&format!("relogio: o seu PC esta {} s {} da hora do servidor; o Briks usa a hora do servidor", skew.abs() / 1000, if skew > 0 { "adiantado" } else { "atrasado" }));
+        }
+    }
     let (mut sink, mut stream) = ws.split();
 
     let mut next_ref: u64 = 1;

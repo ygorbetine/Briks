@@ -7,7 +7,10 @@ use sha2::{Digest, Sha256};
 
 pub const NAMESPACES: [&str; 4] = ["room", "chat", "friend", "group"];
 pub const MAX_ENVELOPE_BYTES: usize = 64 * 1024;
+/// Diferença de relógio que vira aviso no rede.log (não recusa mais o sinal).
 pub const TIMESTAMP_WINDOW_MS: i64 = 120_000;
+/// Horário impossível (antes de 1970 ou depois de 2100): sinal lixo.
+pub const MAX_PLAUSIBLE_TS_MS: i64 = 4_102_444_800_000;
 pub const RATE_LIMIT_PER_MIN: usize = 240;
 pub const DEDUPE_CAP: usize = 2048;
 
@@ -57,12 +60,17 @@ pub struct Validator {
     seen: HashMap<String, i64>,
     order: VecDeque<String>,
     rate: HashMap<(String, String), VecDeque<i64>>,
+    skew: Option<(String, i64)>,
+    skew_noted: std::collections::HashSet<String>,
 }
 
 impl Validator {
     pub fn new(room_hash: &str, local_peer: &str) -> Self {
-        Validator { room_hash: room_hash.into(), local_peer: local_peer.into(), seen: HashMap::new(), order: VecDeque::new(), rate: HashMap::new() }
+        Validator { room_hash: room_hash.into(), local_peer: local_peer.into(), seen: HashMap::new(), order: VecDeque::new(), rate: HashMap::new(), skew: None, skew_noted: Default::default() }
     }
+
+    /// Último peer cujo relógio difere do nosso por mais de `TIMESTAMP_WINDOW_MS` (peer, diferença em ms: positivo = ele está atrasado). Uma vez por peer.
+    pub fn take_skew(&mut self) -> Option<(String, i64)> { self.skew.take() }
 
     /// `present` diz se o remetente está na Presence atual; `now_ms` é injetado para teste.
     pub fn check(&mut self, raw: &Value, present: impl Fn(&str) -> bool, now_ms: i64) -> Result<Envelope, Reject> {
@@ -93,8 +101,10 @@ impl Validator {
         if !present(&e.from_peer_id) {
             return Err(Reject::NotPresent);
         }
-        // saturating: o timestamp vem do peer; i64::MIN/MAX estouraria a subtração (pânico em debug, valor errado em release)
-        if now_ms.saturating_sub(e.timestamp).saturating_abs() > TIMESTAMP_WINDOW_MS {
+        // O relógio do outro PC NÃO decide mais se o sinal vale: um Windows com a hora errada (mais de 2 min) deixava os dois "em
+        // universos diferentes" (toda oferta/resposta era descartada em silêncio). Quem presta é o resto da validação (sala, destino,
+        // presença, id repetido, limite de taxa); a defesa contra repetição é o id já visto. Só horário impossível é recusado.
+        if e.timestamp <= 0 || e.timestamp > MAX_PLAUSIBLE_TS_MS {
             return Err(Reject::Clock);
         }
         if self.seen.contains_key(&e.message_id) {
@@ -111,6 +121,11 @@ impl Validator {
             return Err(Reject::Payload);
         }
         q.push_back(now_ms);
+        // diferença grande de relógio: anota uma vez por peer (vai para o rede.log) em vez de recusar
+        let skew = now_ms.saturating_sub(e.timestamp);
+        if skew.saturating_abs() > TIMESTAMP_WINDOW_MS && self.skew_noted.insert(e.from_peer_id.clone()) {
+            self.skew = Some((e.from_peer_id.clone(), skew));
+        }
         self.seen.insert(e.message_id.clone(), now_ms);
         self.order.push_back(e.message_id.clone());
         while self.order.len() > DEDUPE_CAP {
@@ -179,7 +194,8 @@ mod tests {
         assert_eq!(v.check(&env(M1, A, Some(A), &h, 1000), pa, 1000), Err(Reject::Target));
         assert_eq!(v.check(&env(M1, B, None, &h, 1000), |_| true, 1000), Err(Reject::SelfEcho));
         assert_eq!(v.check(&env(M1, A, Some(B), &h, 1000), |_| false, 1000), Err(Reject::NotPresent));
-        assert_eq!(v.check(&env(M1, A, Some(B), &h, 1000), pa, 1000 + TIMESTAMP_WINDOW_MS + 1), Err(Reject::Clock));
+        assert_eq!(v.check(&env(M1, A, Some(B), &h, 0), pa, 1000), Err(Reject::Clock));
+        assert_eq!(v.check(&env(M1, A, Some(B), &h, MAX_PLAUSIBLE_TS_MS + 1), pa, 1000), Err(Reject::Clock));
         assert_eq!(v.check(&env("nao-uuid", A, Some(B), &h, 1000), pa, 1000), Err(Reject::Uuid));
         let mut bad = env(M2, A, Some(B), &h, 1000); bad["version"] = json!(2);
         assert_eq!(v.check(&bad, pa, 1000), Err(Reject::Version));
@@ -189,6 +205,27 @@ mod tests {
         assert_eq!(v.check(&bad, pa, 1000), Err(Reject::Payload));
         let mut big = env(M2, A, Some(B), &h, 1000); big["payload"]["sdp"]["sdp"] = json!("x".repeat(MAX_ENVELOPE_BYTES));
         assert_eq!(v.check(&big, pa, 1000), Err(Reject::Size));
+    }
+
+    #[test]
+    fn a_wrong_clock_on_the_other_pc_does_not_drop_the_signal() {
+        let h = secure_room_id("room", "s");
+        let mut v = Validator::new(&h, B);
+        let now = 1_796_000_000_000i64;
+        // relógio dele 1 hora adiantado, 3 horas atrasado e 3 dias atrasado: todos aceitos
+        for (i, off) in [-3_600_000i64, 3 * 3_600_000, 3 * 86_400_000].iter().enumerate() {
+            let id = format!("66666666-0000-4000-8000-{i:012}");
+            assert!(v.check(&env(&id, A, Some(B), &h, now - off), |p| p == A, now).is_ok(), "offset {off}");
+        }
+        // o aviso sai uma vez por peer, com a diferença do primeiro sinal (ele estava 1 h adiantado: negativo)
+        assert_eq!(v.take_skew(), Some((A.to_string(), -3_600_000)));
+        assert_eq!(v.take_skew(), None);
+        // dentro da janela não há aviso
+        let mut v2 = Validator::new(&h, B);
+        assert!(v2.check(&env(M1, A, Some(B), &h, now - 5_000), |p| p == A, now).is_ok());
+        assert_eq!(v2.take_skew(), None);
+        // repetir o mesmo id continua barrado
+        assert_eq!(v2.check(&env(M1, A, Some(B), &h, now - 5_000), |p| p == A, now), Err(Reject::Duplicate));
     }
 
     #[test]

@@ -244,7 +244,7 @@ pub struct MeshHandle {
 }
 
 pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    crate::clock::now_ms()
 }
 
 pub fn spawn(cfg: MeshCfg, identity: Arc<Identity>, rt: Realtime, rt_events: mpsc::Receiver<RtEvent>) -> MeshHandle {
@@ -400,6 +400,13 @@ impl Actor {
     /// Identificação curta da sala para o rede.log (o mesmo valor nos dois lados; não revela o nome da sala).
     fn room_tag(&self) -> String { self.room_hash.chars().take(8).collect() }
 
+    /// Relógio do outro PC fora da janela: o sinal foi aceito mesmo assim; fica no rede.log para se saber que a hora de alguém está errada.
+    fn log_skew(&mut self) {
+        if let Some((p, ms)) = self.validator.take_skew() {
+            self.dlog(&format!("relogio de {} difere {} s do seu ({}); sinais aceitos mesmo assim", p.chars().take(8).collect::<String>(), ms.abs() / 1000, if ms > 0 { "o dele esta atrasado" } else { "o dele esta adiantado" }));
+        }
+    }
+
     /// Linha de diagnóstico desta sala no rede.log: "sala <tipo> <id curto>: <texto>".
     fn dlog(&self, msg: &str) { crate::netlog::write(&format!("sala {} {}: {}", self.cfg.namespace, self.room_tag(), msg)); }
 
@@ -428,7 +435,7 @@ impl Actor {
             RtEvent::Broadcast { event: _, payload } => {
                 let present = self.present.clone();
                 match self.validator.check(&payload, |p| present.contains(p), now_ms()) {
-                    Ok(env) => self.on_signal(env).await,
+                    Ok(env) => { self.log_skew(); self.on_signal(env).await }
                     Err(Reject::NotPresent) => {
                         self.dlog(&format!("sinal de {} guardado (ainda nao esta na presenca)", payload["fromPeerId"].as_str().unwrap_or("?").chars().take(8).collect::<String>()));
                         // a oferta chegou antes da presença do remetente: antes era descartada (e ninguém reenviava, o par ficava sem conectar)
@@ -452,7 +459,7 @@ impl Actor {
         self.pending_sig = rest;
         for (_, payload) in mine {
             let present = self.present.clone();
-            if let Ok(env) = self.validator.check(&payload, |p| present.contains(p), now_ms()) { self.on_signal(env).await; }
+            if let Ok(env) = self.validator.check(&payload, |p| present.contains(p), now_ms()) { self.log_skew(); self.on_signal(env).await; }
         }
     }
 

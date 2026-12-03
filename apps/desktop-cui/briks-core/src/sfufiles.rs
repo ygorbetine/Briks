@@ -20,7 +20,7 @@ use crate::mesh::MeshEvent;
 pub const SFU_MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 pub const SFU_CHUNK_BYTES: usize = 8 * 1024;
 
-fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
+fn now_ms() -> i64 { crate::clock::now_ms() }
 fn file_ev(v: Value) -> MeshEvent { MeshEvent::File(v) }
 
 #[derive(Default)]
