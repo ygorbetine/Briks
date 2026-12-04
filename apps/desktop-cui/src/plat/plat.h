@@ -88,6 +88,16 @@ void plat_sock_close(plat_sock s);
 bool plat_http_request(const char *host, int port, const char *method, const char *path, const char *headers,
                        const char *body, int *status, char **out_body);
 
+/* ---- serviços que dependem da janela/UI (Linux: plat/linux_ui.c, via CUI; Windows: o código Win32 fica nos próprios arquivos) ---- */
+typedef enum { PLAT_DLG_OPEN = 0, PLAT_DLG_SAVE = 1 } plat_dlg_kind;
+/* diálogo nativo de arquivo (zenity/kdialog). filter: extensões separadas por ';' ("png;jpg"). true = escolheu, caminho UTF-8 em out. */
+bool plat_file_dialog(plat_dlg_kind kind, const char *title, const char *filter_name, const char *filter, const char *default_name, char *out, size_t cap);
+/* área de transferência (texto UTF-8). plat_clipboard_bind liga ao CUI depois de criar a janela. */
+void plat_clipboard_bind(void (*set)(void *user, const char *utf8), const char *(*get)(void *user), void *user);
+bool plat_clipboard_set_text(const char *utf8);
+bool plat_clipboard_get_text(char *out, size_t cap);
+bool plat_open_url(const char *url_or_path);                      /* navegador/gerenciador padrão (xdg-open) */
+
 /* ---- som e notificação ---- */
 bool plat_play_wav(const void *data, size_t len);                 /* assíncrono, na memória */
 bool plat_notify(const char *title, const char *text);            /* notificação do sistema; false se indisponível */
