@@ -1,15 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(briks_desktop_cui C)
 if(NOT WIN32)
-  # A UI usa Win32 direto em ~60 dos 66 arquivos (janela, bandeja, atalhos, registro). O core (briks-core) já compila no Linux e a camada
-  # src/plat/ (plat.h + plat_posix.c) já cobre processo/pipes, HTTP, pastas XDG, config e som; o resto da UI ainda não está portado
-  # (docs/PORT-LINUX.md). Por isso, fora do Windows este CMake configura SÓ os testes puros (sem janela, sem CUI), e o executável completo
-  # continua recusado: -DBRIKS_LINUX_FULL=ON falha cedo em vez de dar 400 erros de "windows.h não encontrado".
-  option(BRIKS_LINUX_FULL "Tentar compilar o executável completo no Linux (ainda não suportado)" OFF)
-  if(BRIKS_LINUX_FULL)
-    message(FATAL_ERROR "A UI do Briks ainda só compila no Windows. Para o Linux só o core (apps/desktop-cui/briks-core) e os testes puros estão portados: veja apps/desktop-cui/docs/PORT-LINUX.md")
-  endif()
-  message(STATUS "Linux: configurando só os testes puros (executável completo ainda não portado)")
+  # Fora do Windows: os testes puros (sem janela, sem CUI) sempre; o executavel completo so com -DBRIKS_LINUX_FULL=ON (CUI com backend X11).
+  # A UI usa Win32 em varios arquivos; no Linux o que e portavel compila com o shim src/plat/compat/windows.h e o resto tem a versao Linux em
+  # src/plat/linux_ui.c + src/plat/linux_stubs.c (ver docs/PORT-LINUX.md: o que existe e o que ainda nao existe no Linux).
+  option(BRIKS_LINUX_FULL "Compilar o executavel completo (briks_cui) no Linux x86_64 (X11/GLX)" OFF)
+  message(STATUS "Linux: testes puros (executavel completo: -DBRIKS_LINUX_FULL=ON, X11)")
   enable_testing()
   find_package(Threads REQUIRED)
   function(briks_pure_test name)
@@ -25,6 +21,35 @@ if(NOT WIN32)
   briks_pure_test(briks_ppres_test tests/ppres_test.c)
   briks_pure_test(briks_plat_test tests/plat_test.c src/plat/plat_posix.c)
   target_link_libraries(briks_plat_test PRIVATE Threads::Threads)
+  if(BRIKS_LINUX_FULL)
+    include(FetchContent)
+    FetchContent_Declare(cui
+      GIT_REPOSITORY https://github.com/yappologistic/CUI.git
+      GIT_TAG        e8688b8fd85c7b07afbddbac5fc748a905c12be0
+      PATCH_COMMAND  ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/patches/apply.cmake")
+    set(CUI_PLATFORM x11 CACHE STRING "" FORCE)
+    set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(cui)
+    # Fora daqui, por serem Win32/GDI/Media Foundation do começo ao fim: winstate tray toastwin titlebar overlay_host hotkeys_win hotkeys_ovl
+    # firewall glass media_preview sons overlay (a versao Linux de cada interface esta em src/plat/linux_stubs.c).
+    add_executable(briks_cui src/main.c src/theme.c src/theme_cfg.c src/perf.c src/ui_auth.c src/ui_social.c src/ui_call.c src/app.c src/chat.c src/ginvite.c src/dmcall.c src/ui_history.c src/layout.c src/drag_stack.c src/drag_stack_ui.c src/dock.c src/script.c src/json.c src/backend.c src/core.c src/rtc.c src/profile.c src/msgui.c src/migrate.c src/update.c src/ui_update.c src/settings.c src/themes.c src/account.c src/ui_account.c src/ui_share.c src/ui_cam.c src/ui_voice.c src/hotkeys.c src/hotkeys_rt.c src/netdiag.c src/attach.c src/richtext.c src/ui_friends.c src/ui_groups.c src/notify.c src/storage.c src/settings_data.c src/callhist.c src/volume_ctl.c src/brick.c src/safety.c src/safety_ui.c src/nudge.c src/ppres.c src/intro.c src/annot.c src/board.c src/net_state.c src/accountx.c src/ui_nettest.c src/sons_util.c src/plat/plat_posix.c src/plat/linux_ui.c src/plat/linux_stubs.c)
+    target_include_directories(briks_cui PRIVATE src src/plat/compat)
+    set(BRIKS_VERSION "1.6.14" CACHE STRING "Versao do app")
+    target_compile_definitions(briks_cui PRIVATE BRIKS_APP_VERSION="${BRIKS_VERSION}")
+    target_compile_options(briks_cui PRIVATE -Wall -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers)
+    target_link_libraries(briks_cui PRIVATE cui m Threads::Threads ${CMAKE_DL_LIBS})
+    add_custom_command(TARGET briks_cui POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/login" $<TARGET_FILE_DIR:briks_cui>/assets/login
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/logo" $<TARGET_FILE_DIR:briks_cui>/assets/logo
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/intro" $<TARGET_FILE_DIR:briks_cui>/assets/intro
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses.txt" $<TARGET_FILE_DIR:briks_cui>/assets/licenses.txt)
+    # briks-core (cargo build --release em briks-core) ao lado do executavel
+    set(BRIKS_CORE_BIN "${CMAKE_CURRENT_SOURCE_DIR}/briks-core/target/release/briks-core" CACHE FILEPATH "Caminho do briks-core")
+    if(EXISTS "${BRIKS_CORE_BIN}")
+      add_custom_command(TARGET briks_cui POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BRIKS_CORE_BIN}" $<TARGET_FILE_DIR:briks_cui>/briks-core)
+    endif()
+  endif()
   return()
 endif()
 if(WIN32)
