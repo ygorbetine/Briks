@@ -72,6 +72,26 @@ Ordem no core: (1) data_dir XDG, (2) cfg nos módulos Windows-only com stubs que
 - `plat.h`: interface mínima (threads/mutex, aleatório, pastas XDG/AppData, config chave-valor, processo filho com pipes, TCP local, HTTP simples, som, notificação). `plat_win32.c` é o código antigo de `core.c`/`backend.c`/`storage.c` movido (Job Object, WinHTTP, Winsock, FindFirstFile); `plat_posix.c` usa fork/exec + pipes, sockets BSD (HTTP/1.1 com chunked, sem libcurl), getrandom, XDG, `notify-send` e `paplay`/`pw-play`/`aplay`.
 - `core.c`, `backend.c`, `storage.c` não incluem mais `windows.h`. Diferenças de comportamento no Windows: o ambiente da UI não guarda mais `BRIKS_LOCAL_TOKEN`/`BRIKS_DATA_DIR`/`BRIKS_PARENT_PID` depois de iniciar o filho (são restaurados).
 - Linux: o filho morre com a UI pelo stdin que fecha + `BRIKS_PARENT_PID` (não `PDEATHSIG`, que vale por thread). `plat_kill_orphans` só pega filhos do init/pai morto (não "subreaper").
-- CMake fora do Windows configura só os testes puros (richtext, sons_util, callhist+json, nudge, ppres, plat) e `-DBRIKS_LINUX_FULL=ON` ainda dá FATAL_ERROR. `safety_test` e `hotkey_test` ficam de fora (precisam do CUI / `hotkeys_win`).
+- CMake fora do Windows configura os testes puros (richtext, sons_util, callhist+json, nudge, ppres, plat); o executável completo veio depois (seção 6, `-DBRIKS_LINUX_FULL=ON`). `safety_test` e `hotkey_test` ficam de fora (precisam do CUI / `hotkeys_win`).
 - Sem Linux nesta máquina: `scripts/linux-ui-check.ps1` só compila (zig); **os testes não foram executados em Linux**. No Windows, `briks_plat_test` passa.
 - Ainda não migrados para `plat_*`: `update.c`, `winstate.c`, `notify.c`/`sons.c` (som), `account.c`, `ginvite.c`, `settings.c` e demais (ainda usam `MAX_PATH`/Win32).
+
+## 6. UI completa para Linux: compila e LIGA (não foi executada)
+**Estado verificado:** os 54 arquivos `.c` da UI que entram no build Linux + o `plat_posix.c` + a CUI (backend X11) compilam com zig (`x86_64-linux-gnu.2.31`)
+e **ligam num ELF de ~18 MB** (`libX11`, `libGL` por dlopen, glibc <= 2.29). Para repetir: `scripts/linux-ui-link.sh` (precisa de zig, da CUI com os patches e
+das cabeçalhos/`.so` do X11 do Ubuntu 20.04; veja o cabeçalho do script). Em Linux real: `cmake -DBRIKS_LINUX_FULL=ON` (CUI baixada pelo FetchContent, `libx11-dev`
+e `libgl-dev`). **Nada disso foi executado**: esta máquina não tem WSL2/virtualização (`VirtualizationFirmwareEnabled=False`), então não há como abrir a janela aqui.
+O Windows continua igual: `build.ps1` compila tudo e os testes sem janela passam (o `briks_smoke` só falha onde falta o `briks-desktop-backend.exe`).
+
+Como foi feito (o Windows nunca vê nada disso):
+- `src/plat/compat/windows.h` (+ forwarders) é um shim **só no include path do Linux**: tipos, tempo, arquivos, `SHGetFolderPathA` (XDG), `CRITICAL_SECTION`, `Interlocked*`,
+  arquivo mapeado (mmap), threads/eventos (pthread), winsock sobre BSD sockets. O que é janela/GDI/Media Foundation **não** é emulado.
+- `#ifdef _WIN32` nos pontos de janela/registro/GDI de cada arquivo; caminhos usam `PLAT_SEP`; diálogos de arquivo/clipboard/abrir link via `plat_*` (`linux_ui.c`, com a CUI e `zenity`/`kdialog`/`xdg-open`).
+- `src/plat/linux_stubs.c` dá a interface Linux dos módulos que ficam **fora** do build (`winstate tray toastwin titlebar overlay_host hotkeys_win hotkeys_ovl firewall glass media_preview sons`).
+
+**O que funciona (em tese, compilado, não rodado):** telas e lógica da UI, conversa com o `briks-core`/backend (processo filho por `plat_spawn`), config e dados em XDG, abrir links, diálogos de arquivo, aviso nativo por `notify-send`, sons pelo `plat_play_wav`.
+**O que NÃO existe no Linux ainda (some ou fica desligado, com texto claro onde há tela):** bandeja e "fechar para a bandeja"; cartão de aviso fora da janela; instância única e `briks://`; iniciar com a sessão;
+atalhos globais e o atalho do overlay; sobreposição (overlay) em jogos; barra de título própria (usa a moldura do gerenciador); desfoque de vidro (GL); tela cheia da chamada (só o layout); tremor da tela (só aviso);
+prévia de áudio/vídeo na conversa; painel de sons da chamada; "jogando X" na presença; lista de dispositivos de áudio (só "padrão do sistema"); texto das anotações na exportação do Board; atualização automática; firewall (não mexe); impedir suspensão ao assistir.
+**Riscos:** a primeira execução real vai achar bugs que o compilador não acha (ex.: `GetAsyncKeyState` sempre 0, `sys_window_focused` assume foco, `plat_play_wav` depende de `aplay`/`paplay`); o `libGL` precisa de contexto 3.3; Wayland puro depende do XWayland.
+**Próximos passos:** (1) rodar de verdade num Linux (X11) e consertar o que aparecer; (2) libsecret no core; (3) bandeja (StatusNotifier) e atalhos (portal); (4) captura (PipeWire) e câmera (v4l2); (5) painel de sons/prévia de mídia sem Media Foundation (decoder próprio ou GStreamer); (6) empacotamento (AppImage) e atualizador.
