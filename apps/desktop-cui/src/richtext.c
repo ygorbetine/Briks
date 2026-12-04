@@ -2,6 +2,10 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <strings.h>
+#define _strnicmp strncasecmp
+#endif
 
 typedef struct { char *o; size_t cap, n; } buf_t;
 static void put(buf_t *b, char c) { if (b->n + 1 < b->cap) b->o[b->n++] = c; }

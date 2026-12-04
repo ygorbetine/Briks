@@ -67,3 +67,11 @@ Ordem no core: (1) data_dir XDG, (2) cfg nos módulos Windows-only com stubs que
 4. libsecret, notificações, bandeja, atalhos X11.
 5. Captura (PipeWire portal) e câmera (v4l2).
 6. Empacotamento (AppImage) e atualizador.
+
+## 5. Camada `src/plat/` (feito, passo 3 da ordem sugerida, parte 1)
+- `plat.h`: interface mínima (threads/mutex, aleatório, pastas XDG/AppData, config chave-valor, processo filho com pipes, TCP local, HTTP simples, som, notificação). `plat_win32.c` é o código antigo de `core.c`/`backend.c`/`storage.c` movido (Job Object, WinHTTP, Winsock, FindFirstFile); `plat_posix.c` usa fork/exec + pipes, sockets BSD (HTTP/1.1 com chunked, sem libcurl), getrandom, XDG, `notify-send` e `paplay`/`pw-play`/`aplay`.
+- `core.c`, `backend.c`, `storage.c` não incluem mais `windows.h`. Diferenças de comportamento no Windows: o ambiente da UI não guarda mais `BRIKS_LOCAL_TOKEN`/`BRIKS_DATA_DIR`/`BRIKS_PARENT_PID` depois de iniciar o filho (são restaurados).
+- Linux: o filho morre com a UI pelo stdin que fecha + `BRIKS_PARENT_PID` (não `PDEATHSIG`, que vale por thread). `plat_kill_orphans` só pega filhos do init/pai morto (não "subreaper").
+- CMake fora do Windows configura só os testes puros (richtext, sons_util, callhist+json, nudge, ppres, plat) e `-DBRIKS_LINUX_FULL=ON` ainda dá FATAL_ERROR. `safety_test` e `hotkey_test` ficam de fora (precisam do CUI / `hotkeys_win`).
+- Sem Linux nesta máquina: `scripts/linux-ui-check.ps1` só compila (zig); **os testes não foram executados em Linux**. No Windows, `briks_plat_test` passa.
+- Ainda não migrados para `plat_*`: `update.c`, `winstate.c`, `notify.c`/`sons.c` (som), `account.c`, `ginvite.c`, `settings.c` e demais (ainda usam `MAX_PATH`/Win32).
