@@ -55,7 +55,16 @@ fn cfg(kind: SourceKind, label: &str, audio: AudioMode) -> ShareCfg {
 }
 async fn start_share(h: &MeshHandle, label: &str) { h.cmd.send(MeshCmd::ShareStart { cfg: cfg(SourceKind::Test, label, AudioMode::None), preview: None, dump: None }).await.unwrap(); }
 
+/// (memória de trabalho MB, memória privada MB, handles, threads) do processo de teste. Linux: /proc/self.
+#[cfg(not(windows))]
+pub(crate) fn proc_stats() -> (f64, f64, u32, usize) {
+    let kb = |key: &str| std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse::<f64>().ok()))).unwrap_or(0.0);
+    let n = |d: &str| std::fs::read_dir(d).map(|r| r.count()).unwrap_or(0);
+    (kb("VmRSS:") / 1024.0, kb("VmData:") / 1024.0, n("/proc/self/fd") as u32, n("/proc/self/task"))
+}
+
 /// (memória de trabalho MB, memória privada MB, handles, threads) do processo de teste.
+#[cfg(windows)]
 fn proc_stats() -> (f64, f64, u32, usize) {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};

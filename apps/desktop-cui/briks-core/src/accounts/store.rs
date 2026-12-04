@@ -49,14 +49,66 @@ fn dpapi(data: &[u8], seal: bool) -> Result<Vec<u8>> {
     Ok(v)
 }
 
+/// Linux (provisório): sem DPAPI, a chave é um arquivo de 32 bytes aleatórios (`.briks-key`, modo 0600) na pasta de dados do usuário, e
+/// cada blob é `nonce(12) || ChaCha20-Poly1305(chave, nonce, plain, aad = ENTROPY)`. Protege contra leitura casual do histórico e das
+/// contas, não contra outro programa do mesmo usuário (o libsecret/Secret Service é o destino, ver docs/PORT-LINUX.md).
+#[cfg(not(windows))]
+mod linux_key {
+    use super::ENTROPY;
+    use anyhow::{anyhow, Result};
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+    use rand_core::{OsRng, RngCore};
+
+    fn key_path() -> std::path::PathBuf {
+        let dir = std::env::var_os("BRIKS_CORE_DATA").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| crate::dirs::roaming_base().unwrap_or_else(|| ".".into()).join("Briks-CUI"));
+        dir.join(".briks-key")
+    }
+    fn load_key() -> Result<[u8; 32]> {
+        let p = key_path();
+        if let Ok(b) = std::fs::read(&p) { if let Ok(k) = <[u8; 32]>::try_from(b.as_slice()) { return Ok(k); } }
+        let mut k = [0u8; 32];
+        OsRng.fill_bytes(&mut k);
+        if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| anyhow!("não foi possível criar a pasta da chave: {e}"))?; }
+        {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            // create_new: duas threads/processos nunca sobrescrevem uma chave que já existe (perderia tudo o que foi cifrado com ela)
+            match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&p) {
+                Ok(mut f) => f.write_all(&k).map_err(|e| anyhow!("não foi possível gravar a chave: {e}"))?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let b = std::fs::read(&p).map_err(|e| anyhow!("não foi possível ler a chave: {e}"))?;
+                    return <[u8; 32]>::try_from(b.as_slice()).map_err(|_| anyhow!("arquivo de chave corrompido"));
+                }
+                Err(e) => return Err(anyhow!("não foi possível criar a chave: {e}")),
+            }
+        }
+        Ok(k)
+    }
+    pub fn seal(plain: &[u8]) -> Result<Vec<u8>> {
+        let k = load_key()?;
+        let c = ChaCha20Poly1305::new(Key::from_slice(&k));
+        let mut n = [0u8; 12];
+        OsRng.fill_bytes(&mut n);
+        let ct = c.encrypt(Nonce::from_slice(&n), Payload { msg: plain, aad: ENTROPY }).map_err(|_| anyhow!("falha ao cifrar"))?;
+        let mut out = n.to_vec();
+        out.extend(ct);
+        Ok(out)
+    }
+    pub fn open(sealed: &[u8]) -> Result<Vec<u8>> {
+        if sealed.len() < 12 + 16 { return Err(anyhow!("o arquivo cifrado está corrompido")); }
+        let k = load_key()?;
+        let c = ChaCha20Poly1305::new(Key::from_slice(&k));
+        c.decrypt(Nonce::from_slice(&sealed[..12]), Payload { msg: &sealed[12..], aad: ENTROPY })
+            .map_err(|_| anyhow!("o arquivo cifrado não pertence a este usuário ou está corrompido"))
+    }
+}
+
 #[cfg(not(windows))]
 impl Protector for Dpapi {
-    fn protect(&self, _: &[u8]) -> Result<Vec<u8>> {
-        Err(anyhow!("armazenamento seguro indisponível neste sistema"))
-    }
-    fn unprotect(&self, _: &[u8]) -> Result<Vec<u8>> {
-        Err(anyhow!("armazenamento seguro indisponível neste sistema"))
-    }
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>> { linux_key::seal(plain) }
+    fn unprotect(&self, sealed: &[u8]) -> Result<Vec<u8>> { linux_key::open(sealed) }
 }
 
 /// Um arquivo cifrado com um valor JSON dentro.

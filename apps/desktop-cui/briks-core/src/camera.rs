@@ -147,6 +147,7 @@ fn fake_run(dev: &CamInfo, fps: u32, sh: Arc<Shared>, st: Arc<AtomicBool>, otx: 
 // ---------------------------------------------------------------------------------------------------------------------
 // Webcam real (Media Foundation)
 // ---------------------------------------------------------------------------------------------------------------------
+#[cfg(windows)]
 mod real {
     use super::*;
     use windows::core::{Interface, GUID};
@@ -293,6 +294,16 @@ mod real {
             sh.push_bgra(&frame, w, h, w * 4);
         }
         Ok(())
+    }
+}
+
+/// Fora do Windows ainda não há webcam real (falta a captura por V4L2): a lista vem vazia e abrir devolve um erro com texto claro.
+#[cfg(not(windows))]
+mod real {
+    use super::*;
+    pub fn list() -> Vec<CamInfo> { vec![] }
+    pub fn run(_dev: &CamInfo, _sh: Arc<Shared>, _st: Arc<AtomicBool>, otx: Sender<Result<(), CamError>>) {
+        let _ = otx.send(Err(CamError::Other("a webcam ainda não é suportada no Linux (falta a captura por V4L2)".into())));
     }
 }
 

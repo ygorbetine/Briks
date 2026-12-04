@@ -59,7 +59,7 @@ pub fn config_from_env() -> Config {
     let get = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty()).or_else(|| file.get(k).cloned().filter(|v| !v.trim().is_empty()));
     let data_dir = std::env::var("BRIKS_CORE_DATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("Briks-CUI"));
+        .unwrap_or_else(|_| crate::dirs::roaming_base().unwrap_or_else(|| PathBuf::from(".")).join("Briks-CUI"));
     config_with(&get, data_dir)
 }
 

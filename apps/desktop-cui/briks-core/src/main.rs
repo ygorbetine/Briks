@@ -6,6 +6,7 @@
 //!   briks-core mock-realtime [p]  servidor Phoenix/Realtime de teste em 127.0.0.1 (sem Supabase)
 mod accounts;
 mod aec;
+mod dirs;
 mod dmlink;
 mod audio;
 mod chat_events;
@@ -17,6 +18,7 @@ mod codec;
 mod fec;
 #[cfg(feature = "vpx")]
 mod vpx;
+#[cfg(windows)]
 mod gpuconv;
 mod friend_invite;
 mod group_sync;
@@ -101,9 +103,17 @@ async fn main() -> Result<()> {
 /// (captura, áudio e rede param junto). Cobre o caso em que a UI morre à força e o Job Object não pôde ser aplicado.
 fn watch_parent() {
     let Some(pid) = std::env::var("BRIKS_PARENT_PID").ok().and_then(|p| p.parse::<u32>().ok()) else { return };
+    #[cfg(windows)]
     std::thread::spawn(move || unsafe {
         use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
         if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) { WaitForSingleObject(h, INFINITE); }
+        std::process::exit(0);
+    });
+    // Linux: sem handle de processo, vigia a existência de /proc/<pid> (a cada 500 ms).
+    #[cfg(not(windows))]
+    std::thread::spawn(move || {
+        let p = std::path::PathBuf::from(format!("/proc/{pid}"));
+        while p.exists() { std::thread::sleep(std::time::Duration::from_millis(500)); }
         std::process::exit(0);
     });
 }

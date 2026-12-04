@@ -21,7 +21,7 @@ pub fn open_line(line: &str) -> Option<(String, bool)> {
     line.starts_with('{').then(|| (line.to_string(), true))
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod t {
     use super::*;
     #[test]

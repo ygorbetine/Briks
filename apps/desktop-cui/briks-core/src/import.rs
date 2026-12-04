@@ -22,10 +22,10 @@ const TABLES: &[&str] = &[
 ];
 
 pub fn default_source() -> PathBuf {
-    PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("@briks").join("desktop")
+    crate::dirs::roaming_base().unwrap_or_else(|| PathBuf::from(".")).join("@briks").join("desktop")
 }
 pub fn default_dest() -> PathBuf {
-    PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("Briks-CUI")
+    crate::dirs::roaming_base().unwrap_or_else(|| PathBuf::from(".")).join("Briks-CUI")
 }
 
 fn now_secs() -> u64 {

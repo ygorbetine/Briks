@@ -7,15 +7,25 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::*;
+#[cfg(windows)]
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+#[cfg(windows)]
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
+#[cfg(windows)]
 use windows_capture::frame::Frame;
+#[cfg(windows)]
 use windows_capture::graphics_capture_api::InternalCaptureControl;
+#[cfg(windows)]
 use windows_capture::monitor::Monitor;
+#[cfg(windows)]
 use windows_capture::settings::{ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings};
+#[cfg(windows)]
 use windows_capture::window::Window;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,8 +193,10 @@ pub struct Capture {
     handle: Option<Handle>,
 }
 
+#[cfg(windows)]
 struct Handler { logged_start: bool, staging_dbg: (u32, u32, u32, u32), shared: Arc<Shared>, gpu: Option<crate::gpuconv::GpuConv>, staging: Option<(windows::Win32::Graphics::Direct3D11::ID3D11Texture2D, u32, u32)> }
 
+#[cfg(windows)]
 impl GraphicsCaptureApiHandler for Handler {
     type Flags = Arc<Shared>;
     type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -237,6 +249,7 @@ impl GraphicsCaptureApiHandler for Handler {
     fn on_closed(&mut self) -> Result<(), Self::Error> { self.shared.closed.store(true, Ordering::Relaxed); Ok(()) }
 }
 
+#[cfg(windows)]
 pub fn window_pid(hwnd: isize) -> u32 { Window::from_raw_hwnd(hwnd as *mut std::ffi::c_void).process_id().unwrap_or(0) }
 
 /// Quadro sintético: degradê + xadrez + barra móvel + contador em blocos (determinístico por `t`). BGRA.
@@ -244,10 +257,17 @@ pub fn window_pid(hwnd: isize) -> u32 { Window::from_raw_hwnd(hwnd as *mut std::
 /// recusa o `share.start` e `Capture::start`), qualquer que seja o roteiro ou o clique que tenha escolhido a fonte.
 pub fn refuses_primary(hm: isize) -> bool {
     if std::env::var_os("BRIKS_SHARE_NO_PRIMARY").is_none() { return false; }
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+    #[cfg(not(windows))]
+    { let _ = hm; return true; }   // sem como saber qual é o monitor principal: recusa
+    #[cfg(windows)]
+    { use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-    unsafe { !GetMonitorInfoW(HMONITOR(hm as *mut std::ffi::c_void), &mut mi).as_bool() || mi.dwFlags & 1 == 1 }   // não deu para saber = recusa
+    unsafe { !GetMonitorInfoW(HMONITOR(hm as *mut std::ffi::c_void), &mut mi).as_bool() || mi.dwFlags & 1 == 1 } }   // não deu para saber = recusa
 }
+
+/// Sem Windows Graphics Capture não há PID de janela por HWND.
+#[cfg(not(windows))]
+pub fn window_pid(_hwnd: isize) -> u32 { 0 }
 
 fn glyph(cell: u32) -> [u8; 7] { let mut x = cell.wrapping_mul(2654435761).wrapping_add(12345); let mut g = [0u8; 7]; for r in &mut g { x ^= x << 13; x ^= x >> 17; x ^= x << 5; *r = (x & 0x1f) as u8 | 0x04; } g }
 
@@ -324,6 +344,7 @@ impl Capture {
             want_raw: AtomicBool::new(raw), preview_every: if matches!(kind, SourceKind::Camera(_)) { 2 } else { (fps as u64 / 10).max(1) },
             period_us: AtomicU64::new(1_000_000 / fps.clamp(1, 120) as u64), next_due: Mutex::new(None), dropped: AtomicU64::new(0) });
         let stop = Arc::new(AtomicBool::new(false));
+        #[cfg(windows)]
         let interval = MinimumUpdateIntervalSettings::Custom(wgc_interval(fps));
         let handle = match kind {
             SourceKind::TestMotion => {
@@ -408,6 +429,7 @@ impl Capture {
                     Err(_) => { stop.store(true, Ordering::Relaxed); return Err(anyhow!(crate::camera::CamError::Other("a câmera não respondeu".into()).to_string())); }
                 }
             }
+            #[cfg(windows)]
             SourceKind::Screen(h) => {
                 if refuses_primary(h) { return Err(anyhow!("teste: a tela principal está bloqueada (BRIKS_SHARE_NO_PRIMARY)")); }
                 let m = Monitor::from_raw_hmonitor(h as *mut std::ffi::c_void);
@@ -418,6 +440,7 @@ impl Capture {
                 };
                 Handle::Wgc(Box::new(move || { let _ = c.stop(); }))
             }
+            #[cfg(windows)]
             SourceKind::Window(h) => {
                 let w = Window::from_raw_hwnd(h as *mut std::ffi::c_void);
                 if !w.is_valid() { return Err(anyhow!("janela não existe mais")); }
@@ -427,6 +450,10 @@ impl Capture {
                     Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de janela: {e}"))? }
                 };
                 Handle::Wgc(Box::new(move || { let _ = c.stop(); }))
+            }
+            #[cfg(not(windows))]
+            SourceKind::Screen(_) | SourceKind::Window(_) => {
+                return Err(anyhow!("a captura de tela e de janela ainda não existe no Linux (precisa do portal PipeWire / X11)"));
             }
         };
         Ok(Capture { shared, stop, handle: Some(handle) })
@@ -442,10 +469,14 @@ impl Drop for Capture { fn drop(&mut self) { self.stop(); } }
 // ---------------------------------------------------------------------------------------------------------------------
 // Enumeração + miniaturas
 // ---------------------------------------------------------------------------------------------------------------------
+#[cfg(windows)]
 const THUMB_W: i32 = 320;
+#[cfg(windows)]
 const THUMB_H: i32 = 180;
 
+#[cfg(windows)]
 /// Copia `src` (DC) para uma miniatura THUMB_W x THUMB_H preservando a proporção (fundo escuro) e devolve RGBA.
+#[cfg(windows)]
 unsafe fn thumb_from(src_w: i32, src_h: i32, draw: impl FnOnce(HDC, i32, i32)) -> Option<Vec<u8>> {
     if src_w <= 0 || src_h <= 0 { return None; }
     let screen = GetDC(None);
@@ -477,12 +508,14 @@ unsafe fn thumb_from(src_w: i32, src_h: i32, draw: impl FnOnce(HDC, i32, i32)) -
     Some(px)
 }
 
+#[cfg(windows)]
 fn save_png(path: &Path, rgba: Vec<u8>) -> Result<()> {
     let img = image::RgbaImage::from_raw(THUMB_W as u32, THUMB_H as u32, rgba).ok_or_else(|| anyhow!("png"))?;
     img.save_with_format(path, image::ImageFormat::Png)?;
     Ok(())
 }
 
+#[cfg(windows)]
 /// Telas e janelas capturáveis, com miniaturas PNG em `dir`. `me_exe` = nomes de processo a esconder (o próprio Briks).
 pub fn list_sources(dir: &Path) -> Value {
     let _ = std::fs::create_dir_all(dir);
@@ -636,4 +669,11 @@ mod pacing_tests {
         assert!(ok && due.unwrap() > t0 + Duration::from_secs(5));
         assert!(!accept_at(due, t0 + Duration::from_millis(5005), p).0, "sem rajada depois da pausa");
     }
+}
+
+/// Fora do Windows ainda não há captura de tela nem de janela: a lista vem vazia (o seletor mostra "nenhuma fonte").
+#[cfg(not(windows))]
+pub fn list_sources(dir: &Path) -> Value {
+    let _ = std::fs::create_dir_all(dir);
+    json!({ "screens": [], "windows": [], "unsupported": "captura de tela ainda não disponível no Linux" })
 }

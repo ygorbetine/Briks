@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(briks_desktop_cui C)
+if(NOT WIN32)
+  # A UI usa Win32 direto em ~60 dos 66 arquivos (janela, bandeja, atalhos, WinHTTP, registro). O core (briks-core) já compila no Linux;
+  # a UI ainda não: ver docs/PORT-LINUX.md (camada src/plat/ proposta). Falhar cedo evita 400 erros de "windows.h não encontrado".
+  message(FATAL_ERROR "A UI do Briks ainda só compila no Windows. Para o Linux só o core (apps/desktop-cui/briks-core) está portado: veja apps/desktop-cui/docs/PORT-LINUX.md")
+endif()
 if(WIN32)
   enable_language(RC)   # icone do executavel (src/briks.rc)
 endif()

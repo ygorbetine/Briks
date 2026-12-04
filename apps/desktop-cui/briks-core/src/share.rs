@@ -269,6 +269,17 @@ impl Sender {
 }
 impl Drop for Sender { fn drop(&mut self) { self.stop(); } }
 
+/// Tempo de CPU do processo (usuário + kernel), em ms. No Linux vem de /proc/self/stat (campos 14 e 15, em ticks de 10 ms).
+#[cfg(not(windows))]
+pub fn cpu_ms() -> f64 {
+    let Ok(s) = std::fs::read_to_string("/proc/self/stat") else { return 0.0 };
+    let Some(rest) = s.rsplit_once(')').map(|(_, r)| r) else { return 0.0 };
+    let f: Vec<&str> = rest.split_whitespace().collect();   // f[0] = estado (campo 3); utime/stime = campos 14 e 15
+    let t = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    (t(11) + t(12)) * 10.0
+}
+
+#[cfg(windows)]
 pub fn cpu_ms() -> f64 {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};

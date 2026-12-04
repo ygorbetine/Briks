@@ -1838,12 +1838,12 @@ struct Ctl {
 pub(crate) fn hist_dir() -> Option<std::path::PathBuf> {
     if let Ok(d) = std::env::var("BRIKS_HIST_DIR") { return Some(d.into()); }
     if cfg!(test) { return None; }
-    std::env::var("LOCALAPPDATA").ok().map(|b| std::path::PathBuf::from(b).join("Briks-CUI").join("historico"))
+    crate::dirs::local_base().map(|b| b.join("Briks-CUI").join("historico"))
 }
 
 pub(crate) fn recv_dir() -> std::path::PathBuf {
     if let Ok(d) = std::env::var("BRIKS_RECV_DIR") { return d.into(); }
-    let base = std::env::var("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    let base = crate::dirs::local_base().unwrap_or_else(std::env::temp_dir);
     base.join("Briks-CUI").join("recebidos")
 }
 

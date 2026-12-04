@@ -1453,6 +1453,12 @@ async fn soak_no_leaks_no_latency_drift() {
     use crate::procaudio::AudioMode;
     use crate::share::ShareCfg;
     use crate::video::FrameSource;
+    #[cfg(not(windows))]
+    fn proc_stats() -> (f64, u32, usize) {
+        let (ws, _, h, t) = crate::robust::proc_stats();
+        (ws, h, t)
+    }
+    #[cfg(windows)]
     fn proc_stats() -> (f64, u32, usize) {
         use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
         use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};

@@ -1,7 +1,23 @@
 # Port para Linux x86_64: levantamento (briks 1.6.14)
 
-Estado verificado nesta máquina (Windows 11): sem WSL, sem Docker, sem alvo `x86_64-unknown-linux-gnu` no rustup, sem gcc/zig. Nada de Linux foi compilado ainda; o que segue é leitura de código.
-Nem `cargo check --target x86_64-unknown-linux-gnu` serve sozinho: os build scripts de opus, rusqlite (bundled), ring e openh264 precisam de um compilador C para o alvo.
+## 0. O que foi feito e verificado
+Esta máquina (Windows 11) não tem WSL2 utilizável (virtualização desligada), então a validação foi **`cargo check --target x86_64-unknown-linux-gnu`**
+com o zig 0.17.1 como compilador C cruzado. Resultado: **o `briks-core` compila para Linux (binário e testes)**. **Nada foi executado em Linux**
+(nem `cargo build` linkado, nem `cargo test`): isso exige Linux de verdade ou WSL.
+Para repetir: `scripts/linux-check.ps1` (usa zig, cmake/ninja do Visual Studio e um pkg-config falso para o alsa; o opus é pulado com
+`LIBOPUS_LIB_DIR`, porque `check` não liga). Em Linux real basta `cargo build --release` (precisa de `libasound2-dev`, `libopus-dev`, `cmake`, `nasm`).
+
+Mudanças no core (Windows inalterado; `cfg(windows)` / `cfg(not(windows))`):
+- `dirs.rs` novo: `%APPDATA%`/`%LOCALAPPDATA%` no Windows, XDG (`~/.local/share/Briks-CUI`) no Linux. Usado por ipc, import, netlog, mesh.
+- `accounts/store.rs`: no Linux, o protetor deixa de recusar tudo: chave de 32 bytes em `.briks-key` (0600) + ChaCha20-Poly1305. **Provisório** (libsecret é o destino); sem isso contas e histórico não salvavam.
+- `mfenc.rs`: `MfEnc`/`MfDec` viram stubs que falham em `new` (o código já cai no openh264); `FaultKind`, `nals`, `i420_to_nv12` são comuns.
+- `Cargo.toml`: `openh264` e `memmap2` saem de `cfg(windows)` (H.264 por software e quadros em memória compartilhada funcionam no Linux).
+- `capture.rs`: tela/janela só no Windows; no Linux `Screen`/`Window` devolvem erro claro e `list_sources` vem vazio. Fontes de teste e câmera falsa seguem iguais.
+- `camera.rs`: webcam real só no Windows; no Linux lista vazia e erro claro (falta V4L2). `gpuconv` (D3D11) só Windows.
+- `procaudio.rs`: captura por processo só no Windows (no Linux: lista vazia, `process_loopback_supported=false`); mixagem/Opus/`TestBeep` são comuns.
+- `share::cpu_ms`, `robust::proc_stats`, vigia do processo pai: versões `/proc` no Linux.
+
+## Levantamento original (leitura de código)
 
 ## 1. Core Rust (`briks-core`, ~26 mil linhas)
 Já preparado: `accounts/store.rs` (DPAPI com `cfg(windows)` e fallback "indisponível"), `attachq/history/outbox/probe` com trechos `cfg(windows)`. `cpal`, `opus`, `rusqlite`, `webrtc`, `ureq`, `nnnoiseless`, `lewton` são portáveis.
@@ -45,8 +61,8 @@ Ordem no core: (1) data_dir XDG, (2) cfg nos módulos Windows-only com stubs que
 - CMake do Windows não pode regredir: todo `if(WIN32)` novo mantém o ramo atual intacto.
 
 ## 4. Ordem sugerida
-1. Instalar toolchain de validação (WSL2 Ubuntu 24.04 + build-essential, cmake, libx11-dev, libasound2-dev, libopus-dev, pkg-config, rustup).
-2. Core compila e `cargo test` passa em Linux (stubs).
+1. Habilitar virtualização e instalar WSL2 Ubuntu 24.04 (build-essential, cmake, nasm, libx11-dev, libasound2-dev, libopus-dev, pkg-config, rustup).
+2. (feito: compila) Rodar `cargo build --release` e `cargo test` em Linux de verdade; corrigir o que só aparece em execução.
 3. `plat.h` + CMake Linux, UI abre e fala com o core.
 4. libsecret, notificações, bandeja, atalhos X11.
 5. Captura (PipeWire portal) e câmera (v4l2).
