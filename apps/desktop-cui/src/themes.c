@@ -76,8 +76,8 @@ static bool demo(void) { return getenv("BRIKS_DEMO") != NULL; }
 static bool store_path(char *out, size_t cap) {
     const char *o = getenv("BRIKS_GRADIENTS_FILE"); if (o && o[0]) { snprintf(out, cap, "%s", o); return true; }
     char ad[MAX_PATH]; if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, ad) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\theme-gradients.json", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "theme-gradients.json", dir); return true;
 }
 static int write_json(char *buf, size_t cap) {
     int n = 0; char esc[96];
@@ -175,6 +175,10 @@ static void preview(cui_ctx *ui, const grad_t *g, float w, float h, bool sel, co
 }
 
 /* ---- área de transferência ---- */
+#ifndef _WIN32
+static void clip_set(const char *text) { plat_clipboard_set_text(text); }
+static bool clip_get(char *out, size_t cap) { return plat_clipboard_get_text(out, cap); }
+#else
 static void clip_set(const char *text) {
     if (!OpenClipboard(NULL)) return; EmptyClipboard();
     size_t n = strlen(text) + 1; HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, n);
@@ -186,6 +190,7 @@ static bool clip_get(char *out, size_t cap) {
     if (h) { const char *s = (const char *)GlobalLock(h); if (s) { snprintf(out, cap, "%s", s); ok = true; GlobalUnlock(h); } }
     CloseClipboard(); return ok;
 }
+#endif
 
 static void say(cui_ctx *ui, const char *t) { snprintf(note, sizeof note, "%s", t); note_t = (float)cui_time(ui); }
 

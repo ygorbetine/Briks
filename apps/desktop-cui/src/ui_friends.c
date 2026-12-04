@@ -20,9 +20,9 @@ static bool blocked_path(char *out, size_t cap) {
     if (over && over[0]) { snprintf(out, cap, "%s", over); return true; }
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
     CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\blocked.json", dir);
+    snprintf(out, cap, "%s" PLAT_SEP "blocked.json", dir);
     return true;
 }
 
@@ -91,8 +91,8 @@ static bool bells_path(char *out, size_t cap) {
     if (over && over[0]) { snprintf(out, cap, "%s", over); return true; }
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\friend-bells.txt", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "friend-bells.txt", dir); return true;
 }
 static void bells_load(app_state_t *s) {
     if (s->fbell_loaded) return; s->fbell_loaded = true; s->fbell_n = 0;
@@ -504,18 +504,26 @@ static void amg_accept(app_state_t *s) {
 
 /* ---- amigo P2P por código assinado (core: friend.invite / friend.accept; briks-core/src/friend_invite.rs) ---- */
 static void amg_clip(const char *utf8) {
+#ifdef _WIN32
     int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0); if (n <= 0) return;
     HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (size_t)n * sizeof(wchar_t)); if (!h) return;
     MultiByteToWideChar(CP_UTF8, 0, utf8, -1, (wchar_t *)GlobalLock(h), n); GlobalUnlock(h);
     if (OpenClipboard(NULL)) { EmptyClipboard(); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); CloseClipboard(); } else GlobalFree(h);
+#else
+    plat_clipboard_set_text(utf8);
+#endif
 }
 
 static void amg_paste(app_state_t *s) {   /* cola o texto da área de transferência no campo do código */
     if (getenv("BRIKS_DEV_NOCLIP") && s->amg_code) { snprintf(s->amg_in, sizeof s->amg_in, "%s", s->amg_code); return; }   /* teste oculto: sem mexer na área de transferência do usuário */
+#ifdef _WIN32
     if (!OpenClipboard(NULL)) return;
     HANDLE h = GetClipboardData(CF_UNICODETEXT);
     if (h) { const wchar_t *w = (const wchar_t *)GlobalLock(h); if (w) { WideCharToMultiByte(CP_UTF8, 0, w, -1, s->amg_in, (int)sizeof s->amg_in, NULL, NULL); s->amg_in[sizeof s->amg_in - 1] = 0; GlobalUnlock(h); } }
     CloseClipboard();
+#else
+    plat_clipboard_get_text(s->amg_in, sizeof s->amg_in);
+#endif
 }
 
 /* resposta do core (friend.result): convite gerado, amigo aceito ou erro em português */

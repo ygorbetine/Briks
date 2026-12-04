@@ -11,9 +11,10 @@
 
 /* roda `briks-core.exe import-electron <args>` e devolve a saída (uma linha JSON); false se não rodou */
 static bool run_import(const char *action, char *out, size_t cap) {
+#ifdef _WIN32
     char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, sizeof exe);
     char *sl = strrchr(exe, '\\'); if (sl) *sl = 0;
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\briks-core.exe", exe);
+    char path[MAX_PATH]; snprintf(path, sizeof path, "%s" PLAT_SEP "briks-core.exe", exe);
     const char *o = getenv("BRIKS_CORE_EXE"); if (o && o[0]) snprintf(path, sizeof path, "%s", o);
     char cmd[2 * MAX_PATH + 160]; size_t n = (size_t)snprintf(cmd, sizeof cmd, "\"%s\" import-electron %s", path, action);
     const char *src = getenv("BRIKS_IMPORT_SOURCE"), *dst = getenv("BRIKS_IMPORT_DEST");
@@ -32,6 +33,22 @@ static bool run_import(const char *action, char *out, size_t cap) {
     out[len] = 0;
     WaitForSingleObject(pi.hProcess, 20000);
     CloseHandle(pi.hProcess); CloseHandle(pi.hThread); CloseHandle(rd);
+#else
+    char exe[MAX_PATH]; if (!plat_exe_dir(exe, sizeof exe)) return false;
+    char path[MAX_PATH]; snprintf(path, sizeof path, "%s" PLAT_SEP "briks-core", exe);
+    const char *o = getenv("BRIKS_CORE_EXE"); if (o && o[0]) snprintf(path, sizeof path, "%s", o);
+    const char *src = getenv("BRIKS_IMPORT_SOURCE"), *dst = getenv("BRIKS_IMPORT_DEST");
+    const char *av[10]; int ac = 0; av[ac++] = "import-electron"; av[ac++] = action;
+    if (src && src[0]) { av[ac++] = "--source"; av[ac++] = src; }
+    if (dst && dst[0]) { av[ac++] = "--dest"; av[ac++] = dst; }
+    av[ac] = NULL;
+    plat_spawn_t sp = { path, av, NULL, NULL };
+    plat_proc *p = plat_spawn(&sp); if (!p) return false;
+    size_t len = 0; int got;
+    while (len + 1 < cap && (got = plat_proc_read(p, out + len, cap - 1 - len, 20000)) > 0) len += (size_t)got;
+    out[len] = 0;
+    plat_proc_stop(p, 2000, true); plat_proc_free(p);
+#endif
     return len > 0;
 }
 

@@ -29,7 +29,7 @@ static bool try_connect(const char *ip, int port, int ms) {
     else if (WSAGetLastError() == WSAEWOULDBLOCK) {
         fd_set w, e; FD_ZERO(&w); FD_ZERO(&e); FD_SET(s, &w); FD_SET(s, &e);
         struct timeval tv = { ms / 1000, (ms % 1000) * 1000 };
-        if (select(0, NULL, &w, &e, &tv) > 0 && FD_ISSET(s, &w)) ok = true;
+        if (select((int)s + 1, NULL, &w, &e, &tv) > 0 && FD_ISSET(s, &w)) ok = true;
     }
     closesocket(s);
     return ok;

@@ -67,8 +67,8 @@ static bool fv_update(cui_ctx *ui, app_state_t *s, fview_t *v, const char *path)
 
 static void video_dir(char *out, size_t cap) {
     const char *d = getenv("BRIKS_CORE_DATA");
-    if (d && d[0]) snprintf(out, cap, "%s\\video", d);
-    else { const char *a = getenv("APPDATA"); snprintf(out, cap, "%s\\Briks-CUI\\video", a ? a : "."); }
+    if (d && d[0]) snprintf(out, cap, "%s" PLAT_SEP "video", d);
+    else { const char *a = getenv("APPDATA"); snprintf(out, cap, "%s" PLAT_SEP "Briks-CUI" PLAT_SEP "video", a ? a : "."); }
 }
 
 /* ---------- estado ---------- */

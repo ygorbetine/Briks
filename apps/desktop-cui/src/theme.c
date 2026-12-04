@@ -158,7 +158,7 @@ cui_texture briks_logo_tex(cui_ctx *ui) {
         char dir[MAX_PATH], path[MAX_PATH + 40]; int w = 0, h = 0;
         GetModuleFileNameA(NULL, dir, sizeof dir);
         char *slash = strrchr(dir, '\\'); if (slash) *slash = 0;
-        snprintf(path, sizeof path, "%s\\assets\\logo\\briks-logo-128.png", dir);
+        snprintf(path, sizeof path, "%s" PLAT_SEP "assets" PLAT_SEP "logo" PLAT_SEP "briks-logo-128.png", dir);
         if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) tex = cui_image_load(ui, path, &w, &h);
     }
     return tex;

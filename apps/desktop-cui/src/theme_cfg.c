@@ -162,9 +162,9 @@ const char *briks_theme_path(void) {
     if (o && o[0]) { snprintf(g_path, sizeof g_path, "%s", o); return g_path; }
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) == S_OK) {
-        char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+        char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
         CreateDirectoryA(dir, NULL);
-        snprintf(g_path, sizeof g_path, "%s\\theme.json", dir);
+        snprintf(g_path, sizeof g_path, "%s" PLAT_SEP "theme.json", dir);
     }
     return g_path;
 }

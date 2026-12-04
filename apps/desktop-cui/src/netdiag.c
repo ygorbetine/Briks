@@ -7,6 +7,10 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
+#ifndef _WIN32
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 
 void stun_build_request(uint8_t out[20], const uint8_t txid[12]) {
     out[0] = 0x00; out[1] = 0x01; out[2] = 0; out[3] = 0;                 /* Binding Request, sem atributos */
@@ -51,6 +55,23 @@ void netdiag_vpn_scan(void) {
       if (fk) { int n = 0; char names[4][48]; memset(names, 0, sizeof names); char b[120]; snprintf(b, sizeof b, "%s", fk);
                 for (char *t = strtok(b, ","); t && n < 4; t = strtok(NULL, ",")) { const char *k = netdiag_vpn_kind(t); if (k) snprintf(names[n++], 48, "%s", k); }
                 lock(); G.vpn_n = n; memcpy(G.vpn_names, names, sizeof names); unlock(); return; } }
+#ifndef _WIN32
+    {   /* Linux: pelo nome da interface (tailscale0, zt*, wg*) */
+        int n = 0; char names[4][48]; memset(names, 0, sizeof names);
+        struct ifaddrs *ifa = NULL;
+        if (getifaddrs(&ifa) == 0) {
+            for (struct ifaddrs *p = ifa; p && n < 4; p = p->ifa_next) {
+                if (!p->ifa_name || !(p->ifa_flags & IFF_UP)) continue;
+                const char *kind = !strncmp(p->ifa_name, "tailscale", 9) ? "Tailscale" : !strncmp(p->ifa_name, "zt", 2) ? "ZeroTier" : !strncmp(p->ifa_name, "wg", 2) ? "WireGuard" : NULL;
+                bool dup = false; for (int i = 0; kind && i < n; i++) if (!strcmp(names[i], kind)) dup = true;
+                if (kind && !dup) snprintf(names[n++], 48, "%s", kind);
+            }
+            freeifaddrs(ifa);
+        }
+        lock(); G.vpn_n = n; memcpy(G.vpn_names, names, sizeof names); unlock();
+        return;
+    }
+#else
     ULONG len = 16384, fl = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
     IP_ADAPTER_ADDRESSES *a = (IP_ADAPTER_ADDRESSES *)malloc(len);
     if (!a) return;
@@ -64,6 +85,7 @@ void netdiag_vpn_scan(void) {
     }
     free(a);
     lock(); G.vpn_n = n; memcpy(G.vpn_names, names, sizeof names); unlock();
+#endif
 }
 
 static DWORD WINAPI run(LPVOID u) {
@@ -85,7 +107,11 @@ static DWORD WINAPI run(LPVOID u) {
     struct addrinfo *res = NULL;
     if (getaddrinfo("stun.l.google.com", "19302", &hints, &res) == 0 && res) {
         SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#ifdef _WIN32
         DWORD to = 1000; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&to, sizeof to);
+#else
+        struct timeval to = { 1, 0 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &to, sizeof to);
+#endif
         for (int i = 0; i < 5; i++) {
             uint8_t tx[12], req[20], buf[256];
             ULONGLONG seed = GetTickCount64() * 2654435761ULL + (ULONGLONG)i * 40503ULL;

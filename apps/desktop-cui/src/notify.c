@@ -4,7 +4,9 @@
 #include "sysint.h"
 #include "storage.h"
 #include <windows.h>
+#ifdef _WIN32
 #include <mmsystem.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +22,7 @@ static int g_force_focus = -1;   /* roteiro: sys focus 0|1 (a janela oculta de t
 static int g_last_total = -1, g_last_in_call = -1;
 
 /* ---- não lidas persistem entre aberturas do app (unread.txt na pasta de dados: só "n<TAB>canal", nunca texto de mensagem) ---- */
-static void un_path(char *out, size_t cap) { char d[MAX_PATH], h[MAX_PATH], r[MAX_PATH]; storage_dirs(d, h, r, sizeof d); snprintf(out, cap, "%s\\unread.txt", d); }
+static void un_path(char *out, size_t cap) { char d[MAX_PATH], h[MAX_PATH], r[MAX_PATH]; storage_dirs(d, h, r, sizeof d); snprintf(out, cap, "%s" PLAT_SEP "unread.txt", d); }
 static void un_load(void) {
     g_un_loaded = true; char p[MAX_PATH + 16]; un_path(p, sizeof p);
     FILE *f = fopen(p, "r"); if (!f) return;
@@ -50,7 +52,11 @@ void sound_play(sound_kind_t k) {
     if (sys_is_headless() && !getenv("BRIKS_SOUND_PLAY")) return;   /* teste: conta, mas não toca no alto-falante de ninguém */
     static unsigned char buf[SND_COUNT][SM_WAV_CAP]; static int vol[SND_COUNT] = { -1, -1, -1, -1, -1, -1 };
     if (vol[k] != g_sys.sound_vol) { if (!sm_wav(k, g_sys.sound_vol, buf[k], sizeof buf[k])) return; vol[k] = g_sys.sound_vol; }
+#ifdef _WIN32
     PlaySoundA((LPCSTR)buf[k], NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+#else
+    plat_play_wav(buf[k], sizeof buf[k]);
+#endif
 }
 
 /* ---- conversa por canal ---- */

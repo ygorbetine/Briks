@@ -19,11 +19,11 @@ static struct { bool on, connected; long long start; call_rec_t rec; double last
 
 static bool hist_path(char *out, size_t cap) {
     const char *o = getenv("BRIKS_CUI_DATA");
-    if (o && o[0]) { CreateDirectoryA(o, NULL); snprintf(out, cap, "%s\\call_history.json", o); return true; }
+    if (o && o[0]) { CreateDirectoryA(o, NULL); snprintf(out, cap, "%s" PLAT_SEP "call_history.json", o); return true; }
     if (getenv("BRIKS_DEMO")) return false;   /* demonstração sem pasta isolada: nada é lido nem gravado */
     char ad[MAX_PATH]; if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, ad) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\call_history.json", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "call_history.json", dir); return true;
 }
 
 static void hist_save_as(const callhist_t *h) {

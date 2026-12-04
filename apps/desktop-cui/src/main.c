@@ -70,12 +70,20 @@ int script_probe(const char *n) {
     if (!strcmp(n, "modal")) return g_modal_prev;
     { extern int call_probe(const char *name); int v = call_probe(n); if (v != -2) return v; }   /* chamada e histórico (call.h) */
     if (!strncmp(n, "wo_", 3) || !strncmp(n, "wk_", 3)) {   /* retângulo externo da janela (wo_l/t/r/b) e área útil do monitor dela (wk_l/t/r/b), em pixels de tela */
+#ifdef _WIN32
         HWND hw = state.app ? (HWND)cui_app_native_window(state.app) : NULL; RECT r; MONITORINFO mi = { sizeof mi };
         if (!hw || !GetWindowRect(hw, &r) || !GetMonitorInfoW(MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST), &mi)) return -1;
         const RECT *q = n[1] == 'o' ? &r : &mi.rcWork;
         return n[3] == 'l' ? q->left : n[3] == 't' ? q->top : n[3] == 'r' ? q->right : q->bottom;
+#else
+        return -1;
+#endif
     }
-    if (!strcmp(n, "win_w") || !strcmp(n, "win_h")) { RECT r; if (state.app && GetClientRect((HWND)cui_app_native_window(state.app), &r)) return n[4] == 'w' ? (int)(r.right - r.left) : (int)(r.bottom - r.top); return -1; }
+    if (!strcmp(n, "win_w") || !strcmp(n, "win_h")) {
+#ifdef _WIN32
+ RECT r; if (state.app && GetClientRect((HWND)cui_app_native_window(state.app), &r)) return n[4] == 'w' ? (int)(r.right - r.left) : (int)(r.bottom - r.top);
+#endif
+ return -1; }
     if (!strncmp(n, "media_", 6)) { int mp = media_probe(n + 6); if (mp != -9999) return mp; }   /* 1.4.3: state, playing, pos_ms, dur_ms, frames */
     if (!strncmp(n, "attach_", 7)) return attach_probe(n + 7);   /* pending, pending_img, search_on, search_len, palette, pal_len */
     if (!strcmp(n, "dm_ringing")) return dmcall_ringing();                              /* chamadas recebidas com cartão aberto */
@@ -228,6 +236,9 @@ int main(void) {
     state.app = app;
     sys_attach(&state, automation);   /* instância única/bandeja/posição da janela (winstate.c) */
     briks_clip_install(cui_app_ui(app));   /* BRIKS_FAKE_CLIPBOARD: área de transferência em memória nos testes */
+#ifndef _WIN32
+    { cui_platform_iface cp; cui_get_platform(cui_app_ui(app), &cp); plat_clipboard_bind(cp.set_clipboard, cp.get_clipboard, cp.user); }   /* Linux: plat_clipboard_* usam a area de transferencia do CUI (X11) */
+#endif
     migrate_probe(&state);   /* pergunta antes de subir o backend (que abre o banco) */
     update_start();   /* checa o feed de releases em segundo plano (só no app instalado) */
 #ifdef _WIN32

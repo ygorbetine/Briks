@@ -1,14 +1,20 @@
 #include "update.h"
+#include "plat/plat.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <wincrypt.h>
 #include <process.h>
+#include <shlobj.h>
+#else
+#include <windows.h>   /* shim (src/plat/compat) */
+#endif
 #include <shlobj.h>
 
 #ifndef BRIKS_APP_VERSION
@@ -82,6 +88,7 @@ bool update_url_allowed(const char *url) {
     return false;
 }
 
+#ifdef _WIN32
 /* ---- rede ---- */
 static void set_err(const char *m) { snprintf(g_error, sizeof g_error, "%s", m); InterlockedExchange(&g_phase, UPD_ERROR); }
 
@@ -155,8 +162,8 @@ static bool updates_dir(char *out, size_t cap) {
     if (o && o[0]) { snprintf(out, cap, "%s", o); CreateDirectoryA(out, NULL); return true; }
     char appdata[MAX_PATH];   /* pasta LOCAL (não a de roaming): instalador baixado e executado do perfil itinerante é padrão típico de trojan downloader para a heurística do antivírus */
     if (SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    snprintf(out, cap, "%s\\Briks-CUI", appdata); CreateDirectoryA(out, NULL);
-    snprintf(out, cap, "%s\\Briks-CUI\\updates", appdata); CreateDirectoryA(out, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "Briks-CUI", appdata); CreateDirectoryA(out, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "Briks-CUI" PLAT_SEP "updates", appdata); CreateDirectoryA(out, NULL);
     return true;
 }
 
@@ -184,7 +191,7 @@ static void check_once(void) {
     char dir[MAX_PATH], part[MAX_PATH], fin[MAX_PATH];
     if (!updates_dir(dir, sizeof dir)) { set_err("Pasta de atualizações indisponível."); return; }
     const char *base = strrchr(rel, '/'); base = base ? base + 1 : rel;
-    snprintf(fin, sizeof fin, "%s\\%s", dir, base); snprintf(part, sizeof part, "%s\\download-%lu.tmp", dir, (unsigned long)GetCurrentProcessId());   /* nome neutro (sem .exe) até o SHA-512 conferir */
+    snprintf(fin, sizeof fin, "%s" PLAT_SEP "%s", dir, base); snprintf(part, sizeof part, "%s" PLAT_SEP "download-%lu.tmp", dir, (unsigned long)GetCurrentProcessId());   /* nome neutro (sem .exe) até o SHA-512 conferir */
     InterlockedExchange(&g_percent, 0); InterlockedExchange(&g_phase, UPD_DOWNLOADING);
     FILE *fp = fopen(part, "wb"); if (!fp) { set_err("Não foi possível gravar o instalador."); return; }
     long long n = http_get(url, NULL, 0, fp, MAX_INSTALLER_BYTES, true);
@@ -227,6 +234,8 @@ void update_check_now(void) {
     if (t) CloseHandle(t); else { snprintf(g_chk_err, sizeof g_chk_err, "Não foi possível iniciar a verificação."); InterlockedExchange(&g_chk, UCHK_ERROR); }
 }
 
+#endif
+
 /* Politica de ligar a atualizacao (pura, testada em tests/smoke.c). Ordem: BRIKS_DISABLE_UPDATE=1 desliga sempre; feed de teste liga; BRIKS_ENABLE_UPDATE=1 ou o arquivo
  * "update-enabled" ligam; e, no build Release do instalador (BRIKS_UPDATE_DEFAULT_ON), liga por padrao SO no app instalado (marcador briks.installed ao lado do exe). */
 bool update_policy(bool disable, bool has_feed, bool enable_env, bool enable_file, bool default_on, bool installed) {
@@ -235,15 +244,16 @@ bool update_policy(bool disable, bool has_feed, bool enable_env, bool enable_fil
     return default_on && installed;
 }
 
+#ifdef _WIN32
 static bool update_enabled(void) {
     const char *d = getenv("BRIKS_DISABLE_UPDATE"), *e = getenv("BRIKS_ENABLE_UPDATE");
     char appdata[MAX_PATH], f[MAX_PATH]; bool file = false, installed = false;
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) == S_OK) {
-        snprintf(f, sizeof f, "%s\\Briks-CUI\\update-enabled", appdata);
+        snprintf(f, sizeof f, "%s" PLAT_SEP "Briks-CUI" PLAT_SEP "update-enabled", appdata);
         file = GetFileAttributesA(f) != INVALID_FILE_ATTRIBUTES;
     }
     char exe[MAX_PATH]; if (GetModuleFileNameA(NULL, exe, sizeof exe)) {
-        char *sl = strrchr(exe, '\\'); if (sl) { *sl = 0; snprintf(f, sizeof f, "%s\\briks.installed", exe); installed = GetFileAttributesA(f) != INVALID_FILE_ATTRIBUTES; }
+        char *sl = strrchr(exe, '\\'); if (sl) { *sl = 0; snprintf(f, sizeof f, "%s" PLAT_SEP "briks.installed", exe); installed = GetFileAttributesA(f) != INVALID_FILE_ATTRIBUTES; }
     }
 #ifdef BRIKS_UPDATE_DEFAULT_ON
     const bool def = true;
@@ -284,3 +294,16 @@ static bool run_installer(const char *args) {
 }
 bool update_install_now(void) { return run_installer("--updated /S --force-run"); }
 void update_install_on_exit(void) { static bool done; if (!done) { done = true; run_installer("--updated /S"); } }
+#else
+/* Linux: sem atualização automática por enquanto (o feed distribui o instalador NSIS, que é do Windows). A UI mostra "indisponível". */
+static volatile LONG g_chk = UCHK_NONE;
+static char g_chk_ver[48], g_chk_err[160];
+upd_check_t update_check_state(void) { return (upd_check_t)g_chk; }
+const char *update_check_version(void) { return g_chk_ver; }
+const char *update_check_error(void) { return g_chk_err; }
+void update_check_now(void) { snprintf(g_chk_err, sizeof g_chk_err, "A atualização automática ainda não está disponível no Linux."); g_chk = UCHK_ERROR; }
+bool update_auto_on(void) { return false; }
+void update_start(void) { }
+bool update_install_now(void) { return false; }
+void update_install_on_exit(void) { }
+#endif

@@ -113,8 +113,8 @@ static void defaults(void) {
 
 static bool cfg_path(char *out, size_t cap) {
     char ad[MAX_PATH]; if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, ad) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\settings.cfg", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "settings.cfg", dir); return true;
 }
 static void load(void);
 static void load_inner(void);
@@ -159,10 +159,12 @@ static int in_n, out_n;
 static void enum_devices(void) {
     in_n = out_n = 1;
     snprintf(in_names[0], 64, "Padrão do sistema"); snprintf(out_names[0], 64, "Padrão do sistema");
+#ifdef _WIN32
     UINT n = waveInGetNumDevs(); for (UINT i = 0; i < n && in_n <= MAXDEV - 1; i++) {
         WAVEINCAPSW c; if (waveInGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR) WideCharToMultiByte(CP_UTF8, 0, c.szPname, -1, in_names[in_n++], 64, NULL, NULL); }
     n = waveOutGetNumDevs(); for (UINT i = 0; i < n && out_n <= MAXDEV - 1; i++) {
         WAVEOUTCAPSW c; if (waveOutGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR) WideCharToMultiByte(CP_UTF8, 0, c.szPname, -1, out_names[out_n++], 64, NULL, NULL); }
+#endif   /* Linux: so "Padrao do sistema" (o core escolhe o dispositivo; lista de dispositivos via cpal fica para depois) */
     if (getenv("BRIKS_DEMO") && in_n == 1) { snprintf(in_names[1], 64, "Microfone (USB Audio)"); snprintf(in_names[2], 64, "Headset (Realtek)"); in_n = 3; snprintf(out_names[1], 64, "Alto-falantes (Realtek)"); snprintf(out_names[2], 64, "Headset (Realtek)"); out_n = 3; }
     for (int i = 0; i < in_n; i++) in_ptr[i] = in_names[i];
     for (int i = 0; i < out_n; i++) out_ptr[i] = out_names[i];
@@ -361,7 +363,7 @@ static char g_log_msg[200]; static int g_log_sent;
 static void log_send(void) {
     char dir[MAX_PATH], h[MAX_PATH], r[MAX_PATH]; const char *e = getenv("BRIKS_CORE_DATA");
     if (e && e[0]) snprintf(dir, sizeof dir, "%s", e); else storage_dirs(dir, h, r, sizeof dir);
-    char path[MAX_PATH + 16]; snprintf(path, sizeof path, "%s\\rede.log", dir);
+    char path[MAX_PATH + 16]; snprintf(path, sizeof path, "%s" PLAT_SEP "rede.log", dir);
     FILE *f = fopen(path, "rb"); if (!f) { snprintf(g_log_msg, sizeof g_log_msg, "Ainda não há registro de rede neste computador (rede.log). Entre numa chamada e tente de novo."); g_log_sent = 0; return; }
     fseek(f, 0, SEEK_END); long n = ftell(f); long from = n > 120000 ? n - 120000 : 0; fseek(f, from, SEEK_SET);
     char *raw = (char *)malloc((size_t)(n - from) + 1); size_t got = raw ? fread(raw, 1, (size_t)(n - from), f) : 0; fclose(f);
@@ -427,7 +429,7 @@ static void lic_load(void) {
     if (g_lic_text) return;
     char dir[MAX_PATH], path[MAX_PATH + 40]; GetModuleFileNameA(NULL, dir, sizeof dir);
     char *sl = strrchr(dir, '\\'); if (sl) *sl = 0;
-    snprintf(path, sizeof path, "%s\\assets\\licenses.txt", dir);
+    snprintf(path, sizeof path, "%s" PLAT_SEP "assets" PLAT_SEP "licenses.txt", dir);
     FILE *f = fopen(path, "rb");
     if (f) { fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 0 && n < (8 << 20)) { g_lic_text = malloc((size_t)n + 1); if (g_lic_text) { size_t r = fread(g_lic_text, 1, (size_t)n, f); g_lic_text[r] = 0; } } fclose(f); }
     if (!g_lic_text) g_lic_text = _strdup("O texto das licenças não foi encontrado junto do aplicativo.\nO Briks é licenciado sob a GNU Affero General Public License v3.0. Código-fonte e avisos de terceiros: github.com/ygorbetine/Briks (arquivos LICENSE e THIRD_PARTY_NOTICES.md).");

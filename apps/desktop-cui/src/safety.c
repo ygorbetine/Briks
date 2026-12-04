@@ -27,8 +27,8 @@ static void hid_path(char *out, size_t cap) {
     const char *e = getenv("BRIKS_HIDDEN_FILE");
     if (e && e[0]) { snprintf(out, cap, "%s", e); return; }
     const char *d = getenv("BRIKS_CUI_DATA"); char ad[MAX_PATH];
-    if (d && d[0]) snprintf(out, cap, "%s\\ocultos.txt", d);
-    else { const char *a = getenv("APPDATA"); snprintf(ad, sizeof ad, "%s", a ? a : "."); snprintf(out, cap, "%s\\Briks-CUI\\ocultos.txt", ad); }
+    if (d && d[0]) snprintf(out, cap, "%s" PLAT_SEP "ocultos.txt", d);
+    else { const char *a = getenv("APPDATA"); snprintf(ad, sizeof ad, "%s", a ? a : "."); snprintf(out, cap, "%s" PLAT_SEP "Briks-CUI" PLAT_SEP "ocultos.txt", ad); }
 }
 static int hid_read(char lines[][100]) {
     char p[MAX_PATH]; hid_path(p, sizeof p); FILE *f = fopen(p, "rb"); if (!f) return 0;
@@ -86,7 +86,7 @@ static const char *const REASON_KEY[] = { "violencia", "sexual", "odio", "ilegal
 #define NREASONS 5
 
 bool safety_report_write(const char *dir, const char *who_id, const char *who_name, const char *reason, bool blocked) {
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\denuncias.jsonl", dir);
+    char path[MAX_PATH]; snprintf(path, sizeof path, "%s" PLAT_SEP "denuncias.jsonl", dir);
     FILE *f = fopen(path, "ab"); if (!f) return false;
     char id[96], nm[200], rs[64]; json_escape(who_id ? who_id : "", id, sizeof id); json_escape(who_name ? who_name : "", nm, sizeof nm); json_escape(reason ? reason : "", rs, sizeof rs);
     fprintf(f, "{\"t\":%lld,\"id\":\"%s\",\"nome\":\"%s\",\"motivo\":\"%s\",\"bloqueado\":%s}\n", (long long)time(NULL), id, nm, rs, blocked ? "true" : "false");

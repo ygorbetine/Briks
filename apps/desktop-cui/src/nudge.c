@@ -39,6 +39,7 @@ void nudge_dnd_set(int minutes, bool on) {
 }
 
 /* ---------- efeito ---------- */
+#ifdef _WIN32
 static HWND g_fx;                    /* janela do efeito (tela inteira) ou janela-relógio escondida (só a janela) */
 static HDC g_mem; static HBITMAP g_bmp, g_old; static int g_mw, g_mh;
 static int g_fx_mode;                /* NM_SHAKE_SCREEN ou NM_SHAKE_WINDOW */
@@ -132,20 +133,42 @@ static void shake_window(void) {
     g_fx_window++;
 }
 
+#else
+/* Linux: o tremor de tela/janela (janela topmost com captura do monitor) nao existe; o amigo recebe so o aviso (modo "so aviso"). */
+static void *g_fx; static unsigned long long g_fx_t0;
+static void fx_end(void) { }
+static bool fx_real(void) { return false; }
+static void shake_screen(void) { }
+static void shake_window(void) { }
+static unsigned rnd(void) { return 0; }
+#endif
+
 /* ---------- contexto e ação ---------- */
 static bool os_busy(void) {
     if (g_t_busy >= 0) return g_t_busy != 0;
+#ifndef _WIN32
+    return false;
+#else
     QUERY_USER_NOTIFICATION_STATE st = QUNS_ACCEPTS_NOTIFICATIONS;
     if (FAILED(SHQueryUserNotificationState(&st))) return false;
     return st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_BUSY || st == QUNS_PRESENTATION_MODE;
+#endif
 }
 static void ctx_build(nm_ctx *c) {
+#ifdef _WIN32
     HWND h = (HWND)sys_hwnd();
+#endif
     memset(c, 0, sizeof *c);
     c->recv_on = g_sys.nudge_on; c->dnd = nudge_dnd_active(); c->mode = g_sys.nudge_mode; c->os_busy = os_busy();
+#ifdef _WIN32
     c->in_tray = g_t_tray >= 0 ? g_t_tray != 0 : (h && !IsWindowVisible(h)) || (!h && !sys_is_headless());
     c->background = g_t_bg >= 0 ? g_t_bg != 0 : (h && (IsIconic(h) || GetForegroundWindow() != h)) || !h;
     c->maximized = g_t_max >= 0 ? g_t_max != 0 : (h && IsZoomed(h));
+#else
+    c->in_tray = g_t_tray >= 0 ? g_t_tray != 0 : false;
+    c->background = g_t_bg >= 0 ? g_t_bg != 0 : !sys_window_focused();
+    c->maximized = g_t_max >= 0 ? g_t_max != 0 : false;
+#endif
     if (sys_is_headless() && g_t_tray < 0) c->in_tray = false;
 }
 static void do_action(app_state_t *s, nm_action a, const char *who) {
@@ -155,8 +178,10 @@ static void do_action(app_state_t *s, nm_action a, const char *who) {
     case NM_SHAKE_SCREEN: if (fx_real()) shake_screen(); else g_fx_screen++; g_fx_started++; if (g_sys.nudge_sound) sound_play(SND_NOTIFY); break;
     case NM_SHAKE_WINDOW: if (fx_real()) shake_window(); else g_fx_window++; g_fx_started++; if (g_sys.nudge_sound) sound_play(SND_NOTIFY); break;
     case NM_FLASH: {
+#ifdef _WIN32
         HWND h = (HWND)sys_hwnd();
         if (h && fx_real()) { FLASHWINFO fi = { sizeof fi, h, FLASHW_TRAY | FLASHW_TIMERNOFG, 5, 0 }; FlashWindowEx(&fi); }
+#endif
         g_flashes++;
         if (g_sys.nudge_sound) notify_post(s, NT_REQUEST, NULL, "Briks", t); else { tray_balloon("Briks", t); }
         break; }

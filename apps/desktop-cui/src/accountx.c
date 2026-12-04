@@ -1,4 +1,5 @@
 /* Conta, extras sem janela (testáveis): data de nascimento do cadastro (AUT-03, só maiores de 18) e dica local de login por @nick (AUT-11). */
+#include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,10 +34,10 @@ static bool hints_path(char *out, size_t cap) {
     const char *o = getenv("BRIKS_LOGIN_HINTS_FILE");
     if (o && o[0]) { snprintf(out, cap, "%s", o); return true; }
     const char *dd = getenv("BRIKS_CUI_DATA");
-    if (dd && dd[0]) { snprintf(out, cap, "%s\\login-hints.txt", dd); return true; }
+    if (dd && dd[0]) { snprintf(out, cap, "%s" PLAT_SEP "login-hints.txt", dd); return true; }
     char ad[MAX_PATH]; if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, ad) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\login-hints.txt", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "login-hints.txt", dir); return true;
 }
 static void lower(char *s) { for (; *s; s++) *s = (char)tolower((unsigned char)*s); }
 
@@ -80,10 +81,10 @@ static bool age_path(char *out, size_t cap) {
     const char *o = getenv("BRIKS_AGE_FILE");
     if (o && o[0]) { snprintf(out, cap, "%s", o); return true; }
     const char *dd = getenv("BRIKS_CUI_DATA");
-    if (dd && dd[0]) { snprintf(out, cap, "%s\\age-ok.txt", dd); return true; }
+    if (dd && dd[0]) { snprintf(out, cap, "%s" PLAT_SEP "age-ok.txt", dd); return true; }
     char ad[MAX_PATH]; if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, ad) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\age-ok.txt", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "age-ok.txt", dir); return true;
 }
 
 bool age_ok_has(const char *id) {

@@ -48,6 +48,7 @@ static void composite(rimg_t *im, const unsigned char *m, int bw, int bh, int ox
 }
 static unsigned char *mask_alloc(int bw, int bh) { size_t n = (size_t)bw * (size_t)bh; if (n > g_mask_cap) { free(g_mask); g_mask = malloc(n); g_mask_cap = g_mask ? n : 0; if (!g_mask) return NULL; } memset(g_mask, 0, n); return g_mask; }
 
+#ifdef _WIN32
 static void export_text(rimg_t *im, const aop_t *o) {
     wchar_t w[160]; int n = MultiByteToWideChar(CP_UTF8, 0, o->s, -1, w, 160); if (n <= 1) return;
     const int fh = (int)fmaxf((float)o->sz * (float)PAGE_W / AN_COORD, 10.0f);
@@ -65,6 +66,9 @@ static void export_text(rimg_t *im, const aop_t *o) {
     }
     if (bm) DeleteObject(bm); SelectObject(dc, of); DeleteObject(f); DeleteDC(dc);
 }
+#else
+static void export_text(rimg_t *im, const aop_t *o) { (void)im; (void)o; }   /* Linux: texto da anotacao nao sai na exportacao em PNG (rasterizar fonte via FreeType fica para depois) */
+#endif
 static void export_op(rimg_t *im, aop_t *o) {
     const float SX = (float)PAGE_W / AN_COORD, SY = (float)PAGE_H / AN_COORD;
     float th = (float)o->w * SX; if (th < 1.0f) th = 1.0f;
@@ -127,10 +131,14 @@ static void do_export(void) {
     const char *e = getenv("BRIKS_EXPORT_FILE");   /* testes: sem a janela de salvar */
     if (e && e[0]) snprintf(path, sizeof path, "%s", e);
     else {
+#ifndef _WIN32
+        if (!plat_file_dialog(PLAT_DLG_SAVE, "Exportar página do Board", "Imagem PNG", "png", path, path, sizeof path)) { say("Exportação cancelada.", NULL); return; }
+#else
         OPENFILENAMEA o; memset(&o, 0, sizeof o); o.lStructSize = sizeof o;
         o.lpstrFilter = "Imagem PNG (*.png)\0*.png\0"; o.lpstrFile = path; o.nMaxFile = sizeof path; o.lpstrDefExt = "png"; o.lpstrTitle = "Exportar página do Board";
         o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetSaveFileNameA(&o)) { say("Exportação cancelada.", NULL); return; }
+#endif
     }
     if (export_page(g_page, path)) say("Página exportada: %s", path); else say("Não consegui gravar %s.", path);
 }

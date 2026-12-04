@@ -17,7 +17,7 @@ static cui_texture logo(cui_ctx *ui, int which) {
         char dir[MAX_PATH], path[MAX_PATH + 40]; int w = 0, h = 0;
         GetModuleFileNameA(NULL, dir, sizeof dir);
         char *slash = strrchr(dir, '\\'); if (slash) *slash = 0;
-        snprintf(path, sizeof path, "%s\\assets\\login\\%s.png", dir, which ? "discord" : "google");
+        snprintf(path, sizeof path, "%s" PLAT_SEP "assets" PLAT_SEP "login" PLAT_SEP "%s.png", dir, which ? "discord" : "google");
         if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) tex[which] = cui_image_load(ui, path, &w, &h);
     }
     return tex[which];

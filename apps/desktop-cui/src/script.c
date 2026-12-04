@@ -136,7 +136,7 @@ void script_tick(cui_ctx *ui) {
         else if (!strcmp(cmd, "sys")) { char *r = strtok(NULL, ""); if (!sys_script(r ? r : "")) fprintf(stderr, "roteiro: sys inválido na linha %d\n", pc); }   /* sys <comando>: bandeja, avisos, janela (winstate.c) */
         else if (!strcmp(cmd, "waitms")) { char *n = strtok(NULL, " "); wait_until = cui_time(ui) + (n ? atof(n) : 100) / 1000.0; }
         else if (!strcmp(cmd, "shot")) { char *n = strtok(NULL, " "); snprintf(shot_name, sizeof shot_name, "%s", n ? n : "shot"); }
-        else if (!strcmp(cmd, "signal")) { char *n = strtok(NULL, " "); char f[640]; snprintf(f, sizeof f, "%s\\%s.flag", outdir, n ? n : "sinal"); FILE *o = fopen(f, "wb"); if (o) fclose(o); }
+        else if (!strcmp(cmd, "signal")) { char *n = strtok(NULL, " "); char f[640]; snprintf(f, sizeof f, "%s" PLAT_SEP "%s.flag", outdir, n ? n : "sinal"); FILE *o = fopen(f, "wb"); if (o) fclose(o); }
         else if (!strcmp(cmd, "down")) { cui_input_mouse_move(ui, cx, cy); cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); mdown = true; }
         else if (!strcmp(cmd, "rdown")) { cui_input_mouse_move(ui, cx, cy); cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true); }
         else if (!strcmp(cmd, "rup")) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); }
@@ -210,7 +210,7 @@ bool script_capture(cui_app *app) {
     static int pw, ph; if (!px || pw != w || ph != h) { free(px); px = malloc((size_t)w * (size_t)h * 4); pw = w; ph = h; }   /* a janela pode mudar de tamanho (comando resize) */
     if (px && (shot_name[0] || !shots_only) && cui_app_screenshot(app, px, w, h)) {
         char name[640];
-        if (shot_name[0]) snprintf(name, sizeof name, "%s\\%s.png", outdir, shot_name); else snprintf(name, sizeof name, "%s\\frame_%05d.png", outdir, frame_no++);
+        if (shot_name[0]) snprintf(name, sizeof name, "%s" PLAT_SEP "%s.png", outdir, shot_name); else snprintf(name, sizeof name, "%s" PLAT_SEP "frame_%05d.png", outdir, frame_no++);
         cui_write_png(name, px, w, h, w * 4);
     }
     shot_name[0] = 0;

@@ -138,8 +138,8 @@ static struct { char fp[96]; float gain; bool muted; } g_pv[PV_MAX];   /* muted:
 static bool pv_path(char *out, size_t cap) {
     const char *o = getenv("BRIKS_PEERVOL_FILE"); if (o && o[0]) { snprintf(out, cap, "%s", o); return true; }
     const char *ad = getenv("APPDATA"); if (!ad || !ad[0]) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\peer-volumes.txt", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "peer-volumes.txt", dir); return true;
 }
 static void pv_load(void) {
     if (g_pv_loaded) return; g_pv_loaded = true; g_pv_n = 0;

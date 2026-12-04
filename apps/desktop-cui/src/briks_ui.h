@@ -1,11 +1,22 @@
 /* Remake da interface do Briks em CUI. Paleta e medidas vêm de apps/web/src/styles.css e glass-layout.css. */
 #ifndef BRIKS_UI_H
 #define BRIKS_UI_H
+/* Variável global definida em cabeçalho, uma cópia só no programa (MSVC: selectany; GCC/Clang: símbolo fraco). */
+#ifdef _MSC_VER
+#define BRIKS_SELECTANY __declspec(selectany)
+#else
+#define BRIKS_SELECTANY __attribute__((weak))
+#endif
 #include <string.h>
 #include <stdio.h>
 #include <cui/cui.h>
 #include <cui/cui_app.h>
+#include "plat/plat.h"
+#ifndef _WIN32
+#include <windows.h>   /* shim de compat (src/plat/compat) */
+#endif
 #include <stdbool.h>
+struct jval;   /* declarada antes dos prototipos: senao o struct nasce no escopo do prototipo (conflito em GCC/Clang) */
 #include <stddef.h>
 #include "theme_cfg.h"
 #include "perf.h"
@@ -517,12 +528,12 @@ extern char g_tip[160];
 static inline void briks_tip(const char *t) { snprintf(g_tip, sizeof g_tip, "%s", t); }
 void briks_tip_draw(cui_ctx *ui);
 /* Modais: enquanto houver diálogo/menu aberto, hover e clique por rect nas camadas de BAIXO são ignorados (só vale o que é desenhado dentro do modal). */
-__declspec(selectany) bool g_modal_now, g_modal_prev; __declspec(selectany) int g_in_modal;
+BRIKS_SELECTANY bool g_modal_now, g_modal_prev; BRIKS_SELECTANY int g_in_modal;
 /* Controles sobrepostos (ex.: botões + e × do painel) registram o retângulo para o próximo quadro: o que está por baixo não recebe hover/clique ali. */
-__declspec(selectany) float g_cov_now[8][4], g_cov_prev[8][4]; __declspec(selectany) int g_cov_n_now, g_cov_n_prev;
+BRIKS_SELECTANY float g_cov_now[8][4], g_cov_prev[8][4]; BRIKS_SELECTANY int g_cov_n_now, g_cov_n_prev;
 static inline void briks_cover(float x, float y, float w, float h) { if (g_cov_n_now < 8) { g_cov_now[g_cov_n_now][0] = x; g_cov_now[g_cov_n_now][1] = y; g_cov_now[g_cov_n_now][2] = w; g_cov_now[g_cov_n_now][3] = h; g_cov_n_now++; } }
 /* g_cov_own > 0: quem está desenhando É o controle sobreposto (o dono da cobertura); a cobertura vale só para o que está por baixo dele. */
-__declspec(selectany) int g_cov_own;
+BRIKS_SELECTANY int g_cov_own;
 static inline bool briks_covered(cui_ctx *ui) {
     if (g_cov_own > 0) return false;
     cui_vec2 m = cui_mouse_pos(ui);
@@ -536,7 +547,7 @@ static inline bool briks_blocked(void) { return briks_modal_open() && g_in_modal
 static inline bool briks_dlg_begin(cui_ctx *ui, const char *t, bool *open, const cui_dialog_opts *o) {
     bool b = cui_dialog_begin(ui, t, open, o); if (b) { g_modal_now = true; g_in_modal++; } return b;
 }
-__declspec(selectany) void (*g_hot_modal_draw)(cui_ctx *);   /* definido pelo app (main.c); os testes ficam sem */
+BRIKS_SELECTANY void (*g_hot_modal_draw)(cui_ctx *);   /* definido pelo app (main.c); os testes ficam sem */
 void briks_hot_modal_draw(cui_ctx *ui);
 static inline void briks_dlg_end(cui_ctx *ui) { if (g_hot_modal_draw) g_hot_modal_draw(ui); g_in_modal--; cui_dialog_end(ui); }
 static inline bool briks_menu_begin(cui_ctx *ui, const char *l, const cui_menu_opts *o) { bool b = cui_menu_begin(ui, l, o); if (b) { g_modal_now = true; g_in_modal++; } return b; }
@@ -637,7 +648,7 @@ static inline bool briks_hover(cui_ctx *ui, const char *id) {
 }
 /* Realce de hover/clique para TODO controle feito de caixa simples: quem chama briks_clicked registra o retângulo sob o mouse (o menor vence);
    briks_tip_draw pinta um véu claro por cima no fim do quadro (mais forte com o botão apertado) e põe o cursor de mão. Não mexe no layout. */
-__declspec(selectany) float g_hot[5]; __declspec(selectany) bool g_hot_on;   /* g_hot[4] = raio dos cantos do realce */
+BRIKS_SELECTANY float g_hot[5]; BRIKS_SELECTANY bool g_hot_on;   /* g_hot[4] = raio dos cantos do realce */
 /* O véu de realce precisa ter o MESMO raio do controle, senão os cantos dele aparecem para fora de pílulas e círculos.
    Quem desenha um controle com raio diferente de 12 chama briks_clicked_r com o raio real (use h/2 para pílula/círculo). */
 static inline bool briks_clicked_r(cui_ctx *ui, const char *id, float radius) {

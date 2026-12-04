@@ -245,11 +245,17 @@ static bool send_current(app_state_t *s, const char *path) {
 void attach_pick(app_state_t *s) {
     { char fp[72], why[300]; if (target_for(s, fp, sizeof fp, why, sizeof why) == TGT_NONE) { att_err("Não foi possível enviar", "", why); return; } }
     static char buf[32768]; buf[0] = 0;
+#ifdef _WIN32
     OPENFILENAMEA o; memset(&o, 0, sizeof o);
     o.lStructSize = sizeof o; o.hwndOwner = GetActiveWindow(); o.lpstrFile = buf; o.nMaxFile = sizeof buf;
     o.lpstrTitle = "Enviar arquivos"; o.lpstrFilter = "Todos os arquivos\0*.*\0Fotos\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp\0Vídeos\0*.mp4;*.mov;*.mkv;*.webm;*.avi\0Áudios\0*.mp3;*.wav;*.m4a;*.ogg;*.flac\0Documentos\0*.pdf;*.doc;*.docx;*.xls;*.xlsx;*.ppt;*.pptx;*.txt;*.zip\0\0";
     o.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameA(&o)) return;
+#else
+    if (!plat_file_dialog(PLAT_DLG_OPEN, "Enviar arquivos", "Todos os arquivos", "*", NULL, buf, sizeof buf)) return;   /* o seletor do CUI escolhe um arquivo por vez */
+    send_current(s, buf);
+    return;
+#endif
     const char *dir = buf, *p = buf + strlen(buf) + 1; int n = 0;
     if (!*p) { send_current(s, dir); return; }                        /* um arquivo só: buf já é o caminho completo */
     for (; *p; p += strlen(p) + 1) {
@@ -296,9 +302,14 @@ static void take_drops(cui_ctx *ui, app_state_t *s) {
 /* ---- imagem na área de transferência ---- */
 static bool clip_has_text(void) {
     if (briks_clip_fake()) return briks_clip_probe()[0] != 0;
+#ifdef _WIN32
     return IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
+#else
+    { char t[8]; return plat_clipboard_get_text(t, sizeof t) && t[0]; }
+#endif
 }
 /* CF_DIB (24/32 bits, sem compressão) -> RGBA de cima para baixo; NULL se não houver ou não couber */
+#ifdef _WIN32
 static unsigned char *clip_dib_rgba(int *ow, int *oh) {
     if (!IsClipboardFormatAvailable(CF_DIB) || !OpenClipboard(NULL)) return NULL;
     unsigned char *out = NULL; HANDLE hd = GetClipboardData(CF_DIB);
@@ -331,6 +342,9 @@ static unsigned char *clip_dib_rgba(int *ow, int *oh) {
     CloseClipboard();
     return out;
 }
+#else
+static unsigned char *clip_dib_rgba(int *ow, int *oh) { (void)ow; (void)oh; return NULL; }   /* sem imagem da área de transferência no Linux ainda */
+#endif
 void attach_fake_image(const char *path) { snprintf(g_fake_img, sizeof g_fake_img, "%s", path ? path : ""); }
 
 bool attach_paste_image(cui_ctx *ui) {
@@ -346,7 +360,7 @@ bool attach_paste_image(cui_ctx *ui) {
     }
     unsigned char *rgba = clip_dib_rgba(&w, &h); if (!rgba) return false;
     char dir[MAX_PATH]; GetTempPathA(sizeof dir, dir); strncat(dir, "briks-colados", sizeof dir - strlen(dir) - 1); CreateDirectoryA(dir, NULL);
-    snprintf(tmp, sizeof tmp, "%s\\imagem-colada-%llu.png", dir, (unsigned long long)GetTickCount64());
+    snprintf(tmp, sizeof tmp, "%s" PLAT_SEP "imagem-colada-%llu.png", dir, (unsigned long long)GetTickCount64());
     bool wrote = cui_write_png(tmp, rgba, w, h, w * 4);
     int tw = w, th = h; unsigned char *thumb = rgba;
     if (w > 96 || h > 96) {   /* miniatura (vizinho mais próximo): a textura cheia de uma captura de 4K pesaria demais */
@@ -429,8 +443,8 @@ typedef struct { bool used; char xid[48], conv[48], when[40], name[104], path[MA
 static tl_t g_tl[NTL]; static bool g_tl_loaded;
 static bool tl_path(char *out, size_t cap) {
     char ad[MAX_PATH]; if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, ad) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", ad); CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\anexos.tsv", dir); return true;
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", ad); CreateDirectoryA(dir, NULL);
+    snprintf(out, cap, "%s" PLAT_SEP "anexos.tsv", dir); return true;
 }
 static void tl_clean(char *s) { for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' '; }
 static void tl_save(void) {

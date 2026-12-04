@@ -53,9 +53,9 @@ static void load_layout(float width) {
     else {
         char appdata[MAX_PATH];
         if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) == S_OK) {
-            char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+            char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
             CreateDirectoryA(dir, NULL);
-            snprintf(file_path, sizeof file_path, "%s\\layout.json", dir);
+            snprintf(file_path, sizeof file_path, "%s" PLAT_SEP "layout.json", dir);
         }
     }
     FILE *f = file_path[0] ? fopen(file_path, "rb") : NULL;

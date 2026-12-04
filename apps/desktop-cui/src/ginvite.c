@@ -25,7 +25,7 @@ typedef struct { bool used, warned; char id[48], gid[48], name[64], inviter[64],
 static inv_t g_inv[NINV]; static bool g_loaded; static int g_wait = -1;   /* g_wait: cartão cujo Entrar espera a conferência do core */
 static char g_expect_user[48], g_expect_gid[48];                          /* convite a enviar pela DM quando o core terminar de assinar o grupo */
 
-static void inv_path(char *out, size_t cap) { char d[MAX_PATH], h[MAX_PATH], r[MAX_PATH]; storage_dirs(d, h, r, sizeof d); snprintf(out, cap, "%s\\invites.dat", d); }
+static void inv_path(char *out, size_t cap) { char d[MAX_PATH], h[MAX_PATH], r[MAX_PATH]; storage_dirs(d, h, r, sizeof d); snprintf(out, cap, "%s" PLAT_SEP "invites.dat", d); }
 static void clean(char *o, size_t cap, const char *in) {   /* sem | nem controles: cabe no texto do convite e no arquivo */
     size_t n = 0; for (; *in && n + 1 < cap; in++) o[n++] = ((unsigned char)*in < 0x20 || *in == '|' || *in == '\t') ? ' ' : *in; o[n] = 0;
 }

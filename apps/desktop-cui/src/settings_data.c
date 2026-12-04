@@ -89,10 +89,14 @@ static void do_export(const app_state_t *s) {
     const char *e = getenv("BRIKS_EXPORT_FILE");   /* testes: sem a janela de salvar */
     if (e && e[0]) snprintf(path, sizeof path, "%s", e);
     else {
+#ifdef _WIN32
         OPENFILENAMEA o; memset(&o, 0, sizeof o); o.lStructSize = sizeof o;
         o.lpstrFilter = "JSON (*.json)\0*.json\0"; o.lpstrFile = path; o.nMaxFile = sizeof path; o.lpstrDefExt = "json"; o.lpstrTitle = "Exportar meus dados";
         o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetSaveFileNameA(&o)) { say(false, "Exportação cancelada."); return; }
+#else
+        if (!plat_file_dialog(PLAT_DLG_SAVE, "Exportar meus dados", "JSON", "json", "briks-dados.json", path, sizeof path)) { say(false, "Exportação cancelada."); return; }
+#endif
     }
     if (export_data(s, path)) say(false, "Dados exportados: contatos, grupos e ajustes (sem mensagens, anexos, senha nem chaves). Arquivo: %s", path);
     else say(true, "Não consegui gravar em %s.", path);

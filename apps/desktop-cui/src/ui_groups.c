@@ -65,7 +65,9 @@ cui_texture groups_image(app_state_t *s, const char *gid) {
 }
 static void set_group_image_path(const char *gid, const char *path);
 static void pick_group_image(const char *gid) {
-    wchar_t wpath[1024] = L""; char path[3072];
+    char path[3072];
+#ifdef _WIN32
+    wchar_t wpath[1024] = L"";
     OPENFILENAMEW of = { sizeof of };
     of.hwndOwner = GetActiveWindow();
     of.lpstrFilter = L"Imagens (PNG, JPEG)\0*.png;*.jpg;*.jpeg\0";
@@ -74,6 +76,9 @@ static void pick_group_image(const char *gid) {
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&of)) return;
     if (!WideCharToMultiByte(CP_UTF8, 0, wpath, -1, path, (int)sizeof path, NULL, NULL)) return;
+#else
+    if (!plat_file_dialog(PLAT_DLG_OPEN, "Escolher imagem do grupo", "Imagens (PNG, JPEG)", "png;jpg;jpeg", NULL, path, sizeof path)) return;
+#endif
     set_group_image_path(gid, path);
 }
 static void set_group_image_path(const char *gid, const char *path) {
@@ -346,10 +351,14 @@ static char *doc_from_snap(const app_state_t *s, const jval *sn, const char *sna
 }
 
 static void set_clip(const char *utf8) {
+#ifdef _WIN32
     int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0); if (n <= 0) return;
     HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (size_t)n * sizeof(wchar_t)); if (!h) return;
     MultiByteToWideChar(CP_UTF8, 0, utf8, -1, (wchar_t *)GlobalLock(h), n); GlobalUnlock(h);
     if (OpenClipboard(NULL)) { EmptyClipboard(); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); CloseClipboard(); } else GlobalFree(h);
+#else
+    plat_clipboard_set_text(utf8);
+#endif
 }
 
 void groups_core_event(app_state_t *s, const jval *j, const char *ev) {

@@ -3,6 +3,7 @@
 #ifndef BRIKS_UPDATE_H
 #define BRIKS_UPDATE_H
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef enum { UPD_IDLE, UPD_CHECKING, UPD_DOWNLOADING, UPD_READY, UPD_ERROR } upd_phase_t;
 

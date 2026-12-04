@@ -29,9 +29,9 @@ void msgui_demo(bool on) { g_demo = on; g_loaded = true; }
 static bool state_path(char *out, size_t cap) {
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
     CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\msg_state.json", dir);
+    snprintf(out, cap, "%s" PLAT_SEP "msg_state.json", dir);
     return true;
 }
 
@@ -223,10 +223,14 @@ const char *briks_clip_probe(void) { return g_clip_fake ? g_clip_buf : ""; }
 
 void briks_clip_set(const char *utf8) {
     if (g_clip_fake) { fake_set(NULL, utf8); return; }
+#ifdef _WIN32
     int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0); if (n <= 0) return;
     HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (size_t)n * sizeof(wchar_t)); if (!h) return;
     MultiByteToWideChar(CP_UTF8, 0, utf8, -1, (wchar_t *)GlobalLock(h), n); GlobalUnlock(h);
     if (OpenClipboard(NULL)) { EmptyClipboard(); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); CloseClipboard(); } else GlobalFree(h);
+#else
+    plat_clipboard_set_text(utf8);
+#endif
 }
 
 /* ---------- menu de clique direito dos campos de texto (BAS-02) ----------

@@ -68,11 +68,16 @@ void call_request_in(const char *peer_id, const char *name) {
 
 /* ---------- tela cheia ---------- */
 void titlebar_set_fullscreen(bool on);   /* titlebar.c */
-static struct { bool applied; LONG_PTR style; RECT rc; } g_fsw;   /* estilo e retângulo de antes (janela maximizada volta maximizada: o estilo guarda isso) */
+#ifdef _WIN32
+static struct { bool applied; LONG_PTR style; RECT rc; } g_fsw;
+#else
+static struct { bool applied; } g_fsw;
+#endif   /* estilo e retângulo de antes (janela maximizada volta maximizada: o estilo guarda isso) */
 void call_set_fullscreen(app_state_t *s, bool on) {
     if (g_call.fullscreen == on) return;
     g_call.fullscreen = on; g_call.last_move = -1;
     titlebar_set_fullscreen(on);   /* titlebar.c: em tela cheia a janela toda é HTCLIENT e a barra própria some */
+#ifdef _WIN32
     HWND h = s->app ? (HWND)cui_app_native_window(s->app) : NULL;
     if (!h) return;
     /* janela oculta (teste automatizado): só o layout imersivo, sem mexer na janela; BRIKS_TEST_FULLSCREEN exercita o caminho real, ainda oculto */
@@ -90,6 +95,9 @@ void call_set_fullscreen(app_state_t *s, bool on) {
         SetWindowLongPtrA(h, GWL_STYLE, g_fsw.style);
         SetWindowPos(h, NULL, g_fsw.rc.left, g_fsw.rc.top, g_fsw.rc.right - g_fsw.rc.left, g_fsw.rc.bottom - g_fsw.rc.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
     }
+#else
+    (void)s;   /* Linux: so o layout imersivo; a janela nao muda de estado (F11 do WM/X11 fica para depois) */
+#endif
 }
 
 void call_reset(app_state_t *s) {

@@ -217,8 +217,8 @@ static bool fv_update(cui_ctx *ui, app_state_t *s, fview_t *v, const char *path)
 
 static void preview_path_n(char *out, size_t cap, bool second) {
     const char *d = getenv("BRIKS_CORE_DATA"), *f = second ? "preview-2.bin" : "preview.bin";
-    if (d && d[0]) snprintf(out, cap, "%s\\video\\%s", d, f);
-    else { const char *a = getenv("APPDATA"); snprintf(out, cap, "%s\\Briks-CUI\\video\\%s", a ? a : ".", f); }
+    if (d && d[0]) snprintf(out, cap, "%s" PLAT_SEP "video" PLAT_SEP "%s", d, f);
+    else { const char *a = getenv("APPDATA"); snprintf(out, cap, "%s" PLAT_SEP "Briks-CUI" PLAT_SEP "video" PLAT_SEP "%s", a ? a : ".", f); }
 }
 static void preview_path(char *out, size_t cap) { preview_path_n(out, cap, false); }
 
@@ -488,7 +488,7 @@ bool share_handle_event(app_state_t *s, const jval *j, const char *ev) {
 /* quadro sintético para as capturas (grade de 80 px com um bloco de cor por célula; `tint` muda a paleta) */
 static void demo_frame(char *path, size_t cap, const char *name, int W, int H, int tint) {
     const char *tmp = getenv("TEMP");
-    snprintf(path, cap, "%s\\briks-demo-%s-%lu.bin", tmp ? tmp : ".", name, (unsigned long)GetCurrentProcessId());
+    snprintf(path, cap, "%s" PLAT_SEP "briks-demo-%s-%lu.bin", tmp ? tmp : ".", name, (unsigned long)GetCurrentProcessId());
     { const char *own = getenv("BRIKS_DEMO_FRAME"); if (own && own[0] && CopyFileA(own, path, FALSE)) return; }   /* captura de teste: quadro real (arquivo BKFR) no lugar da grade sintética */
     FILE *f = fopen(path, "wb"); if (!f) return;
     unsigned char hd[64] = { 'B', 'K', 'F', 'R' }; unsigned long long n = 1;
@@ -788,7 +788,7 @@ void share_tick(cui_ctx *ui, app_state_t *s) {
         char *dst[4] = { q->remote[0].path, q->remote2[0].path, q->remote[1].path, q->remote[2].path };
         const size_t fsz = (size_t)960 * 540 * 4;
         for (int k = 0; k < 4; k++) {
-            if (!src[k]) { char fp[400]; snprintf(fp, sizeof fp, "%s\\v%d.raw", vd, k); src[k] = fopen(fp, "rb"); if (src[k]) { _fseeki64(src[k], 0, SEEK_END); nfr[k] = (int)(_ftelli64(src[k]) / (long long)fsz); } }
+            if (!src[k]) { char fp[400]; snprintf(fp, sizeof fp, "%s" PLAT_SEP "v%d.raw", vd, k); src[k] = fopen(fp, "rb"); if (src[k]) { _fseeki64(src[k], 0, SEEK_END); nfr[k] = (int)(_ftelli64(src[k]) / (long long)fsz); } }
             if (!src[k] || nfr[k] <= 0 || !dst[k][0]) continue;
             static unsigned char *buf; if (!buf) buf = (unsigned char *)malloc(fsz);
             _fseeki64(src[k], (long long)(tick % nfr[k]) * (long long)fsz, SEEK_SET);

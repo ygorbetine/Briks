@@ -227,7 +227,9 @@ void account_set_name(app_state_t *s) {
 void account_pick_photo(app_state_t *s) {
     const bool local = !s->acct_user_id[0];   /* perfil local (sem conta): a foto vale só neste computador, direto como textura */
     if (!local && core_state() != CORE_READY) return;
-    wchar_t wpath[1024] = L""; char path[3072];
+    char path[3072];
+#ifdef _WIN32
+    wchar_t wpath[1024] = L"";
     OPENFILENAMEW of = { sizeof of };
     of.hwndOwner = GetActiveWindow();
     of.lpstrFilter = L"Imagens (PNG, JPEG)\0*.png;*.jpg;*.jpeg\0";
@@ -236,6 +238,9 @@ void account_pick_photo(app_state_t *s) {
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&of)) return;   /* cancelou */
     if (!WideCharToMultiByte(CP_UTF8, 0, wpath, -1, path, (int)sizeof path, NULL, NULL)) return;
+#else
+    if (!plat_file_dialog(PLAT_DLG_OPEN, "Escolher foto de perfil", "Imagens (PNG, JPEG)", "png;jpg;jpeg", NULL, path, sizeof path)) return;   /* cancelou */
+#endif
     account_set_photo_path(s, path);
 }
 

@@ -16,9 +16,9 @@ static bool profile_path(char *out, size_t cap) {
     if (over && over[0]) { snprintf(out, cap, "%s", over); return true; }
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
     CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\profile.json", dir);
+    snprintf(out, cap, "%s" PLAT_SEP "profile.json", dir);
     return true;
 }
 
@@ -119,6 +119,9 @@ static const char *SKIP_EXE[] = { "explorer", "searchhost", "startmenuexperience
 
 /* escreve o texto de presença do programa em primeiro plano; devolve false se não há nada a mostrar (mantém o anterior) */
 static bool foreground_text(const app_state_t *s, char *out, size_t cap) {
+#ifndef _WIN32
+    (void)s; (void)out; (void)cap; return false;   /* Linux: sem "jogando X" (precisaria de X11/Wayland por compositor) */
+#else
     HWND w = GetForegroundWindow(); if (!w) return false;
     DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
     if (!pid || pid == GetCurrentProcessId()) return false;
@@ -138,6 +141,7 @@ static bool foreground_text(const app_state_t *s, char *out, size_t cap) {
     name[0] = (char)toupper((unsigned char)name[0]);
     snprintf(out, cap, "Usando %s", name);
     return true;
+#endif
 }
 
 /* chamado a cada quadro: sonda o programa em uso a cada 4 s (só com o recurso ligado) e grava o perfil quando algo muda */

@@ -1,4 +1,5 @@
 #include "perf.h"
+#include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,9 +22,9 @@ static const char *DEFAULT_PHRASES[] = {
 static bool dir_file(const char *name, char *out, size_t cap) {
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
     CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\%s", dir, name);
+    snprintf(out, cap, "%s" PLAT_SEP "%s", dir, name);
     return true;
 }
 
@@ -82,9 +83,9 @@ static bool settings_path(char *out, size_t cap) {
     if (o && o[0]) { snprintf(out, cap, "%s", o); return true; }
     char appdata[MAX_PATH];
     if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, 0, appdata) != S_OK) return false;
-    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s\\Briks-CUI", appdata);
+    char dir[MAX_PATH]; snprintf(dir, sizeof dir, "%s" PLAT_SEP "Briks-CUI", appdata);
     CreateDirectoryA(dir, NULL);
-    snprintf(out, cap, "%s\\settings.json", dir);
+    snprintf(out, cap, "%s" PLAT_SEP "settings.json", dir);
     return true;
 }
 
@@ -109,8 +110,10 @@ void briks_perf_init(void) {
         }
     }
     /* padrão inicial: respeita "reduzir animações" do Windows */
+#ifdef _WIN32
     BOOL anim = TRUE;
     if (SystemParametersInfoA(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) && !anim) g_perf = PERF_SIMPLE;
+#endif
 }
 
 void briks_perf_set(cui_ctx *ui, int level, bool save) {
