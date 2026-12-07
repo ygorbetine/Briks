@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.15", {
+        "Temas: quatro modelos novos em Configurações > Temas: Grafite (sem cor), Unreal 5, Unity e Becine.",
+        NULL } },
     { "1.6.14", {
         "Chamadas: o Briks não depende mais da hora do Windows. Quem estava com a hora ou o fuso errado ficava \"em outro universo\" e não via ninguém na sala; agora o app usa a hora do servidor.",
         "Se o seu PC estiver com a hora errada, o rede.log passa a avisar a diferença.",
