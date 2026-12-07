@@ -16,19 +16,25 @@
 typedef struct { char id[16], name[40]; int radial; float angle; int n; cui_gradient_stop st[4]; } grad_t;
 
 #define HEX(v) CUI_RGB(v)
-static grad_t PRESETS[5];   /* preenchido em init_presets(): CUI_RGB não é constante em C */
+#define NPRE 9
+static grad_t PRESETS[NPRE];   /* preenchido em init_presets(): CUI_RGB não é constante em C */
 static void init_presets(void) {
     static bool done; if (done) return; done = true;
-    static const struct { const char *id, *name; float angle; unsigned c[3]; } D[5] = {
+    /* Os quatro últimos nasceram dos temas do Becine UI kit (Grafite, Unreal 5, Unity, Becine): mesma cor de destaque, em gradiente. Os temas claros
+       do kit ficaram de fora porque o Briks é escuro. O raio dos painéis (5 a 6 px no kit) não faz parte do gradiente: continua no editor avançado. */
+    static const struct { const char *id, *name; float angle; unsigned c[3]; } D[NPRE] = {
         { "violeta", "Violeta noite", 135, { 0xb01fcf, 0x6d5cf6, 0x8b5cf6 } }, { "aurora", "Aurora", 135, { 0x12c9a0, 0x3b82f6, 0x9b6cf6 } },
         { "por-do-sol", "Pôr do sol", 160, { 0xff5e7e, 0xff8a3d, 0xb04fd8 } }, { "oceano", "Oceano", 135, { 0x0ea5c6, 0x2f6bff, 0x5aa9ff } },
-        { "floresta", "Floresta", 135, { 0x1fbf75, 0x0e9f9a, 0x6fdc8c } } };
-    for (int i = 0; i < 5; i++) {
+        { "floresta", "Floresta", 135, { 0x1fbf75, 0x0e9f9a, 0x6fdc8c } },
+        { "grafite", "Grafite", 135, { 0x4a4a4a, 0x6e6e6e, 0xd4d4d4 } },        /* sem cor: cinza neutro, destaque #D4D4D4 */
+        { "unreal5", "Unreal 5", 135, { 0x14406e, 0x0a6cd6, 0x58a6ff } },       /* grafite com azul #0A6CD6 */
+        { "unity", "Unity", 135, { 0x3b4a5c, 0x2f73b5, 0x7fb2e5 } },            /* cinza médio com azul #2F73B5 */
+        { "becine", "Becine", 135, { 0x2a1260, 0x7e217a, 0xf6ff54 } } };        /* índigo com amarelo #F6FF54 */
+    for (int i = 0; i < NPRE; i++) {
         grad_t *g = &PRESETS[i]; snprintf(g->id, sizeof g->id, "%s", D[i].id); snprintf(g->name, sizeof g->name, "%s", D[i].name);
         g->angle = D[i].angle; g->n = 3; for (int k = 0; k < 3; k++) { g->st[k].pos = k == 0 ? 0.0f : k == 1 ? 0.5f : 1.0f; g->st[k].color = CUI_RGB(D[i].c[k]); }
     }
 }
-#define NPRE 5
 #define MAXMY 16
 static grad_t mine[MAXMY]; static int mine_n;
 static char active[16] = "violeta";
@@ -144,7 +150,7 @@ void themes_tick(cui_ctx *ui) {
     static bool once;
     if (once) return; once = true;
     load_store();
-    const char *e = getenv("BRIKS_THEME_PRESET");   /* captura: aplica um tema pronto (0..4) ou um personalizado de demonstração (5) */
+    const char *e = getenv("BRIKS_THEME_PRESET");   /* captura: aplica um tema pronto (0..8) ou um personalizado de demonstração (9) */
     if (e) {
         int n = atoi(e);
         if (n >= 0 && n < NPRE) apply(ui, &PRESETS[n]);
