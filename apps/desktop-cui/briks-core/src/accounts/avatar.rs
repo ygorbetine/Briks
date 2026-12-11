@@ -63,11 +63,17 @@ pub fn cache(dir: &Path, user_id: &str, url: &str) -> AResult<PathBuf> {
     clear(dir, user_id);
     let path = folder.join(format!("{id}.{ext}"));
     std::fs::write(&path, bytes).map_err(|_| bad("não foi possível guardar a foto"))?;
+    let _ = std::fs::write(folder.join(format!("{id}.url")), url);   // de qual endereço veio: o endereço novo (?v=) invalida o cache
     Ok(path)
 }
 
+/// Endereço de onde veio a foto em cache (só fotos baixadas por `cache`; a enviada daqui não tem).
+pub fn cached_url(dir: &Path, user_id: &str) -> Option<String> {
+    std::fs::read_to_string(dir.join("avatar-cache").join(format!("{}.url", safe_id(user_id)))).ok()
+}
+
 pub fn clear(dir: &Path, user_id: &str) {
-    for e in ["png", "jpg"] {
+    for e in ["png", "jpg", "url"] {
         let _ = std::fs::remove_file(dir.join("avatar-cache").join(format!("{}.{e}", safe_id(user_id))));
     }
 }
