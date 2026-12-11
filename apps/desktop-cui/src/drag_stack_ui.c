@@ -77,7 +77,7 @@ static int people_in_call(const app_state_t *s) {
     (void)s;
     return demo_voice > 0 ? demo_voice : 1;
 }
-static int community_total(const app_state_t *s) { return demo_servers >= 0 ? demo_servers : (s ? s->community_count : 0); }
+static int community_total(const app_state_t *s) { return demo_servers >= 0 ? demo_servers : (s ? s->group_count : 0); }
 
 /* ---- uma arte por tipo de painel ---- */
 static void art_friends(cui_ctx *ui, const app_state_t *s, cui_rect c);
@@ -146,7 +146,7 @@ static void dashed_box(cui_ctx *ui, cui_rect t, cui_color col) {   /* "tracejado
 
 static void art_servers(cui_ctx *ui, const app_state_t *s, cui_rect c) {
     int n = community_total(s);
-    char title[64]; snprintf(title, sizeof title, "Servidores · %d comunidade%s", n, n == 1 ? "" : "s");
+    char title[64]; snprintf(title, sizeof title, "Servidores · %d grupo%s", n, n == 1 ? "" : "s");
     header_sz(ui, c, CUI_ICON_USERS, title, 10.5f);
     stack_grid g = stack_servers_grid(n);
     float iw = c.w - PAD * 2, gap = 4, side = (iw - 5 * gap) / 6.0f;
@@ -172,7 +172,7 @@ static void art_servers(cui_ctx *ui, const app_state_t *s, cui_rect c) {
             dashed_box(ui, t, CUI_RGBA(0xc4b0ffb0));
             cui_draw_icon(ui, CUI_ICON_PLUS, (cui_rect){ t.x + side * 0.25f, t.y + side * 0.25f, side * 0.5f, side * 0.5f }, side * 0.5f, CUI_RGBA(0xc4b0ffdd));
         } else {
-            char nm[96]; if (s && demo_servers < 0 && i - 1 < s->community_count) snprintf(nm, sizeof nm, "%s", s->communities[i - 1].name);
+            char nm[96]; if (s && demo_servers < 0 && i - 1 < s->group_count) snprintf(nm, sizeof nm, "%s", s->groups[i - 1].name);
             else snprintf(nm, sizeof nm, "%c%c", 'T' + (i % 5), 'A' + (i * 3) % 20);
             char i2[3]; ini(nm, i2);
             if (!i2[1]) { /* uma letra só: ok */ }

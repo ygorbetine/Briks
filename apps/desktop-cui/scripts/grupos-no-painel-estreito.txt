@@ -1,0 +1,16 @@
+# Versão janela estreita (BRIKS_WINDOW=700x700): painel só de ícones, sem título Grupos
+waitms 1500
+expect rail_contatos 1
+expect nav_grupos 0
+expect active_group -1
+shot contatos
+click 36 160
+waitms 800
+expect active_group 0
+expect nav_grupos 1
+shot grupo
+click 36 100
+waitms 800
+expect active_group -1
+expect nav_grupos 0
+shot contatos-de-volta

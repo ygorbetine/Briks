@@ -64,6 +64,10 @@ int script_probe(const char *n) {
     if (!strcmp(n, "ginv_open"))
     if (!strcmp(n, "ginv_open")) return state.ginv_open;
     if (!strcmp(n, "active_group")) return state.active_group;
+    { extern int g_probe_rail_contatos, g_probe_nav_grupos, g_probe_rail_titulo;
+      if (!strcmp(n, "rail_contatos")) return g_probe_rail_contatos;   /* o item de início do painel Servidores se chama Contatos */
+      if (!strcmp(n, "nav_grupos")) return g_probe_nav_grupos;   /* o Menu lateral mostra a seção do grupo (só com um grupo aberto) */
+      if (!strcmp(n, "rail_titulo")) return g_probe_rail_titulo; }   /* título Grupos no painel largo */
     if (!strcmp(n, "msgbox")) { extern int g_composer_seen; int v = g_composer_seen; g_composer_seen = 0; return v; }
     if (!strcmp(n, "pending_count")) return state.pending_count;
     if (!strcmp(n, "screen")) return (int)state.screen;
