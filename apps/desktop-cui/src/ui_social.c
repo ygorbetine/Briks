@@ -254,6 +254,7 @@ static void navigation(cui_ctx *ui, app_state_t *s) {
         cui_separator(ui);
         g_bclip = cui_get_rect(ui, cui_make_id(ui, "nav-scroll"));
         cui_scroll(ui, .id = "nav-scroll", .width = CUI_FILL, .height = CUI_FILL, .pad = 9) {
+            if (s->active_group >= 0 && nav_item(ui, CUI_ICON_CHEVRON_LEFT, "Contatos", false)) app_open_friend(s, -1);   /* volta da visão do grupo para Contatos/amigos */
             if (nav_item(ui, CUI_ICON_USERS, "Amigos", s->active_friend < 0 && s->active_group < 0 && !history_is_open())) app_open_friend(s, -1);
             if (nav_item(ui, CUI_ICON_USER_PLUS, "Adicionar amigo", false)) { app_open_friend(s, -1); s->friends_tab = 4; s->notice[0] = 0; }
             if (nav_item(ui, CUI_ICON_HISTORY, "Histórico de chamadas", history_is_open())) history_open(s);   /* abre no painel central (ui_history.c) */
@@ -566,11 +567,20 @@ static void panel_servers(cui_ctx *ui, app_state_t *s) {
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = 10, .pad_top = 24, .pad_bottom = 12, .gap = 10, .bg = B_GLASS, .radius = (int)g_th.panel_radius, .clip = true,   /* 24 px no topo: faixa para arrastar o painel */
                 .border = 1, .border_color = B_GLASS_BORDER, .elevation = briks_elev(CUI_ELEVATION_RAISED), .align = wide ? CUI_ALIGN_START : CUI_ALIGN_CENTER) {
             int click = -1;
-            s->active_space = s->active_group >= 0 ? s->active_group + 1 : 0;   /* 0 = Contatos; n+1 = o grupo n (antes eram "comunidades" que não abriam nada) */
-            g_probe_rail_contatos = 1; g_probe_rail_titulo = 0;
-            space_button(ui, "C", "Contatos", "Amigos", s->active_space == 0, false, &click, 0);
-            if (wide) { g_probe_rail_titulo = 1; cui_box(ui, .pad_left = 4, .pad_top = 6) { cui_text(ui, "Grupos", .font = CUI_FONT_MEDIUM, .size = 11, .color = g_th.ph); } }
-            else cui_box(ui, .width = CUI_PX(32), .height = CUI_PX(1), .bg = CUI_RGBA(0xffffff14)) {}
+            s->active_space = s->active_group >= 0 ? s->active_group + 1 : 0;   /* 0 = nenhum grupo (Contatos fica no Menu lateral); n+1 = o grupo n */
+            g_probe_rail_contatos = 0; g_probe_rail_titulo = 0;
+            if (wide) {   /* título do painel, no estilo do cabeçalho do Menu lateral */
+                g_probe_rail_titulo = 1;
+                cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .height = CUI_PX(30), .pad_x = 4, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                    cui_icon(ui, CUI_ICON_USERS, 16, B_MUTED);
+                    cui_text(ui, "Grupos", .font = CUI_FONT_DISPLAY, .size = 16, .nowrap = true);
+                }
+                cui_separator(ui);
+            } else {   /* só ícones: sem texto, mas com nome ao passar o mouse */
+                cui_box(ui, .id = "gtit", .width = CUI_PX(32), .height = CUI_PX(26), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) { cui_icon(ui, CUI_ICON_USERS, 16, B_MUTED); }
+                if (briks_hover(ui, "gtit")) briks_tip("Grupos");
+                cui_box(ui, .width = CUI_PX(32), .height = CUI_PX(1), .bg = CUI_RGBA(0xffffff14)) {}
+            }
             for (int i = 0; i < s->group_count; i++) {
                 char ini[3]; initials(s->groups[i].name, ini);
                 char sub[32]; int nc = s->groups[i].nch;
@@ -581,8 +591,11 @@ static void panel_servers(cui_ctx *ui, app_state_t *s) {
             space_button(ui, "»","Entrar com convite", "", false, true, &click, 998);
             if (click == 998) { s->join_open = true; s->join_code[0] = 0; s->join_err[0] = 0; click = -1; }
             if (click == 999) { s->create_group_open = true; s->new_group[0] = 0; click = -1; }
-            if (click == 0) app_open_friend(s, -1);
-            else if (click > 0 && click - 1 < s->group_count) { int gi = click - 1; app_open_group(s, gi); groups_collapse_set(s->groups[gi].id, false); }
+            if (click > 0 && click - 1 < s->group_count) {   /* clicar no grupo já aberto volta para Contatos */
+                int gi = click - 1;
+                if (s->active_group == gi) app_open_friend(s, -1);
+                else { app_open_group(s, gi); groups_collapse_set(s->groups[gi].id, false); }
+            }
         }
 }
 

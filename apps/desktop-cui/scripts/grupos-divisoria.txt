@@ -1,0 +1,24 @@
+# Arrastar a divisória Menu lateral | Conversa NÃO muda o painel de grupos (layout padrão, BRIKS_DOCK=default). Janela 1280: grupos 251 px.
+waitms 1500
+expect pw_servers 251
+at 700 300
+wait 6
+to divider:nav 10
+down
+wait 4
+to 600 398 20
+wait 8
+to 240 398 20
+wait 8
+up
+wait 10
+expect pw_servers 251
+to divider:nav 10
+down
+wait 4
+to 800 398 20
+wait 8
+up
+wait 10
+expect pw_servers 251
+shot depois
