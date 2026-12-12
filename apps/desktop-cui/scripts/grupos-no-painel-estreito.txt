@@ -1,15 +1,18 @@
-# Versão janela estreita (BRIKS_WINDOW=700x700): painel só de ícones, sem título Grupos
+# Versão janela estreita (BRIKS_WINDOW=700x700): painel só de ícones, sem texto "Grupos" (nome só na dica)
 waitms 1500
-expect rail_contatos 1
+expect rail_contatos 0
+expect rail_titulo 0
 expect nav_grupos 0
 expect active_group -1
-shot contatos
-click 36 160
+at 36 40
+waitms 700
+shot dica-grupos
+click 36 120
 waitms 800
 expect active_group 0
 expect nav_grupos 1
 shot grupo
-click 36 100
+click 36 120
 waitms 800
 expect active_group -1
 expect nav_grupos 0

@@ -1,0 +1,23 @@
+# Mesmo teste num layout em que o pai dos grupos também engloba o Menu lateral e a divisória dos grupos já foi arrastada (m:1):
+# ((grupos | menu) | conversa). Rodar com grupos-divisoria.ps1 (usa BRIKS_LAYOUT_FILE, sem BRIKS_DOCK). Grupos começa com 125 px, e o arrasto não pode mudar isso.
+waitms 1500
+expect pw_servers 125
+at 648 400
+wait 6
+down
+wait 4
+to 900 400 20
+wait 8
+up
+wait 10
+expect pw_servers 125
+at 910 400
+wait 6
+down
+wait 4
+to 700 400 20
+wait 8
+up
+wait 10
+expect pw_servers 125
+shot depois

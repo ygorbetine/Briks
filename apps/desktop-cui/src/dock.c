@@ -119,6 +119,7 @@ static void paint_over(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_rect_border(ui, z, CUI_CORNERS(g_th.panel_radius), CUI_RGBA(0x00000000), CUI_RGBA(0x7db4ffee), 2.0f);
 }
 
+static float g_servers_px;   /* largura fixa (px) da barra de grupos depois que o usuário arrastou a divisória dela; 0 = automática */
 static float servers_target_w(float vw) {
     float t = fminf(fmaxf((vw - 560.0f) / 340.0f, 0.0f), 1.0f), icon_w = 36.0f + 20.0f * t + 20.0f;   /* só ícones: 56..76 */
     if (vw <= 900.0f) return icon_w;
@@ -213,18 +214,24 @@ void dock_render(cui_ctx *ui, app_state_t *s) {
     rc_t c = { ui, s, {{0}}, mp.x, mp.y, down };
     lrect area = { 10, 10, vp.x - 20, H - 20 };
     layout_compute(&L, area, c.r);
-    /* barra de grupos responsiva: a largura acompanha a janela (ícones 36..56 px; larga, ~180..270 px com nome) */
+    /* barra de grupos: a largura é SEMPRE em px, nunca uma fração do trecho em que ela mora. Antes, só o modo automático (!manual) refazia o ratio a cada quadro;
+       com a divisória dela já arrastada (manual) a largura virava fração do pai, e arrastar OUTRA divisória (ex.: Menu lateral | Conversa, quando o pai
+       dela também engloba o menu) mudava o pai e levava a barra junto. Automático: acompanha a janela (servers_target_w); manual: fica no px em que o usuário soltou. */
     { int si = layout_find(&L, P_SERVERS), sp = si >= 0 ? L.n[si].parent : -1;
-      /* só enquanto o usuário não arrastou a divisória: depois disso vale o ratio salvo (manual) e a janela não o reescreve a cada quadro */
-      if (sp >= 0 && !L.n[sp].vertical && !L.n[sp].manual && L.n[sp].a == si && c.r[sp].w > LAYOUT_GAP + 100) {
-          float want = servers_target_w(vp.x), nr = want / (c.r[sp].w - LAYOUT_GAP);
-          if (nr > 0.02f && nr < 0.6f && fabsf(nr - L.n[sp].ratio) > 1e-4f) { L.n[sp].ratio = nr; layout_compute(&L, area, c.r); }
+      if (sp >= 0 && !L.n[sp].vertical && (L.n[sp].a == si || L.n[sp].b == si) && c.r[sp].w > LAYOUT_GAP + 100) {
+          if (!L.n[sp].manual) g_servers_px = 0.0f;
+          else if (g_servers_px <= 0.0f) g_servers_px = c.r[si].w;   /* layout salvo com a divisória manual: adota a largura que ele já mostra */
+          if (resizing != sp) {   /* durante o arrasto da própria divisória dela vale o mouse */
+              float want = g_servers_px > 0.0f ? g_servers_px : servers_target_w(vp.x), tot = c.r[sp].w - LAYOUT_GAP;
+              float nr = L.n[sp].a == si ? want / tot : 1.0f - want / tot;
+              if (nr > 0.02f && nr < 0.98f && fabsf(nr - L.n[sp].ratio) > 1e-4f) { L.n[sp].ratio = nr; layout_compute(&L, area, c.r); }
+          }
       } }
 
     /* redimensionar: acompanha o mouse enquanto o botão está apertado (sem animação) */
     if (resizing >= 0) {
         if (down) { layout_resize(&L, resizing, c.r[resizing], L.n[resizing].vertical ? mp.y : mp.x); layout_compute(&L, area, c.r); }
-        else { resizing = -1; save_layout(); }
+        else { { int si = layout_find(&L, P_SERVERS); if (si >= 0 && resizing == L.n[si].parent) g_servers_px = c.r[si].w; } resizing = -1; save_layout(); }
     }
 
     /* arrastar pelo cabeçalho: aperta no cabeçalho (fora dos botões), passa do limiar e levanta o painel como a barra de título de uma janela */
