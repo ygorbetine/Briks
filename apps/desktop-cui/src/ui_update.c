@@ -69,6 +69,10 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.19", {
+        "Selo de não lidas na barra de tarefas: não soma com o aviso de nova mensagem desligado e deixa de contar grupos e conversas que não existem mais.",
+        "Ao arrastar a divisória entre painéis, só ela se move: as outras divisórias ficam onde estavam.",
+        NULL } },
     { "1.6.18", {
         "Painel da esquerda reorganizado: agora se chama Grupos e mostra só os grupos, cada um com a logo que você escolheu.",
         "Contatos fica no Menu lateral; com um grupo aberto, o item Contatos no topo leva de volta.",
