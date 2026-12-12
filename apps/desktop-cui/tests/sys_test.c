@@ -7,6 +7,7 @@ static int fails;
 
 static bool inside(wf_rect o, wf_rect w) { return o.l >= w.l && o.t >= w.t && o.r <= w.r && o.b <= w.b; }
 
+static bool un_keep_test(const char *key, void *ctx) { for (const char **p = (const char **)ctx; *p; p++) if (!strcmp(*p, key)) return true; return false; }
 int main(void) {
     /* --- geometria da janela salva (BAS-16) --- */
     wf_rect one[1] = { { 0, 0, 1920, 1040 } }, two[2] = { { 0, 0, 1920, 1040 }, { 1920, 0, 3840, 1040 } }, left[2] = { { 0, 0, 1920, 1040 }, { -1280, 0, 0, 984 } };
@@ -43,6 +44,16 @@ int main(void) {
     OK(sm_unread_clear(&u, "dm-a-b") == 2 && sm_unread_total(&u) == 1 && sm_unread_clear(&u, "dm-a-b") == 0, "abrir a conversa zera só ela");
     for (int i = 0; i < 100; i++) { char kk[16]; snprintf(kk, sizeof kk, "c%d", i); sm_unread_add(&u, kk); }
     OK(sm_unread_total(&u) == 101, "lista cheia: o total continua certo");
+
+    /* --- canais que sumiram e interruptor desligado (selo "9+" fantasma) --- */
+    {   sm_unread v; memset(&v, 0, sizeof v);
+        sm_unread_add(&v, "dm-a-b"); sm_unread_add(&v, "dm-a-b"); sm_unread_add(&v, "grp-sumiu"); sm_unread_add(&v, "grp-sumiu"); sm_unread_add(&v, "grp-sumiu"); sm_unread_add(&v, "ch-ok");
+        const char *validos[] = { "dm-a-b", "ch-ok", NULL };
+        int dropped = sm_unread_retain(&v, un_keep_test, validos);
+        OK(dropped == 3 && sm_unread_total(&v) == 3 && sm_unread_get(&v, "grp-sumiu") == 0 && sm_unread_get(&v, "dm-a-b") == 2 && sm_unread_get(&v, "ch-ok") == 1, "canal que não existe mais sai da contagem; os outros ficam");
+        OK(sm_unread_retain(&v, un_keep_test, validos) == 0 && sm_unread_total(&v) == 3, "nada a descartar: total intacto");
+        sm_unread_reset(&v); OK(sm_unread_total(&v) == 0 && sm_unread_get(&v, "dm-a-b") == 0, "aviso desligado: zera tudo (sem selo); ao religar começa do zero");
+    }
 
     /* --- texto do balão --- */
     char t[64]; sm_trunc(t, sizeof t, "curto", 10); OK(!strcmp(t, "curto"), "texto curto intacto");
