@@ -6,7 +6,7 @@ click 590 791
 waitms 500
 expect emoji_picking 1
 shot emo-caixa-1-aberto
-click 596 578
+click 596 537
 waitms 600
 shot emo-caixa-2-vazia
 expect draft_len 4
@@ -17,7 +17,7 @@ type oi
 waitms 300
 click 590 791
 waitms 500
-click 596 578
+click 596 537
 waitms 600
 shot emo-caixa-3-com-texto
 expect draft_len 10

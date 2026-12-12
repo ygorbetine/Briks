@@ -271,11 +271,14 @@ static bool g_menu_live;
 static bool g_menu_open, g_emo_open, g_drag_on;
 static bool g_dlg_delete, g_dlg_forward, g_dlg_remind, g_dlg_pins, g_dlg_topic, g_dlg_select;
 static float g_emo_x, g_emo_y;
+static float g_emo_bottom = -1.0f, g_emo_h;   /* seletor das caixas de digitação: borda de baixo fixa logo acima da barra, topo = baixo - altura medida (g_emo_bottom < 0 = usa g_emo_y) */
+static char g_pop[16]; static double g_pop_t = -10.0;   /* último emoji escolhido e quando: a célula pulsa e o rodapé confirma */
+static void pop_mark(cui_ctx *ui, const char *e) { snprintf(g_pop, sizeof g_pop, "%s", e); g_pop_t = cui_time(ui); }
 static int cat; static char cand[16]; static bool prev_down, dragging; static cui_vec2 p0;   /* estado do seletor (compartilhado: painel do chat e diálogo do status) */
 static void (*g_emo_cb)(const char *emoji, void *user); static void *g_emo_user;   /* seletor usado por outro ponto (status do perfil): escolher chama isto em vez de reagir */
 static bool g_emo_keep;
 static bool g_emo_dlg;   /* modo status: o seletor abre como diálogo (um painel solto ficaria por baixo do diálogo do perfil) */
-void msgui_emoji_pick(float x, float y, void (*cb)(const char *emoji, void *user), void *user) { (void)x; (void)y; g_emo_keep = false; g_emo_dlg = cb != NULL; g_emo_open = cb == NULL; g_emo_cb = cb; g_emo_user = user; g_menu_open = false; }
+void msgui_emoji_pick(float x, float y, void (*cb)(const char *emoji, void *user), void *user) { (void)x; (void)y; g_emo_keep = false; g_emo_bottom = -1.0f; g_pop[0] = 0; g_emo_dlg = cb != NULL; g_emo_open = cb == NULL; g_emo_cb = cb; g_emo_user = user; g_menu_open = false; }
 bool msgui_emoji_picking(void) { return g_emo_open || g_emo_dlg; }
 /* Botão de emoji de toda caixa de digitação de mensagem: abre o MESMO seletor e acrescenta o emoji ao fim do texto (se couber). */
 static char *g_ins_buf; static size_t g_ins_cap;   /* g_emo_keep: seletor das caixas de digitação continua aberto depois de escolher (clicar fora ou Esc fecha) */
@@ -285,6 +288,7 @@ void msgui_emoji_button(cui_ctx *ui, const char *id, char *buf, size_t cap, bool
         const cui_vec2 mp = cui_mouse_pos(ui);   /* abre acima do botão, como o seletor do Discord */
         g_ins_buf = buf; g_ins_cap = cap; msgui_emoji_pick(0, 0, ins_cb, NULL);
         g_emo_dlg = false; g_emo_open = true; g_emo_keep = true; g_emo_x = mp.x - 24.0f; g_emo_y = mp.y - 470.0f;
+        g_emo_bottom = mp.y - 34.0f; g_emo_h = 0; g_pop[0] = 0;   /* o clique caiu no botão, no meio da barra (~50 px): a borda de baixo do seletor fica logo acima dela */
     }
     (void)id;
 }
@@ -496,7 +500,7 @@ static void menu_body(cui_ctx *ui, app_state_t *s) {
     bool pinned = t && t->pinned, fav = t && t->fav;
     cui_box(ui, .dir = CUI_ROW, .gap = 1, .pad = 3, .width = CUI_FILL, .radius = 12, .bg = CUI_RGBA(0xffffff12), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
         for (int i = 0; i < NQUICK; i++) { char id[8]; snprintf(id, sizeof id, "q%d", i); if (chip(ui, id, g_quick[i], NULL, 18)) { toggle_react(m->id, g_quick[i]); act_close_menu(ui); } }
-        if (chip(ui, "qplus", NULL, CUI_ICON_PLUS, 0)) { g_emo_cb = NULL; g_emo_open = true; g_emo_x = g_menu_x; g_emo_y = g_menu_y; act_close_menu(ui); }
+        if (chip(ui, "qplus", NULL, CUI_ICON_PLUS, 0)) { g_emo_cb = NULL; g_emo_bottom = -1.0f; g_pop[0] = 0; g_emo_open = true; g_emo_x = g_menu_x; g_emo_y = g_menu_y; act_close_menu(ui); }
     }
     msep(ui);
     if (mrow(ui, 3, CUI_ICON_MESSAGE_SQUARE, "Responder", NULL, false)) { start_reply(m); act_close_menu(ui); }
@@ -579,8 +583,12 @@ static void emoji_body(cui_ctx *ui, cui_vec2 mp, bool down) {
                                 const char *e = list[k];
                                 cui_rect cr = cui_get_rect(ui, cui_make_id(ui, "c"));
                                 bool hot = inside(cr, mp);
+                                const double pdt = cui_time(ui) - g_pop_t; const bool popping = g_pop[0] && !strcmp(e, g_pop) && pdt >= 0 && pdt < 0.6;   /* o emoji que acabou de ser escolhido ganha um brilho roxo com borda que some (o glifo não muda de tamanho: um tamanho novo some por um quadro até ser rasterizado) */
+                                const float pk = popping ? 1.0f - (float)(pdt / 0.6) : 0.0f;
                                 cui_box(ui, .id = "c", .width = CUI_FILL, .height = CUI_PX(40), .radius = 10, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER,
-                                        .bg = hot ? CUI_RGBA(0xffffff1c) : CUI_RGBA(0x00000000)) { cui_emoji(ui, e, 22); }
+                                        .bg = popping ? CUI_RGBA(0x8b5cf600 | (unsigned)(0x30 + 0x90 * pk)) : hot ? CUI_RGBA(0xffffff1c) : CUI_RGBA(0x00000000),
+                                        .border = popping ? 1 : 0, .border_color = CUI_RGBA(0xc4b5fd00 | (unsigned)(0xff * pk))) { cui_emoji(ui, e, 22); }
+                                if (popping) cui_request_redraw(ui);
                                 if (down && !prev_down && hot) { snprintf(cand, sizeof cand, "%s", e); p0 = mp; dragging = false; }
                                 cui_pop_id(ui);
                             }
@@ -588,7 +596,9 @@ static void emoji_body(cui_ctx *ui, cui_vec2 mp, bool down) {
                         cui_pop_id(ui);
                     }
                 }
-                cui_text(ui, g_emo_cb ? "Clique num emoji para usá-lo." : "Clique para reagir. As escolhas da barra rápida ficam salvas neste computador.", .size = 11, .color = B_MUTED);
+                const double fdt = cui_time(ui) - g_pop_t;
+                if (g_pop[0] && fdt >= 0 && fdt < 1.4) { cui_row(ui, .gap = 5, .align = CUI_ALIGN_CENTER) { cui_icon(ui, CUI_ICON_CHECK, 13, B_C3); cui_text(ui, g_emo_cb ? "Adicionado ao texto" : "Reação enviada", .size = 11, .color = B_C3); } cui_request_redraw(ui); }
+                else cui_text(ui, g_emo_cb ? "Clique num emoji para usá-lo." : "Clique para reagir. As escolhas da barra rápida ficam salvas neste computador.", .size = 11, .color = B_MUTED);
 }
 
 void msgui_overlay(cui_ctx *ui, app_state_t *s) {
@@ -620,8 +630,10 @@ void msgui_overlay(cui_ctx *ui, app_state_t *s) {
     if (g_emo_open) {
         float pw = 372.0f, ph = 400.0f;
         float x = fminf(fmaxf(g_emo_x, 8), fmaxf(vp.x - pw - 8, 8)), y = fminf(fmaxf(g_emo_y, 8), fmaxf(vp.y - ph - 8, 8));
+        const bool anchored = g_emo_bottom > 0;   /* caixas de digitação: a borda de baixo do seletor fica logo acima da barra, qualquer que seja a altura (muda com a busca) */
         bool down = cui_mouse_down(ui, CUI_MOUSE_LEFT);
-        cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_START, .justify = CUI_JUSTIFY_START, .pad_left = x, .pad_top = y) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_START, .justify = anchored ? CUI_JUSTIFY_END : CUI_JUSTIFY_START, .pad_left = x,
+                .pad_top = anchored ? 8.0f : y, .pad_bottom = anchored ? fmaxf(vp.y - g_emo_bottom, 0.0f) : 0.0f) {
             cui_box(ui, .id = "msgemoji", .width = CUI_PX(pw), .pad = 10, .gap = 8, .radius = 16, .bg = B_GLASS_POPUP, .border = 1, .border_color = CUI_RGBA(0xc4b5fd40),
                     .elevation = CUI_ELEVATION_FLOATING, .clip = true) {
                 emoji_body(ui, mp, down);
@@ -636,8 +648,9 @@ void msgui_overlay(cui_ctx *ui, app_state_t *s) {
             }
         }
         cui_rect er = cui_get_rect(ui, cui_make_id(ui, "msgemoji"));
+        if (er.h > 0) g_emo_h = er.h;
         if (prev_down && !down) {
-            if (!dragging && cand[0]) { if (g_emo_cb) g_emo_cb(cand, g_emo_user); else toggle_react(g_menu_m.id, cand); if (!g_emo_keep) g_emo_open = false; }   /* clique simples = reagir */
+            if (!dragging && cand[0]) { pop_mark(ui, cand); if (g_emo_cb) g_emo_cb(cand, g_emo_user); else toggle_react(g_menu_m.id, cand); if (!g_emo_keep) g_emo_open = false; }   /* clique simples = reagir */
             cand[0] = 0; dragging = false; g_drag_on = false;
         } else if (er.w > 0 && !inside(er, mp) && cui_mouse_clicked(ui, CUI_MOUSE_LEFT) && !dragging) g_emo_open = false;
         if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { g_emo_open = false; cand[0] = 0; dragging = false; g_drag_on = false; }
@@ -648,7 +661,7 @@ void msgui_overlay(cui_ctx *ui, app_state_t *s) {
         const bool down = cui_mouse_down(ui, CUI_MOUSE_LEFT); bool open = true;
         cui_dialog(ui, "Escolher emoji", &open, .width = fminf(400.0f, fmaxf(vp.x - 48.0f, 280.0f))) { emoji_body(ui, mp, down); }
         if (prev_down && !down) {
-            if (!dragging && cand[0]) { if (g_emo_cb) g_emo_cb(cand, g_emo_user); open = false; }
+            if (!dragging && cand[0]) { pop_mark(ui, cand); if (g_emo_cb) g_emo_cb(cand, g_emo_user); open = false; }
             cand[0] = 0; dragging = false;
         }
         prev_down = down;

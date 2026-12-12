@@ -6,7 +6,7 @@ expect call_draft_len 0
 click 61 680
 waitms 500
 expect emoji_picking 1
-click 68 467
+click 68 424
 waitms 600
 shot emo-chamada-1-vazia
 expect call_draft_len 4
@@ -17,7 +17,7 @@ type oi
 waitms 300
 click 61 680
 waitms 500
-click 68 467
+click 68 424
 waitms 600
 shot emo-chamada-2-com-texto
 expect call_draft_len 10
