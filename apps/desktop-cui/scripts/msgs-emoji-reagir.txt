@@ -1,0 +1,12 @@
+# Roda com BRIKS_DEMO=msgs BRIKS_DOCK=default. Reagir a mensagem pelo "+" do menu: fecha o seletor, cria a reacao e NAO mexe no texto da caixa.
+waitms 1200
+rclick 680 172
+waitms 500
+click 892 234
+waitms 500
+expect emoji_picking 1
+click 730 429
+waitms 600
+expect emoji_picking 0
+expect draft_len 0
+shot emo-reagir

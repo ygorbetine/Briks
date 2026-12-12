@@ -100,6 +100,7 @@ void call_reset(app_state_t *s) {
 
 static bool g_tile_me_deaf;
 int call_probe(const char *n) {
+    if (!strcmp(n, "call_draft_len")) return (int)strlen(g_call.draft);   /* texto da caixa do chat da sala (teste do seletor de emoji) */
     if (!strcmp(n, "call_layout")) return g_call.layout;
     if (!strcmp(n, "call_focus")) return g_call.focus;
     if (!strcmp(n, "side_people")) return g_side_n;   /* pessoas na faixa lateral do modo Transmissão */
