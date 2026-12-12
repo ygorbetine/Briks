@@ -69,6 +69,12 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.16", {
+        "Emojis: o emoji escolhido agora aparece na caixa de texto (antes entrava, mas a caixa o mostrava em branco).",
+        "Início agora se chama Contatos; os grupos ficam no painel Grupos, ao lado.",
+        "A foto dos amigos atualiza quando eles trocam ou tiram a foto.",
+        "A conversa rola sozinha para a mensagem mais nova (sem puxar a tela se você estiver lendo mensagens antigas).",
+        NULL } },
     { "1.6.15", {
         "Temas: quatro modelos novos em Configurações > Temas: Grafite (sem cor), Unreal 5, Unity e Becine.",
         NULL } },
