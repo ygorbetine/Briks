@@ -1,0 +1,63 @@
+# Layout padrão do demo (grupos | menu | conversa): arrastar UMA divisória só mexe nela. Rodar com divisorias.ps1.
+waitms 1500
+# grupos|resto +100: só grupos e menu mudam; conversa parada
+snap
+to divider:servers 12
+wait 3
+down
+wait 4
+by 100 0 24
+wait 8
+up
+wait 14
+moved servers
+moved nav
+same chat
+sumsame servers nav w
+
+# menu|conversa +100
+snap
+to divider:nav 12
+wait 3
+down
+wait 4
+by 100 0 24
+wait 8
+up
+wait 14
+moved nav
+moved chat
+same servers
+sumsame nav chat w
+
+# menu|conversa -120
+snap
+to divider:nav 12
+wait 3
+down
+wait 4
+by -120 0 24
+wait 8
+up
+wait 14
+moved nav
+moved chat
+same servers
+sumsame nav chat w
+
+# grupos|resto -60
+snap
+to divider:servers 12
+wait 3
+down
+wait 4
+by -60 0 24
+wait 8
+up
+wait 14
+moved servers
+moved nav
+same chat
+sumsame servers nav w
+
+shot fim

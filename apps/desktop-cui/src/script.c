@@ -4,6 +4,8 @@
  *   caption <texto>        legenda até a próxima (vazio apaga)
  *   at X Y                 põe o cursor em X,Y
  *   to X Y N | to <ponto> N   move o cursor em N quadros (com suavização); <ponto> é grip:chat, zone:nav:left, divider:nav...
+ *   by DX DY N            move o cursor DX,DY px em N quadros (relativo)
+ *   snap | same <painel> [tol] [xw|yh] | moved <painel> | sumsame <A> <B> w|h   guarda e compara retângulos dos painéis (px_/py_/pw_/ph_<painel> são as sondas)
  *   down | up              aperta/solta o botão esquerdo
  *   wait N                 espera N quadros
  *   menu X Y               abre o menu 'Adicionar painel' ancorado em X,Y (como o clique no +)
@@ -38,6 +40,10 @@ static int demo_voice_n = -1, demo_servers_n = -1;
 #include <stdlib.h>
 #include <windows.h>
 
+extern int script_probe(const char *n);
+static int snap_v[P_COUNT][4]; static bool snap_ok[P_COUNT];   /* x, y, w, h de cada painel no último "snap" */
+static const char *rect_probe(int q, int k) { static char b[4][48]; static int i; char *o = b[i++ & 3]; snprintf(o, 48, "%s_%s", q == 0 ? "px" : q == 1 ? "py" : q == 2 ? "pw" : "ph", panel_name(k)); return o; }
+static void snap_rects(void) { for (int k = 0; k < P_COUNT; k++) { snap_ok[k] = script_probe(rect_probe(2, k)) >= 0; for (int q = 0; q < 4; q++) snap_v[k][q] = script_probe(rect_probe(q, k)); } }
 int g_script_fail, g_script_rw, g_script_rh;   /* resize pendente (aplicado pelo laço principal) */
 static char *lines[512]; static int nlines, pc;
 static int timed_left, timed_total;       /* operação com duração em andamento */
@@ -131,6 +137,23 @@ void script_tick(cui_ctx *ui) {
             if (got != want) { g_script_fail++; fprintf(stderr, "roteiro: FALHOU linha %d: %s = %d, esperado %d\n", pc, n ? n : "?", got, want); }
             else fprintf(stderr, "roteiro: ok linha %d: %s = %d\n", pc, n, got);
         }
+        else if (!strcmp(cmd, "snap")) { snap_rects(); }   /* snap: guarda x/y/largura/altura de todos os painéis (para same/moved/sumsame) */
+        else if (!strcmp(cmd, "same")) {   /* same <painel> [tol]: o painel está onde estava no snap (tol px, padrão 1) */
+            char *n = strtok(NULL, " "), *t = strtok(NULL, " "), *ax = strtok(NULL, " "); int k = n ? panel_from_name(n) : -1; float tol = t ? (float)atof(t) : 1.0f;
+            bool ok = k >= 0 && snap_ok[k]; char d[96] = "";   /* ax: "xw" confere só x e largura, "yh" só y e altura */
+            for (int q = 0; ok && q < 4; q++) { if (ax && ((ax[0] == 'x' && (q == 1 || q == 3)) || (ax[0] == 'y' && (q == 0 || q == 2)))) continue; int g = script_probe(rect_probe(q, k)); if (abs(g - snap_v[k][q]) > tol) { ok = false; snprintf(d, sizeof d, "%s %d -> %d", rect_probe(q, k), snap_v[k][q], g); } }
+            if (!ok) { g_script_fail++; fprintf(stderr, "roteiro: FALHOU linha %d: %s mudou (%s), devia ficar parado\n", pc, n ? n : "?", d); } else fprintf(stderr, "roteiro: ok linha %d: %s parado\n", pc, n);
+        }
+        else if (!strcmp(cmd, "moved")) {   /* moved <painel> [tol]: o painel mudou de posição ou tamanho em mais que tol px */
+            char *n = strtok(NULL, " "), *t = strtok(NULL, " "); int k = n ? panel_from_name(n) : -1; float tol = t ? (float)atof(t) : 1.0f; bool ch = false;
+            for (int q = 0; k >= 0 && q < 4; q++) if (abs(script_probe(rect_probe(q, k)) - snap_v[k][q]) > tol) ch = true;
+            if (!ch) { g_script_fail++; fprintf(stderr, "roteiro: FALHOU linha %d: %s devia ter mudado\n", pc, n ? n : "?"); } else fprintf(stderr, "roteiro: ok linha %d: %s mudou\n", pc, n);
+        }
+        else if (!strcmp(cmd, "sumsame")) {   /* sumsame <A> <B> w|h: a soma das larguras (ou alturas) de A e B é a do snap (um ganha o que o outro perde) */
+            char *a = strtok(NULL, " "), *b = strtok(NULL, " "), *e = strtok(NULL, " "); int ka = a ? panel_from_name(a) : -1, kb = b ? panel_from_name(b) : -1, q = e && e[0] == 'h' ? 3 : 2;
+            bool ok = ka >= 0 && kb >= 0 && abs(script_probe(rect_probe(q, ka)) + script_probe(rect_probe(q, kb)) - snap_v[ka][q] - snap_v[kb][q]) <= 2;
+            if (!ok) { g_script_fail++; fprintf(stderr, "roteiro: FALHOU linha %d: soma %s+%s mudou\n", pc, a ? a : "?", b ? b : "?"); } else fprintf(stderr, "roteiro: ok linha %d: soma %s+%s igual\n", pc, a, b);
+        }
         else if (!strcmp(cmd, "resize")) { char *a = strtok(NULL, " "), *b = strtok(NULL, " "); if (a && b) { g_script_rw = atoi(a); g_script_rh = atoi(b); } }   /* resize L A: redimensiona a janela (testa o layout ao vivo) */
         else if (!strcmp(cmd, "scroll")) { char *n = strtok(NULL, " "); cui_input_mouse_move(ui, cx, cy); cui_input_scroll(ui, 0, n ? (float)atof(n) : -3.0f); }   /* scroll DY: roda a roda do mouse (negativo desce) */
         else if (!strcmp(cmd, "sys")) { char *r = strtok(NULL, ""); if (!sys_script(r ? r : "")) fprintf(stderr, "roteiro: sys inválido na linha %d\n", pc); }   /* sys <comando>: bandeja, avisos, janela (winstate.c) */
@@ -164,6 +187,11 @@ void script_tick(cui_ctx *ui) {
         else if (!strcmp(cmd, "voice")) { char *n = strtok(NULL, " "); demo_voice_n = n ? atoi(n) : -1; drag_stack_set_demo(demo_voice_n, demo_servers_n); }
         else if (!strcmp(cmd, "servers")) { char *n = strtok(NULL, " "); demo_servers_n = n ? atoi(n) : -1; drag_stack_set_demo(demo_voice_n, demo_servers_n); }
         else if (!strcmp(cmd, "wait")) { char *n = strtok(NULL, " "); timed_total = timed_left = n ? atoi(n) : 1; timed_move = false; }
+        else if (!strcmp(cmd, "by")) {   /* by DX DY N: move o cursor DX,DY px em N quadros a partir de onde está (arrastar divisória sem saber a posição absoluta) */
+            char *a = strtok(NULL, " "), *b = strtok(NULL, " "), *c = strtok(NULL, " ");
+            mx0 = cx; my0 = cy; mx1 = cx + (a ? (float)atof(a) : 0); my1 = cy + (b ? (float)atof(b) : 0);
+            timed_total = timed_left = c ? atoi(c) : 20; if (timed_total < 1) timed_total = timed_left = 1; timed_move = true;
+        }
         else if (!strcmp(cmd, "to")) {
             char *a = strtok(NULL, " "), *b = strtok(NULL, " "), *c = NULL;
             float tx, ty; bool ok;

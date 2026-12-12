@@ -501,6 +501,10 @@ int dock_probe(const char *n) {
     if (!strcmp(n, "drag")) return drag.active;
     if (!strcmp(n, "count")) return layout_count(&L);
     if (!strncmp(n, "pw_", 3)) { int k = panel_from_name(n + 3), i = k >= 0 ? layout_find(&L, k) : -1; return i < 0 ? -1 : (int)lroundf(last_r[i].w); }   /* largura do painel em px (pw_friends, pw_chat...) */
+    if (!strncmp(n, "ph_", 3) || !strncmp(n, "px_", 3) || !strncmp(n, "py_", 3)) {   /* altura / x / y (px do dock) do painel: ph_chat, px_nav, py_members... (as divisórias ficam entre eles) */
+        int k = panel_from_name(n + 3), i = k >= 0 ? layout_find(&L, k) : -1; if (i < 0) return -1;
+        return (int)lroundf(n[1] == 'h' ? last_r[i].h : n[1] == 'x' ? last_r[i].x : last_r[i].y);
+    }
     if (!strcmp(n, "fill_gap")) { float mr = 0; for (int k = 0; k < P_COUNT; k++) if (anim_on[k]) mr = fmaxf(mr, anim[k].x + anim[k].w); return (int)lroundf(last_vp_w - 10.0f - mr); }   /* sobra à direita (0 = preenche) */
     return -1;
 }

@@ -1,0 +1,132 @@
+# Layout aninhado: (nav sobre (membros|voz)) | ((conversa|amigos) sobre histórico). Cada arrasto mexe só na divisória arrastada.
+waitms 1500
+# raiz +100: membros e amigos parados em px (voz e conversa absorvem)
+snap
+to rel:chat:L-5:T+100 12
+wait 3
+down
+wait 4
+by 100 0 24
+wait 8
+up
+wait 14
+moved nav
+moved voice
+moved chat
+moved history
+same members
+same friends
+
+# raiz para a esquerda além do mínimo: trava na coluna mínima (membros 180 + voz 220 + vão = 410), membros e amigos continuam parados
+snap
+to rel:chat:L-5:T+100 12
+wait 3
+down
+wait 4
+by -9999 0 24
+wait 8
+up
+wait 14
+moved nav
+moved voice
+moved chat
+moved history
+same members
+same friends
+expect pw_nav 410
+snap
+# coluna esquerda, divisória horizontal: só a coluna esquerda muda
+snap
+to divider:nav 12
+wait 3
+down
+wait 4
+by 0 60 24
+wait 8
+up
+wait 14
+moved nav
+moved members
+moved voice
+same chat
+same friends
+same history
+sumsame nav members h
+
+# conversa|amigos -60: histórico e coluna esquerda parados
+snap
+to divider:chat 12
+wait 3
+down
+wait 4
+by -60 0 24
+wait 8
+up
+wait 14
+moved chat
+moved friends
+same nav
+same members
+same voice
+same history
+sumsame chat friends w
+
+# conversa/amigos sobre histórico -80: divisória x da conversa|amigos parada
+snap
+to divider:history 12
+wait 3
+down
+wait 4
+by 0 -80 24
+wait 8
+up
+wait 14
+moved chat
+moved friends
+moved history
+same nav 1 xw
+same members 1 xw
+same voice 1 xw
+same nav 1 yh
+same members 1 yh
+same voice 1 yh
+same chat 1 xw
+same friends 1 xw
+sumsame chat history h
+
+# limite: conversa trava em 320
+snap
+to divider:chat 12
+wait 3
+down
+wait 4
+by -9999 0 24
+wait 8
+up
+wait 14
+moved friends
+same nav
+same members
+same voice
+same history
+sumsame chat friends w
+expect pw_chat 320
+
+# limite: histórico trava em 180 de altura
+snap
+to divider:history 12
+wait 3
+down
+wait 4
+by 0 9999 24
+wait 8
+up
+wait 14
+moved history
+same nav
+same members
+same voice
+sumsame chat history h
+expect ph_history 180
+
+shot fim
