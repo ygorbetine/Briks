@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.17", {
+        "Emojis: o seletor abre acima da barra de digitar e mostra um brilho e o aviso \"Adicionado ao texto\" quando você escolhe um emoji.",
+        NULL } },
     { "1.6.16", {
         "Emojis: o emoji escolhido agora aparece na caixa de texto (antes entrava, mas a caixa o mostrava em branco).",
         "Início agora se chama Contatos; os grupos ficam no painel Grupos, ao lado.",
