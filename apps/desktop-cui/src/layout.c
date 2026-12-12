@@ -168,18 +168,54 @@ bool layout_move(layout_t *l, int kind, int target_kind, zone_t zone) {
     return true;
 }
 
+/* Arrastar UMA divisória só mexe nela: as divisórias dentro dos dois lados mantêm a posição absoluta (px) em vez de escalar com o lado.
+ * O painel mais próximo da divisória arrastada absorve a diferença. extent = tamanho no eixo; start = o lado ancorado no começo do eixo (nó "a"). */
+static float size_axis(lrect r, int axis) { return axis ? r.h : r.w; }
+
+/* menor tamanho do lado com as divisórias internas (no eixo) paradas */
+static float pinned_min(const layout_t *l, int i, const lrect *old, int axis, bool start) {
+    const lnode *n = &l->n[i];
+    float mn = min_extent(l, i, axis);
+    if (n->leaf) return mn;
+    float v;
+    if ((axis == 1) != n->vertical) {
+        float pa = pinned_min(l, n->a, old, axis, start), pb = pinned_min(l, n->b, old, axis, start);
+        v = pa > pb ? pa : pb;
+    } else if (start) v = size_axis(old[n->a], axis) + LAYOUT_GAP + pinned_min(l, n->b, old, axis, start);
+    else v = pinned_min(l, n->a, old, axis, start) + LAYOUT_GAP + size_axis(old[n->b], axis);
+    return v > mn ? v : mn;
+}
+
+/* refaz as frações dentro de i (que passa a ter `size` no eixo) para as divisórias internas ficarem onde estavam */
+static void pin_inner(layout_t *l, int i, const lrect *old, int axis, bool start, float size) {
+    lnode *n = &l->n[i];
+    if (n->leaf) return;
+    if ((axis == 1) != n->vertical) { pin_inner(l, n->a, old, axis, start, size); pin_inner(l, n->b, old, axis, start, size); return; }
+    float total = size - LAYOUT_GAP; if (total < 1) return;
+    float sa = start ? size_axis(old[n->a], axis) : total - size_axis(old[n->b], axis);
+    float r = sa / total;
+    if (!(r > 0.0f && r < 1.0f)) return;
+    n->ratio = r;
+    if (start) pin_inner(l, n->b, old, axis, start, total - sa);
+    else pin_inner(l, n->a, old, axis, start, sa);
+}
+
 bool layout_resize(layout_t *l, int split, lrect area, float pos) {
     if (split < 0 || split >= LAYOUT_MAX_NODES || !l->n[split].used || l->n[split].leaf) return false;
     lnode *n = &l->n[split];
     int axis = n->vertical ? 1 : 0;
     float total = (axis ? area.h : area.w) - LAYOUT_GAP;
-    float ma = min_extent(l, n->a, axis), mb = min_extent(l, n->b, axis);
+    lrect old[LAYOUT_MAX_NODES]; memset(old, 0, sizeof old);
+    compute(l, split, area, old);
+    float ma = pinned_min(l, n->a, old, axis, true), mb = pinned_min(l, n->b, old, axis, false);
     if (total < ma + mb || total <= 0) return false;
     float sa = pos - (axis ? area.y : area.x) - LAYOUT_GAP * 0.5f;
     if (sa < ma) sa = ma;
     if (sa > total - mb) sa = total - mb;
     n->ratio = sa / total;
     n->manual = true;
+    pin_inner(l, n->a, old, axis, true, sa);
+    pin_inner(l, n->b, old, axis, false, total - sa);
     return true;
 }
 

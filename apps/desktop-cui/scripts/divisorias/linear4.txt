@@ -1,0 +1,117 @@
+# Quatro painéis em linha (grupos | menu | conversa | amigos), ratios sem 'm' (layout salvo antigo).
+waitms 1500
+# D1 +60: menu absorve; conversa e amigos parados
+snap
+to divider:servers 12
+wait 3
+down
+wait 4
+by 60 0 24
+wait 8
+up
+wait 14
+moved servers
+moved nav
+same chat
+same friends
+sumsame servers nav w
+
+# D2 +80: conversa absorve; amigos parado
+snap
+to divider:nav 12
+wait 3
+down
+wait 4
+by 80 0 24
+wait 8
+up
+wait 14
+moved nav
+moved chat
+same servers
+same friends
+sumsame nav chat w
+
+# D2 -60
+snap
+to divider:nav 12
+wait 3
+down
+wait 4
+by -60 0 24
+wait 8
+up
+wait 14
+moved nav
+moved chat
+same servers
+same friends
+sumsame nav chat w
+
+# D3 -100: só conversa e amigos
+snap
+to divider:chat 12
+wait 3
+down
+wait 4
+by -100 0 24
+wait 8
+up
+wait 14
+moved chat
+moved friends
+same servers
+same nav
+sumsame chat friends w
+
+# D3 +50
+snap
+to divider:chat 12
+wait 3
+down
+wait 4
+by 50 0 24
+wait 8
+up
+wait 14
+moved chat
+moved friends
+same servers
+same nav
+sumsame chat friends w
+
+# limite: grupos trava no mínimo (56) e nada mais anda
+snap
+to divider:servers 12
+wait 3
+down
+wait 4
+by -9999 0 24
+wait 8
+up
+wait 14
+moved servers
+moved nav
+same chat
+same friends
+sumsame servers nav w
+expect pw_servers 56
+
+# limite: amigos trava no mínimo (200)
+snap
+to divider:chat 12
+wait 3
+down
+wait 4
+by 9999 0 24
+wait 8
+up
+wait 14
+moved chat
+moved friends
+same servers
+same nav
+sumsame chat friends w
+expect pw_friends 200
+
+shot fim
