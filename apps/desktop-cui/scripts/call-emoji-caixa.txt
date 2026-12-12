@@ -1,0 +1,26 @@
+# Roda com BRIKS_DEMO=call BRIKS_DOCK=default. Seletor de emoji da caixa do chat da sala (aba Chat da chamada).
+waitms 1200
+click 1190 74
+waitms 600
+expect call_draft_len 0
+click 61 680
+waitms 500
+expect emoji_picking 1
+click 68 467
+waitms 600
+shot emo-chamada-1-vazia
+expect call_draft_len 4
+esc
+waitms 300
+click 600 680
+type oi
+waitms 300
+click 61 680
+waitms 500
+click 68 467
+waitms 600
+shot emo-chamada-2-com-texto
+expect call_draft_len 10
+esc
+waitms 300
+shot emo-chamada-3-fechado

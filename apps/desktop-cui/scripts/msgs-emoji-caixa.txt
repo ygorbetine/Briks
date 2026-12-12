@@ -1,0 +1,31 @@
+# Roda com BRIKS_DEMO=msgs BRIKS_DOCK=default (conversa da Marina). Saida 1 se algum expect falhar.
+# Seletor de emoji da caixa da conversa: clicar num emoji tem que acrescentar ao texto (caixa vazia e com texto)
+waitms 1500
+expect draft_len 0
+click 590 791
+waitms 500
+expect emoji_picking 1
+shot emo-caixa-1-aberto
+click 596 578
+waitms 600
+shot emo-caixa-2-vazia
+expect draft_len 4
+esc
+waitms 300
+click 900 791
+type oi
+waitms 300
+click 590 791
+waitms 500
+click 596 578
+waitms 600
+shot emo-caixa-3-com-texto
+expect draft_len 10
+esc
+waitms 300
+shot emo-caixa-4-fechado
+click 900 791
+type x
+waitms 300
+shot emo-caixa-5-digitou
+expect draft_len 11

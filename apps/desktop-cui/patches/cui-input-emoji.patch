@@ -1,0 +1,107 @@
+diff --git a/src/cui_text.c b/src/cui_text.c
+--- a/src/cui_text.c
++++ b/src/cui_text.c
+@@ -363,6 +363,32 @@ static float cui__kern_em(cui_ctx *ui, cui_font_data *fd, uint32_t a, uint32_t b
+     return stbtt_GetGlyphKernAdvance(&fd->info, ga, gb) / fd->upem;
+ }
+ 
++/* Briks: emoji inside edited text (text_unshaped). The text font has no color glyph for them, so a field drew a blank gap;
++ * now each emoji takes a fixed cell and the field paints it with cui_draw_emoji. kind: 1 = emoji that takes a cell, 2 = joins the previous one, 0 = plain text */
++static int cui__emoji_kind(uint32_t cp, uint32_t prev, int ri) {
++    if (prev == 0x200D && cp >= 0x80) return 2;
++    if (cp == 0x200D || cp == 0xFE0F || cp == 0x20E3) return 2;
++    if (cp >= 0x1F3FB && cp <= 0x1F3FF) return prev >= 0x80 ? 2 : 1;
++    if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return (ri & 1) ? 1 : 2;   /* flags: two regional indicators = one cell */
++    if ((cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x231A && cp <= 0x23FF) ||
++        cp == 0x2B50 || cp == 0x2B55 || cp == 0x2B1B || cp == 0x2B1C || cp == 0x2934 || cp == 0x2935) return 1;
++    return 0;
++}
++
++int cui__emoji_cluster(const char *s, int len) {
++    int pos = 0, ri = 0; uint32_t prev = 0, cp;
++    while (pos < len) {
++        int n = cui__utf8_decode(s + pos, len - pos, &cp);
++        if (cp >= 0x1F1E6 && cp <= 0x1F1FF) ri++; else ri = 0;
++        int k = cui__emoji_kind(cp, prev, pos == 0 ? 1 : ri);
++        if (pos == 0 && k != 1) return 0;
++        if (pos > 0 && k != 2) break;
++        pos += n; prev = cp;
++        if (ri == 1 && pos < len) { uint32_t c2; cui__utf8_decode(s + pos, len - pos, &c2); if (!(c2 >= 0x1F1E6 && c2 <= 0x1F1FF)) break; }
++    }
++    return pos;
++}
++
+ /* Iterates glyphs with their pen positions (points). */
+ typedef struct {
+     cui_ctx *ui;
+@@ -373,6 +399,7 @@ typedef struct {
+     int len, pos;
+     float x;
+     uint32_t prev_cp;
++    int ri;          /* Briks: regional indicators in a row */
+     int prev_gi;
+     cui_font prev_font;
+     /* current glyph */
+@@ -399,6 +426,7 @@ static bool cui__iter_next(cui__glyph_iter *it) {
+     cui_ctx *ui = it->ui;
+     uint32_t cp;
+     int n = cui__utf8_decode(it->s + it->pos, it->len - it->pos, &cp);
++    if (cp >= 0x1F1E6 && cp <= 0x1F1FF) it->ri++; else it->ri = 0;
+     it->start = it->pos;
+     it->end = it->pos + n;
+     it->pos += n;
+@@ -419,6 +447,10 @@ static bool cui__iter_next(cui__glyph_iter *it) {
+     }
+     /* optical tracking: a touch looser when small, tighter as text grows */
+     if (!fd->is_icon) { adv += it->track; it->center_off += it->track * 0.5f; }
++    if (ui->text_unshaped && ui->emoji) {   /* Briks: edited text; see cui__emoji_kind */
++        int ek = cui__emoji_kind(cp, it->prev_cp, it->ri);
++        if (ek == 1) adv = gs * 1.25f; else if (ek == 2) adv = 0;
++    }
+     it->cp = cp; it->gi = gi; it->gfont = gf; it->gsize = gs;
+     it->gx = it->x;
+     it->adv = adv;
+diff --git a/src/cui_textedit.c b/src/cui_textedit.c
+--- a/src/cui_textedit.c
++++ b/src/cui_textedit.c
+@@ -89,6 +89,14 @@ static void cui__paint_edit(cui_ctx *ui, cui_node *n, void *data) {
+             cui_draw_rect(ui, sr, CUI_CORNERS(3), p->selection);
+         }
+         cui__draw_text_line(ui, p->font, p->size, x, y, p->text, shown, shown_len, false);
++        if (!p->password && ui->emoji) for (int i = 0; i < p->len;) {   /* Briks: color emoji over the cells the iterator reserved */
++            int ec = (unsigned char)p->buf[i] >= 0xE2 ? cui__emoji_cluster(p->buf + i, p->len - i) : 0;
++            if (!ec) { i += cui__utf8_decode(p->buf + i, p->len - i, &(uint32_t){0}); continue; }
++            float a = cui__x_at(ui, p, p->buf, p->len, i), b = cui__x_at(ui, p, p->buf, p->len, i + ec);
++            cui_rect er = { x + a, y, b - a, fh };
++            cui_draw_emoji(ui, p->buf + i, ec, er);
++            i += ec;
++        }
+         if (p->focused && s1 == s0) {
+             float blink = 0.5f + 0.5f * cosf((float)p->caret_phase * 2.0f * CUI_PI / 1.06f);
+             float a = blink > 0.35f ? 1.0f : 0.0f;
+@@ -118,6 +126,14 @@ static void cui__paint_edit(cui_ctx *ui, cui_node *n, void *data) {
+                 }
+             }
+             cui__draw_text_line(ui, p->font, p->size, r.x, ty, p->text, line, ll, false);
++            if (ui->emoji) for (int i = 0; i < ll;) {
++                int ec = (unsigned char)line[i] >= 0xE2 ? cui__emoji_cluster(line + i, ll - i) : 0;
++                if (!ec) { i += cui__utf8_decode(line + i, ll - i, &(uint32_t){0}); continue; }
++                float a = cui__text_width(ui, p->font, p->size, line, i, false), b = cui__text_width(ui, p->font, p->size, line, i + ec, false);
++                cui_rect er = { r.x + a, ty, b - a, fh };
++                cui_draw_emoji(ui, line + i, ec, er);
++                i += ec;
++            }
+             if (p->focused && s0 == s1) {
+                 bool here = p->cursor >= L->start && (p->cursor < L->end || (p->cursor == L->end && (k == p->line_count - 1 || p->lines[k + 1].start > L->end)));
+                 if (k + 1 < p->line_count && p->cursor == p->lines[k + 1].start && p->cursor == L->end) here = false;
+diff --git a/src/cui_internal.h b/src/cui_internal.h
+--- a/src/cui_internal.h
++++ b/src/cui_internal.h
+@@ -102,6 +102,7 @@ void cui__tt_render(cui__tt *t, int gid, float scale, unsigned char *out, int w,
+ 
+ /* ---- utf8 ---- */
+ int cui__utf8_decode(const char *s, int len, uint32_t *cp);   /* returns bytes consumed (>=1) */
++int cui__emoji_cluster(const char *s, int len);   /* Briks: bytes of the color emoji (with ZWJ/tone/selector) starting at s; 0 when it is not one */
+ int cui__utf8_encode(uint32_t cp, char *out);
+ int cui__utf8_prev(const char *s, int pos);
+ int cui__utf8_next(const char *s, int len, int pos);
