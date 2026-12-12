@@ -160,6 +160,7 @@ static bool nav_item(cui_ctx *ui, const char *icon, const char *label, bool acti
     return hit;
 }
 
+int g_probe_rail_contatos = 0, g_probe_nav_grupos = 0, g_probe_rail_titulo = 0;   /* sondas dos roteiros: rótulo do item de início, seção GRUPOS no menu, título "Grupos" no painel */
 static void section_title(cui_ctx *ui, const char *t) {
     cui_box(ui, .pad_left = 9, .pad_top = 22, .pad_bottom = 7) {
         cui_text(ui, t, .size = 10, .color = g_th.ph);
@@ -243,10 +244,11 @@ static bool person_row_ex(cui_ctx *ui, const person_t *f, bool active, cui_textu
 #define person_row(ui, f, active) person_row_ex((ui), (f), (active), 0)
 
 static void navigation(cui_ctx *ui, app_state_t *s) {
+    g_probe_nav_grupos = 0;
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = B_GLASS, .radius = (int)g_th.panel_radius, .clip = true,
             .border = 1, .border_color = B_GLASS_BORDER, .elevation = briks_elev(CUI_ELEVATION_RAISED)) {
         cui_box(ui, .dir = CUI_ROW, .height = CUI_PX(62), .width = CUI_FILL, .pad_x = 20, .align = CUI_ALIGN_CENTER) {
-            cui_text(ui, s->active_friend >= 0 ? s->friends[s->active_friend].name : "Briks",
+            cui_text(ui, s->active_group >= 0 ? s->groups[s->active_group].name : s->active_friend >= 0 ? s->friends[s->active_friend].name : "Contatos",
                      .font = CUI_FONT_DISPLAY, .size = 16, .nowrap = true);
         }
         cui_separator(ui);
@@ -285,10 +287,10 @@ static void navigation(cui_ctx *ui, app_state_t *s) {
                 }
                 cui_text(ui, "Peça o @nick deles para adicionar pela conta.", .size = 11, .color = B_MUTED);
             }
-            section_title(ui, "GRUPOS");
-            if (nav_item(ui, CUI_ICON_PLUS, "Criar grupo", false)) { s->create_group_open = true; s->new_group[0] = 0; }
-            if (nav_item(ui, CUI_ICON_LINK, "Entrar com convite", false)) { s->join_open = true; s->join_code[0] = 0; s->join_err[0] = 0; }
+            /* Grupos moram no painel Servidores; aqui só os canais do grupo aberto */
             for (int i = 0; i < s->group_count; i++) {
+                if (i != s->active_group) continue;
+                g_probe_nav_grupos = 1;
                 cui_push_id_int(ui, 2000 + i);
                 person_t g; memset(&g, 0, sizeof g); snprintf(g.name, sizeof g.name, "%s", s->groups[i].name);
                 { /* 1.4.1 (item 19): cabeçalho de seção, sem o roxo cheio (esse é só do canal ativo): avatar + nome + seta de recolher/expandir */
@@ -539,19 +541,23 @@ static void panel_servers(cui_ctx *ui, app_state_t *s) {
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = 10, .pad_top = 24, .pad_bottom = 12, .gap = 10, .bg = B_GLASS, .radius = (int)g_th.panel_radius, .clip = true,   /* 24 px no topo: faixa para arrastar o painel */
                 .border = 1, .border_color = B_GLASS_BORDER, .elevation = briks_elev(CUI_ELEVATION_RAISED), .align = wide ? CUI_ALIGN_START : CUI_ALIGN_CENTER) {
             int click = -1;
-            space_button(ui, "B", "Briks", "Início", s->active_space == 0, false, &click, 0);
-            if (s->community_count) cui_box(ui, .width = CUI_PX(wide ? g_panel_w - 20.0f : 32), .height = CUI_PX(1), .bg = CUI_RGBA(0xffffff14)) {}
-            for (int i = 0; i < s->community_count; i++) {
-                char ini[3]; initials(s->communities[i].name, ini);
-                char sub[32]; int mm = s->communities[i].members > 0 ? s->communities[i].members : 1;
-                snprintf(sub, sizeof sub, mm == 1 ? "1 membro" : "%d membros", mm);
-                space_button(ui, ini, s->communities[i].name, sub, s->active_space == i + 1, false, &click, i + 1);
+            s->active_space = s->active_group >= 0 ? s->active_group + 1 : 0;   /* 0 = Contatos; n+1 = o grupo n (antes eram "comunidades" que não abriam nada) */
+            g_probe_rail_contatos = 1; g_probe_rail_titulo = 0;
+            space_button(ui, "C", "Contatos", "Amigos", s->active_space == 0, false, &click, 0);
+            if (wide) { g_probe_rail_titulo = 1; cui_box(ui, .pad_left = 4, .pad_top = 6) { cui_text(ui, "Grupos", .font = CUI_FONT_MEDIUM, .size = 11, .color = g_th.ph); } }
+            else cui_box(ui, .width = CUI_PX(32), .height = CUI_PX(1), .bg = CUI_RGBA(0xffffff14)) {}
+            for (int i = 0; i < s->group_count; i++) {
+                char ini[3]; initials(s->groups[i].name, ini);
+                char sub[32]; int nc = s->groups[i].nch;
+                snprintf(sub, sizeof sub, nc == 1 ? "1 canal" : nc > 1 ? "%d canais" : "Grupo", nc);
+                space_button(ui, ini, s->groups[i].name, sub, s->active_space == i + 1, false, &click, i + 1);
             }
             space_button(ui, "+", "Criar grupo", "", false, true, &click, 999);
-            space_button(ui, "»","Entrar em grupo", "", false, true, &click, 998);
+            space_button(ui, "»","Entrar com convite", "", false, true, &click, 998);
             if (click == 998) { s->join_open = true; s->join_code[0] = 0; s->join_err[0] = 0; click = -1; }
-            if (click == 999) { s->create_group_open = true; click = -1; }
-            if (click >= 0) s->active_space = click;
+            if (click == 999) { s->create_group_open = true; s->new_group[0] = 0; click = -1; }
+            if (click == 0) app_open_friend(s, -1);
+            else if (click > 0 && click - 1 < s->group_count) { int gi = click - 1; app_open_group(s, gi); groups_collapse_set(s->groups[gi].id, false); }
         }
 }
 

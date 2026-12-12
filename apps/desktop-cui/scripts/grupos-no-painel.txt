@@ -1,0 +1,17 @@
+# Grupos no painel Servidores; Menu lateral só com Contatos. Rodar com BRIKS_DEMO=msgs BRIKS_DOCK=default (ver scripts/grupos-no-painel.ps1)
+waitms 1500
+expect rail_contatos 1
+expect rail_titulo 1
+expect nav_grupos 0
+expect active_group -1
+shot contatos
+click 100 200
+waitms 800
+expect active_group 0
+expect nav_grupos 1
+shot grupo
+click 100 100
+waitms 800
+expect active_group -1
+expect nav_grupos 0
+shot contatos-de-volta
