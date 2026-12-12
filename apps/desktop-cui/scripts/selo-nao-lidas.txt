@@ -1,0 +1,22 @@
+# Selo de nao lidas: unread.txt de antes tinha "c1" (existe no grupo demo) e "fantasma" (nao existe) -> so c1 conta.
+# Roda com BRIKS_DEMO=msgs BRIKS_CUI_DATA=<pasta temp com unread.txt: "3<TAB>c1" e "7<TAB>fantasma">
+waitms 800
+expect unread 3
+sys focus 0
+sys msg c1 Marina oi
+waitms 300
+expect unread 4
+# aviso de mensagem desligado: zera e nao soma
+sys cfg nt_msg 0
+waitms 300
+expect unread 0
+sys msg c1 Marina oi de novo
+waitms 300
+expect unread 0
+# religado: nao ressuscita a contagem antiga, soma so o novo
+sys cfg nt_msg 1
+waitms 300
+expect unread 0
+sys msg c1 Marina agora sim
+waitms 300
+expect unread 1

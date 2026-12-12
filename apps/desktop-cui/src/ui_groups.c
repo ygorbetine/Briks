@@ -95,6 +95,7 @@ void groups_load(app_state_t *s, const char *body) {
     char keep[48]; snprintf(keep, sizeof keep, "%s", s->active_group >= 0 && s->active_group < s->group_count ? s->groups[s->active_group].id : "");
     for (int i = 0; i < s->group_count; i++) { free(s->groups[i].raw); s->groups[i].raw = NULL; }
     jval *j = json_parse(body);
+    s->groups_loaded = true;
     s->group_count = 0;
     for (int i = 0; i < json_len(j) && s->group_count < MAX_GROUPS; i++) {
         const jval *g = json_at(j, i);

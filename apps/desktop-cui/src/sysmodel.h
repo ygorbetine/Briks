@@ -77,6 +77,13 @@ static inline int sm_unread_clear(sm_unread *u, const char *key) {   /* devolve 
 }
 static inline int sm_unread_get(const sm_unread *u, const char *key) { for (int i = 0; i < u->count; i++) if (!strcmp(u->e[i].key, key)) return u->e[i].n; return 0; }
 static inline int sm_unread_total(const sm_unread *u) { int t = 0; for (int i = 0; i < u->count; i++) t += u->e[i].n; return t; }
+/* descarta as conversas que `keep` recusa (canal que não existe mais); devolve quantas mensagens saíram do total */
+static inline int sm_unread_retain(sm_unread *u, bool (*keep)(const char *key, void *ctx), void *ctx) {
+    int dropped = 0;
+    for (int i = 0; i < u->count; ) { if (keep(u->e[i].key, ctx)) i++; else { dropped += u->e[i].n; u->e[i] = u->e[--u->count]; } }
+    return dropped;
+}
+static inline void sm_unread_reset(sm_unread *u) { u->count = 0; }
 
 /* ---------- texto curto (UTF-8) para o balão ---------- */
 static inline void sm_trunc(char *dst, size_t cap, const char *src, int maxchars) {

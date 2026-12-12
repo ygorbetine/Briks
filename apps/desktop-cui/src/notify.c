@@ -86,6 +86,34 @@ static bool in_chat_view(const app_state_t *s, const char *chan) {
     return s->screen == SCREEN_SOCIAL && chan && chan[0] && !strcmp(chan, s->chat_channel) && (s->active_friend >= 0 || s->active_group >= 0);
 }
 
+/* canal que ainda existe na lista atual: canal de grupo, o próprio grupo ou DM com um amigo */
+static bool chan_exists(const app_state_t *s, const char *chan) {
+    if (group_of(s, chan, NULL)) return true;
+    for (int i = 0; i < s->group_count; i++) if (!strcmp(s->groups[i].id, chan)) return true;
+    for (int i = 0; i < s->friend_count; i++) { char c[160]; dm_chan(s, s->friends[i].id, c, sizeof c); if (!strcmp(c, chan)) return true; }
+    return false;
+}
+static bool un_keep(const char *key, void *ctx) { return chan_exists((const app_state_t *)ctx, key); }
+static unsigned list_sig(const app_state_t *s) {   /* muda quando a lista de amigos/grupos/canais muda */
+    unsigned h = 2166136261u;
+#define MIX(str) for (const unsigned char *q = (const unsigned char *)(str); *q; q++) h = (h ^ *q) * 16777619u
+    for (int i = 0; i < s->friend_count; i++) MIX(s->friends[i].id);
+    for (int i = 0; i < s->group_count; i++) { MIX(s->groups[i].id); MIX(s->groups[i].channel); for (int k = 0; k < s->groups[i].nch; k++) MIX(s->groups[i].ch[k].id); }
+#undef MIX
+    return h ^ (unsigned)s->friend_count << 8 ^ (unsigned)s->group_count;
+}
+/* não lidas: sem aviso de mensagem ligado, nada conta; e canais que sumiram (grupo apagado, amigo removido) saem quando a lista muda */
+static void un_housekeeping(const app_state_t *s) {
+    static unsigned last_sig; static bool had_sig;
+    if (!g_sys.nt_msg) { sm_unread_reset(&g_un); return; }
+    const bool friends_ok = s->friends_loaded || s->friend_count > 0, groups_ok = s->groups_loaded || s->group_count > 0;
+    if (!friends_ok || !groups_ok) return;   /* lista ainda não chegou: não apagar nada */
+    unsigned sig = list_sig(s);
+    if (had_sig && sig == last_sig) return;
+    had_sig = true; last_sig = sig;
+    sm_unread_retain(&g_un, un_keep, (void *)s);
+}
+
 void notify_chat_opened(app_state_t *s) {
     if (s->screen == SCREEN_SOCIAL && s->chat_channel[0] && (s->active_friend >= 0 || s->active_group >= 0) && sys_window_focused()) sm_unread_clear(&g_un, s->chat_channel);
 }
@@ -95,7 +123,7 @@ void notify_post(app_state_t *s, notify_kind_t kind, const char *chan, const cha
     const bool card = g_card.set; g_card.set = false;
     sm_ctx c = { .nt_msg = g_sys.nt_msg, .nt_online = settings_nt_online(), .nt_stream = settings_nt_stream(), .friend_alerts_off = s->notify_off,
                  .focused = sys_window_focused(), .in_call = s->in_room, .grace = GetTickCount64() < g_grace_until, .same_chat = in_chat_view(s, chan) };
-    if (kind == NT_MESSAGE && chan && chan[0] && !(c.focused && c.same_chat)) sm_unread_add(&g_un, chan);   /* conta mesmo sem aviso (badge) */
+    if (kind == NT_MESSAGE && chan && chan[0] && g_sys.nt_msg && !(c.focused && c.same_chat)) sm_unread_add(&g_un, chan);   /* só conta com o aviso de mensagem ligado: desligado, não há selo */
     if (!sm_toast_allowed(kind, &c)) { g_notify_blocked++; return; }
     char t[80], x[200]; sm_trunc(t, sizeof t, title && title[0] ? title : "Briks", 50); sm_trunc(x, sizeof x, text ? text : "", 120);
     if (chan && chan[0]) snprintf(g_click_chan, sizeof g_click_chan, "%s", chan); else g_click_chan[0] = 0;
@@ -131,6 +159,7 @@ void notify_tick(app_state_t *s) {
         prev_share[i] = on;
     }
     if (!g_un_loaded) { un_load(); g_last_total = -1; }
+    un_housekeeping(s);
     notify_chat_opened(s);
     nudge_tick(s);
     int total = sm_unread_total(&g_un), in_call = s->in_room ? 1 : 0;
