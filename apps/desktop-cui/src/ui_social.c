@@ -89,20 +89,25 @@ static void fit_text(cui_ctx *ui, cui_font font, float size, const char *src, fl
     snprintf(out, cap, "\xE2\x80\xA6");
 }
 
+static cui_texture g_space_img;   /* imagem do grupo do próximo space_button (0 = só iniciais); consumida na chamada */
 static void space_button(cui_ctx *ui, const char *label, const char *name, const char *sub, bool active, bool dashed, int *clicked_id, int id) {
     float W = g_panel_w, icon = fminf(fmaxf(W - 20.0f, 36.0f), 56.0f), rad = icon * 0.3f;
     bool wide = W >= 110.0f;
+    const cui_texture img = g_space_img; g_space_img = 0; const bool pic = img != 0;
     cui_push_id_int(ui, id);
     cui_color bg = active ? B_C3 : dashed ? CUI_RGBA(0x8b5cf60b) : CUI_RGBA(0xffffff16);
     cui_color bd = active ? CUI_RGBA(0xffffff40) : dashed ? CUI_RGBA(0x8b5cf666) : CUI_RGBA(0xffffff26);
     float itemw = wide ? W - 20.0f : icon;
     const bool logo = id == 0 && briks_logo_tex(ui) != 0;   /* espaço Briks/Início: a logo nova (cantos transparentes: nada de canto reto por baixo) */
     cui_box(ui, .id = "b", .dir = CUI_ROW, .width = CUI_PX(itemw), .height = CUI_PX(icon), .gap = 10, .radius = rad,
-            .bg = wide || logo ? CUI_RGBA(0x00000000) : bg, .border = wide || logo ? 0 : 1, .border_color = bd, .clip = true,
+            .bg = wide || logo || pic ? CUI_RGBA(0x00000000) : bg, .border = wide || logo || pic ? 0 : 1, .border_color = bd, .clip = true,
             .align = CUI_ALIGN_CENTER, .justify = wide ? CUI_JUSTIFY_START : CUI_JUSTIFY_CENTER) {
         if (wide) {
             if (logo) {   /* ativo: anel fino violeta por fora da arte (a arte tem cantos transparentes; o anel acompanha o canto dela) */
                 cui_box(ui, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = icon * 0.2f, .border = active ? 2 : 0, .border_color = B_C3, .clip = true) { briks_logo(ui, icon); }
+            }
+            else if (pic) {   /* logo do grupo: quadrado de cantos arredondados, recortado no mesmo raio dos outros itens; ativo = anel violeta */
+                cui_box(ui, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = rad, .border = active ? 2 : 1, .border_color = active ? B_C3 : bd, .clip = true) { cui_image(ui, img, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = rad); }
             }
             else cui_box(ui, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = rad, .bg = bg, .border = 1, .border_color = bd,
                     .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
@@ -118,6 +123,8 @@ static void space_button(cui_ctx *ui, const char *label, const char *name, const
             }
         } else if (logo) {
             cui_box(ui, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = icon * 0.2f, .border = active ? 2 : 0, .border_color = B_C3, .clip = true) { briks_logo(ui, icon); }
+        } else if (pic) {
+            cui_box(ui, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = rad, .border = active ? 2 : 1, .border_color = active ? B_C3 : bd, .clip = true) { cui_image(ui, img, .width = CUI_PX(icon), .height = CUI_PX(icon), .radius = rad); }
         } else {
             cui_text(ui, label, .size = icon * 0.3f, .color = active ? CUI_RGB(0xffffff) : dashed ? B_C3 : CUI_RGB(0xe6dcff));
         }
@@ -585,6 +592,7 @@ static void panel_servers(cui_ctx *ui, app_state_t *s) {
                 char ini[3]; initials(s->groups[i].name, ini);
                 char sub[32]; int nc = s->groups[i].nch;
                 snprintf(sub, sizeof sub, nc == 1 ? "1 canal" : nc > 1 ? "%d canais" : "Grupo", nc);
+                g_space_img = groups_image(s, s->groups[i].id);   /* a logo escolhida para o grupo (só neste computador); sem ela, as iniciais */
                 space_button(ui, ini, s->groups[i].name, sub, s->active_space == i + 1, false, &click, i + 1);
             }
             space_button(ui, "+", "Criar grupo", "", false, true, &click, 999);

@@ -69,6 +69,11 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.18", {
+        "Painel da esquerda reorganizado: agora se chama Grupos e mostra só os grupos, cada um com a logo que você escolheu.",
+        "Contatos fica no Menu lateral; com um grupo aberto, o item Contatos no topo leva de volta.",
+        "Arrastar a divisória entre o Menu lateral e a Conversa não mexe mais no tamanho do painel de grupos.",
+        NULL } },
     { "1.6.17", {
         "Emojis: o seletor abre acima da barra de digitar e mostra um brilho e o aviso \"Adicionado ao texto\" quando você escolhe um emoji.",
         NULL } },
