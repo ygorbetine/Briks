@@ -442,6 +442,28 @@ static void bubble(cui_ctx *ui, app_state_t *s, const msg_t *m, bool interactive
 /* o mesmo balão para outras telas (chat da sala na chamada: ui_call.c) */
 void briks_bubble(cui_ctx *ui, app_state_t *s, const msg_t *m, bool interactive, bool grouped) { g_grouped = grouped; bubble(ui, s, m, interactive); g_grouped = false; }
 
+/* Rolagem da conversa: abrir e enviar vão ao fim; mensagem nova (ou imagem que termina de carregar) só acompanha se já estava perto do fim.
+ * O CUI não expõe o deslocamento: a altura do conteúdo e a distância ao fim saem de duas marcas (chat-top / chat-end) do quadro anterior. */
+static bool g_chat_force;       /* próxima passada: vai ao fim (enviou) */
+static float g_chat_dist;       /* px entre o fim do conteúdo e o fim da área visível (0 = no fim) */
+int chat_scroll_dist(void) { return (int)(g_chat_dist + 0.5f); }
+void chat_scroll_force(void) { g_chat_force = true; }
+static void chat_follow(cui_ctx *ui, const app_state_t *s) {
+    static char key[200]; static float prev_h; static bool prev_near = true; static double settle_until;
+    char now[200]; snprintf(now, sizeof now, "%d/%d/%s", s->active_friend, s->active_group, s->chat_channel);
+    cui_rect v = cui_get_rect(ui, cui_make_id(ui, "chat-scroll")), a = cui_get_rect(ui, cui_make_id(ui, "chat-top")), b = cui_get_rect(ui, cui_make_id(ui, "chat-end"));
+    const bool have = v.w > 0 && a.w > 0 && b.w > 0;
+    const float h = have ? b.y + b.h - a.y : 0.0f;
+    g_chat_dist = have ? b.y + b.h - (v.y + v.h) : 0.0f;
+    const double t = cui_time(ui);
+    bool go = g_chat_force;
+    if (strcmp(key, now)) { snprintf(key, sizeof key, "%s", now); go = true; }   /* abriu outra conversa */
+    else if (have && h > prev_h + 0.5f && (prev_near || t < settle_until)) go = true;   /* conteúdo cresceu e estava no fim */
+    if (go) { g_chat_force = false; cui_scroll_to(ui, "chat-scroll", 1.0e7f); settle_until = t + 0.7; prev_near = true; cui_request_redraw(ui); }
+    else if (have && fabsf(h - prev_h) < 0.5f && t >= settle_until) prev_near = g_chat_dist < 80.0f + g_th.chat_pad;
+    if (have) prev_h = h;
+}
+
 int g_composer_seen;   /* roteiros: 1 = caixa de escrever da conversa desenhada, 2 = a do estado vazio (lida e zerada por script_probe 'msgbox') */
 static cui_rect g_chat_rect;   /* painel da conversa aberta (quadro anterior): o "Solte para enviar" cobre exatamente ele */
 static void content(cui_ctx *ui, app_state_t *s) {
@@ -501,7 +523,9 @@ static void content(cui_ctx *ui, app_state_t *s) {
         cui_separator(ui);
         friends_notify_banner(ui, s);
         msgui_set_view(cui_get_rect(ui, cui_make_id(ui, "chat-scroll")));
+        chat_follow(ui, s);
         cui_scroll(ui, .id = "chat-scroll", .width = CUI_FILL, .height = CUI_FILL, .pad = g_th.chat_pad) {
+            cui_box(ui, .id = "chat-top", .width = CUI_FILL, .height = CUI_PX(1)) {}
             if (!s->msg_count) {
                 cui_box(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_top = 60, .gap = 8) {
                     cui_icon(ui, CUI_ICON_MESSAGE_SQUARE, 34, B_C3);
@@ -514,6 +538,7 @@ static void content(cui_ctx *ui, app_state_t *s) {
                 for (int i = 0; i < s->msg_count; i++) { attach_timeline(ui, s, &tcur, s->msgs[i].created); if (msgui_deleted(s->msgs[i].id) || !attach_search_match(msgui_text(&s->msgs[i]))) continue; cui_push_id_int(ui, 5000 + i); g_grouped = attach_grouped(s, i); bubble(ui, s, &s->msgs[i], true); g_grouped = false; cui_pop_id(ui); }
                 attach_timeline(ui, s, &tcur, NULL);
             }
+            cui_box(ui, .id = "chat-end", .width = CUI_FILL, .height = CUI_PX(1)) {}
         }
         cui_box(ui, .width = CUI_FILL, .pad = 12, .pad_top = 0, .gap = 6) {
             g_composer_seen = 1;
@@ -528,7 +553,7 @@ static void content(cui_ctx *ui, app_state_t *s) {
                 attach_paste_key(ui, cui_make_id(ui, "draft"));   /* Ctrl+V com imagem na área de transferência vira anexo preparado */
                 { static char prev[1100]; if (strcmp(prev, s->draft)) { if (s->draft[0]) attach_typing_ping(s); snprintf(prev, sizeof prev, "%s", s->draft); } }
                 bool send = cui_icon_button(ui, CUI_ICON_SEND, .variant = CUI_BUTTON_PRIMARY, .tooltip = "Enviar");
-                if ((send || (r & CUI_SUBMITTED)) && s->draft[0]) msgui_submit(s);
+                if ((send || (r & CUI_SUBMITTED)) && s->draft[0]) { msgui_submit(s); g_chat_force = true; }
             }
         }
     }

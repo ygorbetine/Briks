@@ -1,0 +1,48 @@
+# Rolagem automatica da conversa (BRIKS_DEMO=msgs, BRIKS_DOCK=default, BRIKS_DEMO_FP=1)
+# 1 abrir vai ao fim; 2 recebida no fim acompanha; 3 lendo o alto NAO puxa; 4 enviar vai ao fim
+waitms 1500
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-1","content":"Mensagem recebida numero 1 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-2","content":"Mensagem recebida numero 2 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-3","content":"Mensagem recebida numero 3 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-4","content":"Mensagem recebida numero 4 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-5","content":"Mensagem recebida numero 5 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-6","content":"Mensagem recebida numero 6 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-7","content":"Mensagem recebida numero 7 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-8","content":"Mensagem recebida numero 8 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-9","content":"Mensagem recebida numero 9 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-10","content":"Mensagem recebida numero 10 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-11","content":"Mensagem recebida numero 11 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-12","content":"Mensagem recebida numero 12 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-13","content":"Mensagem recebida numero 13 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-14","content":"Mensagem recebida numero 14 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 80
+waitms 1200
+expect chat_atend 1
+shot auto-1-recebidas-no-fim
+at 700 300
+wheel 30
+waitms 900
+expect chat_atend 0
+coreev {"ev":"chat.message","from_fp":"fp-demo-0","id":"auto-20","content":"Mensagem recebida numero 20 para encher a conversa e forcar a rolagem","author":"Marina Costa","channel":"x"}
+waitms 1200
+expect chat_atend 0
+shot auto-2-lendo-alto-nao-puxa
+click 900 792
+type oi pessoal
+key enter
+waitms 1500
+expect chat_atend 1
+shot auto-3-enviada-no-fim

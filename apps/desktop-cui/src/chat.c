@@ -436,6 +436,7 @@ void app_demo(app_state_t *s, const char *mode) {
         }
         if (!strcmp(mode, "msgs")) {   /* resposta, editada, reação, fixada (capturas de interação com mensagens) */
             msgui_demo_seed();
+            if (s->active_friend >= 0) dm_channel(s, s->friends[s->active_friend].id, s->chat_channel, sizeof s->chat_channel);   /* demo: canal definido, o roteiro consegue enviar (sem backend a mensagem só aparece na tela) */
             if (getenv("BRIKS_DEMO_ADMIN")) { s->active_group = 0; s->active_friend = -1; s->groups[0].can_moderate = true; }
         }
         (void)who;

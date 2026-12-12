@@ -58,6 +58,8 @@ int script_probe(const char *n) {
     if (!strcmp(n, "create_group")) return state.create_group_open;
     if (!strcmp(n, "friends_tab")) return state.friends_tab;
     if (!strcmp(n, "msg_count")) return state.msg_count;
+    if (!strcmp(n, "chat_dist")) { extern int chat_scroll_dist(void); return chat_scroll_dist(); }   /* px entre o fim da conversa e o fim da área visível (0 = no fim) */
+    if (!strcmp(n, "chat_atend")) { extern int chat_scroll_dist(void); return chat_scroll_dist() <= 4; }
     if (!strcmp(n, "active_friend")) return state.active_friend;
     if (!strcmp(n, "ginv_short_st")) return state.ginv_short_st;
     if (!strcmp(n, "grp_collapsed")) return state.active_group >= 0 && state.active_group < state.group_count && groups_collapsed(state.groups[state.active_group].id);
