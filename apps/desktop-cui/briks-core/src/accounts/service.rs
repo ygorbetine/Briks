@@ -188,19 +188,26 @@ async fn refresh_photo(rt: &Runtime, user_id: &str, url: String, tx: &mpsc::Send
     let _ = tx.send(json!({ "ev": "account.avatar", "path": path })).await;
 }
 
-/// Fotos dos amigos (PRF-03): baixa cada foto para o cache (arquivo com menos de 1 dia é reaproveitado) e avisa a UI com `friends.photos`.
-/// Falha de uma foto não atrapalha as outras; quem não tem foto continua só com as iniciais.
+/// Fotos dos amigos (PRF-03): baixa cada foto para o cache e avisa a UI com `friends.photos`. O cache vale enquanto o endereço
+/// da foto no perfil for o mesmo (o envio muda o `?v=`): trocou a foto, baixa de novo; sem foto, apaga o cache e manda path null.
+/// `ver` muda quando o arquivo é regravado (a UI recarrega a textura mesmo com o mesmo caminho). Falha de uma foto não atrapalha as outras.
 async fn friend_photos(rt: &Runtime, friends: &[super::provider::Friend], tx: &mpsc::Sender<Value>) {
     let dir = rt.data_dir.clone();
     let todo: Vec<(String, String)> = friends.iter().filter(|f| f.state == "friend")
-        .filter_map(|f| f.avatar_url.clone().filter(|u| !u.is_empty()).map(|u| (f.user_id.clone(), u))).collect();
+        .map(|f| (f.user_id.clone(), f.avatar_url.clone().unwrap_or_default())).collect();
     if todo.is_empty() { return; }
     let list = tokio::task::spawn_blocking(move || {
         todo.into_iter().filter_map(|(id, url)| {
-            let fresh = avatar::cached(&dir, &id).filter(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()
-                .and_then(|t| t.elapsed().ok()).map(|e| e.as_secs() < 86_400).unwrap_or(false));
-            let path = fresh.or_else(|| avatar::cache(&dir, &id, &url).ok()).or_else(|| avatar::cached(&dir, &id))?;
-            Some(json!({ "user_id": id, "path": path }))
+            if url.is_empty() {
+                // só avisa "sem foto" se havia uma em cache (evita evento à toa a cada atualização da lista)
+                return avatar::cached(&dir, &id).map(|_| { avatar::clear(&dir, &id); json!({ "user_id": id, "path": Value::Null }) });
+            }
+            let same = avatar::cached(&dir, &id).is_some() && avatar::cached_url(&dir, &id).as_deref() == Some(url.as_str());
+            let path = if same { avatar::cached(&dir, &id) } else { None }
+                .or_else(|| avatar::cache(&dir, &id, &url).ok()).or_else(|| avatar::cached(&dir, &id))?;
+            let ver = std::fs::metadata(&path).and_then(|m| m.modified()).ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0);
+            Some(json!({ "user_id": id, "path": path, "ver": ver.to_string() }))
         }).collect::<Vec<Value>>()
     }).await.unwrap_or_default();
     if !list.is_empty() { let _ = tx.send(json!({ "ev": "friends.photos", "photos": list })).await; }

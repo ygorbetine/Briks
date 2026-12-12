@@ -733,6 +733,8 @@ async fn avatar_is_cached_validated_and_cleared() {
         assert_eq!(path, dir.join("avatar-cache").join(format!("{id}.png")));
         assert_eq!(avatar::cached(&dir, id), Some(path.clone()));
         assert_eq!(avatar::sniff(&std::fs::read(&path).unwrap()), Some("png"));
+        // guarda de onde veio (endereço novo = foto trocada = baixar de novo); limpar apaga junto
+        assert_eq!(avatar::cached_url(&dir, id), Some(format!("{base}/avatar.png")));
         // conteúdo que não é imagem, arquivo grande demais, http comum e arquivo local: nada é gravado
         assert_eq!(avatar::cache(&dir, "u2", &format!("{base}/avatar.html")).unwrap_err().code, "avatar");
         assert_eq!(avatar::cache(&dir, "u3", &format!("{base}/avatar.big")).unwrap_err().code, "avatar");
@@ -742,7 +744,7 @@ async fn avatar_is_cached_validated_and_cleared() {
         // um id malicioso não sai da pasta do cache
         assert_eq!(avatar::cache(&dir, "../../fora", &format!("{base}/avatar.png")).unwrap(), dir.join("avatar-cache").join("fora.png"));
         avatar::clear(&dir, id);
-        assert!(!path.exists());
+        assert!(!path.exists() && avatar::cached_url(&dir, id).is_none());
     }).await.unwrap();
 }
 

@@ -41,7 +41,7 @@ static void set_photo(app_state_t *s, const char *path) {
 }
 
 /* Fotos dos amigos (PRF-03): o core baixa para o cache e manda friends.photos {photos:[{user_id,path}]}; aqui viram textura, uma por pessoa. */
-static struct { char id[48]; char path[300]; cui_texture tex; } g_fph[MAX_FRIENDS];
+static struct { char id[48]; char path[300]; char ver[32]; cui_texture tex; } g_fph[MAX_FRIENDS];
 static void fph_clear(cui_ctx *ui) { for (int i = 0; i < MAX_FRIENDS; i++) { if (g_fph[i].tex) cui_image_destroy(ui, g_fph[i].tex); memset(&g_fph[i], 0, sizeof g_fph[i]); } }
 cui_texture friend_photo(const char *user_id) {
     if (!user_id || !user_id[0]) return 0;
@@ -63,15 +63,17 @@ static void on_friend_photos(app_state_t *s, const jval *j) {
     const jval *l = json_get(j, "photos");
     for (int k = 0; k < json_len(l); k++) {
         const jval *e = json_at(l, k); const char *id = json_str(e, "user_id", ""), *path = json_str(e, "path", "");
-        if (!id[0] || !path[0]) continue;
+        if (!id[0]) continue;
+        const char *ver = json_str(e, "ver", "");
         int slot = -1, freeslot = -1;
         for (int i = 0; i < MAX_FRIENDS; i++) { if (!strcmp(g_fph[i].id, id) && g_fph[i].id[0]) { slot = i; break; } if (freeslot < 0 && !g_fph[i].id[0]) freeslot = i; }
         if (slot < 0) slot = freeslot;
         if (slot < 0) continue;
-        if (g_fph[slot].tex && !strcmp(g_fph[slot].path, path)) continue;   /* mesma foto: nada a recarregar */
+        if (!path[0]) { if (g_fph[slot].tex) cui_image_destroy(ui, g_fph[slot].tex); memset(&g_fph[slot], 0, sizeof g_fph[slot]); continue; }   /* a pessoa tirou a foto: volta às iniciais */
+        if (g_fph[slot].tex && !strcmp(g_fph[slot].path, path) && !strcmp(g_fph[slot].ver, ver)) continue;   /* mesma foto: nada a recarregar (o arquivo regravado muda a ver) */
         if (g_fph[slot].tex) { cui_image_destroy(ui, g_fph[slot].tex); g_fph[slot].tex = 0; }
         int w = 0, h = 0; cui_texture t = cui_image_load(ui, path, &w, &h);
-        copy(g_fph[slot].id, sizeof g_fph[slot].id, id); copy(g_fph[slot].path, sizeof g_fph[slot].path, path); g_fph[slot].tex = t;
+        copy(g_fph[slot].id, sizeof g_fph[slot].id, id); copy(g_fph[slot].path, sizeof g_fph[slot].path, path); copy(g_fph[slot].ver, sizeof g_fph[slot].ver, ver); g_fph[slot].tex = t;
     }
     cui_request_redraw(ui);
 }
