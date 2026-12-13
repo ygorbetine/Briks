@@ -1,0 +1,65 @@
+package app.briks.mobile
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.Socket
+import java.util.UUID
+
+/** Ponte JNI para o briks-core (Rust) + cliente do IPC local (TCP 127.0.0.1, uma linha JSON por mensagem — o mesmo protocolo do desktop). */
+object Core {
+    init { System.loadLibrary("briks_core") }
+
+    @JvmStatic external fun nativeInit(context: Context)
+    @JvmStatic external fun nativeStart(dataDir: String, token: String, url: String?, key: String?): Int
+    @JvmStatic external fun nativeVersion(): String
+
+    private var socket: Socket? = null
+    private var out: OutputStreamWriter? = null
+    @Volatile var onEvent: (JSONObject) -> Unit = {}
+
+    /** Sobe o core (uma vez por processo) e conecta o IPC. Chamar fora da thread de UI. */
+    @Synchronized
+    fun start(ctx: Context): String? {
+        if (socket != null) return null
+        nativeInit(ctx.applicationContext)
+        val dir = ctx.filesDir.absolutePath
+        // supabase.json (URL + chave pública anon) vem dos assets do APK de desenvolvimento; ver docs/plans/mobile-core-android.md
+        var url: String? = null; var key: String? = null
+        try {
+            val txt = ctx.assets.open("supabase.json").bufferedReader().readText()
+            val j = JSONObject(txt.trimStart('﻿'))
+            url = j.optString("url"); key = j.optString("anon_key").ifEmpty { j.optString("key") }
+        } catch (_: Exception) {}
+        val token = UUID.randomUUID().toString()
+        val port = nativeStart(dir, token, url, key)
+        if (port <= 0) return "o core não iniciou"
+        val s = Socket("127.0.0.1", port)
+        s.tcpNoDelay = true
+        socket = s
+        out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
+        send("hello", JSONObject().put("token", token))
+        Thread({
+            try {
+                val r = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+                while (true) {
+                    val line = r.readLine() ?: break
+                    try { onEvent(JSONObject(line)) } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+            onEvent(JSONObject().put("ev", "core.closed"))
+        }, "briks-ipc").start()
+        return null
+    }
+
+    @Synchronized
+    fun send(cmd: String, extra: JSONObject = JSONObject()) {
+        val w = out ?: return
+        try {
+            extra.put("cmd", cmd)
+            w.write(extra.toString()); w.write("\n"); w.flush()
+        } catch (_: Exception) {}
+    }
+}

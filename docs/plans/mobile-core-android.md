@@ -1,49 +1,61 @@
-# briks-core no Android — viabilidade técnica (parcial)
+# briks-core no Android — o que foi feito, como gerar o APK e o que falta
 
-Estado: **análise estática + `cargo check` sem NDK**. A compilação completa está bloqueada por falta do Android NDK (ver "Bloqueio").
-Branch: `mobile-core-android` (base `briks-dev` a490046). Alvo de build fora do repo: `A:\t\bd-android`.
+Branch `mobile-core-android` (base `briks-dev` a490046). Nada publicado, nada enviado ao remoto.
 
-## Ambiente encontrado
-| Item | Situação |
+## Resultado
+- **O `briks-core` compila para Android** (`aarch64-linux-android` e `x86_64-linux-android`), incluindo WebRTC (webrtc-rs), SFU/LiveKit, SQLite, Opus, TLS (rustls+ring), RNNoise, openh264 e cpal (Oboe).
+- Há um **APK debug instalável** com o core embutido e um app mínimo em Kotlin: login (e-mail/senha), lista de amigos, chat direto (DM) e sala de voz.
+- **Não foi possível rodar o APK aqui**: o PC tem a virtualização desligada no firmware (`VirtualizationFirmwareEnabled = False`), então o emulador x86_64 não sobe, e não há aparelho USB. O que foi verificado: o APK é válido (`aapt2 dump badging`), traz `libbriks_core.so` + `libc++_shared.so` para `arm64-v8a` e `x86_64`, e as três funções JNI estão exportadas (`nm -D`). **O primeiro teste real precisa ser num celular** (`adb install`, abaixo).
+
+## Gerar o APK (comando único)
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\mobile\build-android.ps1
+```
+Saída: `apps\mobile\android-shell\app\build\outputs\apk\debug\app-debug.apk` (~21 MB). Instalar num celular com depuração USB:
+```powershell
+A:\android-sdk\platform-tools\adb.exe install -r apps\mobile\android-shell\app\build\outputs\apk\debug\app-debug.apk
+```
+O script: (1) `cargo ndk` compila o core para os dois ABIs direto em `jniLibs`; (2) copia o `libc++_shared.so` do NDK; (3) copia o `supabase.json` (URL + chave pública anon, padrão `%APPDATA%\Briks-CUI\supabase.json`, **fora do git**, ver `.gitignore`) para os assets; (4) `gradle :app:assembleDebug`. Parâmetros: `-Abis arm64-v8a` (só celular, mais rápido), `-Supabase <arquivo>`, `-TargetDir <pasta do cargo>`.
+
+Ferramentas instaladas (todas fora do repo, em `A:\android-sdk`, compartilhado com a sessão "Briks Mobile"): cmdline-tools, platform-tools, platform 34, build-tools 34.0.0, **NDK 27.2.12479018 (r27c)**, cmake 3.22.1 (+ninja), Gradle 8.7, imagem de emulador x86_64 API 34; JDK 17 já existia em `C:\Program Files\Java\jdk-17`. Rust: `rustup target add aarch64-linux-android x86_64-linux-android` e `cargo install cargo-ndk`. Alvo do cargo: `A:\t\bd-android`.
+
+## Estrutura
+| Pasta | O que é |
 |---|---|
-| Android NDK / SDK / `ANDROID_NDK_HOME` | **ausentes** (Java existe no PATH) |
-| `rustup target` | instalados `aarch64-linux-android` e `x86_64-linux-android` (pequeno, reversível: `rustup target remove ...`) |
-| `cargo-ndk` | instalado 4.1.2 (`cargo uninstall cargo-ndk` reverte) |
-| Disco | `A:` com ~20 GB livres (NDK r27 ≈ 700 MB zip / ~2 GB extraído) |
+| `apps/mobile/core-android/` | crate `briks-core-android` (cdylib `libbriks_core.so`). Inclui, por `#[path]`, **os mesmos módulos** de `apps/desktop-cui/briks-core/src` (lista em `src/mods.rs`) — uma só fonte de verdade, sem duplicar código. Expõe JNI em `src/lib.rs`. Tem o próprio `Cargo.toml`/`Cargo.lock` (cópia do lock do core) para não mexer no build do Windows. |
+| `apps/mobile/android-shell/` | projeto Gradle (Kotlin, sem AndroidX, UI em código). `Core.kt` = JNI + cliente do IPC; `MainActivity.kt` = telas. |
+| `apps/mobile/build-android.ps1` | build completo. |
 
-## O que o `cargo check --target aarch64-linux-android` mostrou
-Todas as crates Rust puras passaram da resolução de dependências para o alvo (a árvore para Android já exclui `windows*`, `windows-capture`, `openh264`, `memmap2`, que estão em `[target.'cfg(windows)']`). Falharam **apenas** build scripts que precisam de clang do NDK:
+## Como o core é usado (FFI)
+- No desktop o core **não** tem C ABI: a CUI o abre como processo filho e conversa por **TCP 127.0.0.1 + uma linha JSON por mensagem** (`ipc.rs`; `hello` com token, depois `{"cmd":...}` / `{"ev":...}`).
+- No Android o core roda **dentro do processo do app**: `Core.nativeStart(dataDir, token, url, key)` sobe um runtime tokio numa thread, faz `ipc::bind()` + `ipc::serve()` e devolve a porta; o Kotlin abre o socket local e fala o **mesmo protocolo** (nada da API foi reescrito). Funções JNI: `nativeInit(Context)` (entrega JavaVM/Context ao `ndk-context`, exigido pelo Oboe), `nativeStart`, `nativeVersion`.
+- **UniFFI não compensa agora**: a API é JSON dinâmico com dezenas de comandos/eventos; UniFFI exigiria redesenhá-la como chamadas tipadas. JNI mínimo + IPC JSON local dá a mesma superfície do desktop. Reavaliar se a API virar tipada.
+- Comandos usados pelo app: `account.status/login/signup/logout`, `friends.list`, `session.start`, `dm.open/dm.close`, `chat.send` (+ evento `chat.message`), `room.join/room.leave` (sala de voz, modo P2P). Eventos tratados: `account.state/profile/notice`, `friends.list`, `session.ready`, `chat.message`, `dm.state`, `error`.
 
-1. `ring` 0.17 (via rustls, webrtc-dtls, rcgen, stun) — precisa de `aarch64-linux-android-clang`.
-2. `libsqlite3-sys` (rusqlite `bundled`) — idem.
-3. `audiopus_sys` (crate `opus`) — idem (cmake/clang; vem com libopus empacotada).
-4. `oboe-sys` (cpal 0.15 no Android usa Oboe, C++) — idem.
+## O que quebrou e como foi resolvido
+| Problema | Solução |
+|---|---|
+| Faltavam NDK/SDK/cmake | instalados (acima). `audiopus_sys` constrói o Opus com **cmake**: usar `CMAKE_GENERATOR=Ninja` (o gerador padrão tenta o MSBuild do Visual Studio) e `ANDROID_NDK`. |
+| `ring`, `libsqlite3-sys`, `oboe-sys`, `audiopus_sys` ("clang não encontrado") | resolvidos pelo `cargo ndk` com o NDK; nenhum precisou de alteração. |
+| `capture`, `camera`, `procaudio`, `mfenc`, `gpuconv`, `share`, `main` usavam `windows::`/`windows_capture` sem `cfg` | itens Windows marcados `#[cfg(windows)]`; **stubs `#[cfg(not(windows))]` com a mesma API** (captura de tela/janela, webcam real, áudio por processo e Media Foundation devolvem "indisponível"; `list_sources` vazio; `cpu_ms` 0; `watch_parent` no-op). `gpuconv` só existe no Windows. Teste unitários desses módulos ficam `#[cfg(all(test, windows))]`. |
+| `openh264` e `memmap2` estavam só em `[target.'cfg(windows)']` | movidos para `[dependencies]` (são multiplataforma). `openh264` compila do fonte no NDK sem problemas. |
+| `-lwinmm` (`#[link]` incondicional em `share.rs`) | `#[cfg(windows)]` + stubs de `timeBeginPeriod/EndPeriod`. |
+| `libc++_shared.so` exigido em runtime | o script copia do NDK para `jniLibs`. |
 
-Esses quatro **não são erros de código**, são "compilador C não encontrado". Com o NDK (cargo-ndk define `CC_*`/`AR_*`) devem compilar; `ring` e `rusqlite` bundled são conhecidos por funcionar no Android; `oboe-sys` compila Oboe do fonte e exige NDK com libc++; `audiopus_sys` costuma exigir `cmake` + toolchain file do NDK (ponto de risco).
+Alterações no código do desktop: apenas `cfg` e movimento de duas dependências; o comportamento no Windows não muda (ver "Verificação no Windows").
 
-## O que quebra em código (previsto, ainda não compilado)
-O core é um **binário** (`main.rs`, sem `lib.rs`) escrito para Windows; só ~4 arquivos têm `cfg`. Usos de APIs Windows sem `cfg` (contagem de ocorrências de `windows::`/`windows_sys`/`windows_capture`/`openh264`/`memmap2`):
+## Verificação no Windows
+`apps\desktop-cui\scripts\testes-core.ps1` (modo seguro, sem GPU) foi executado com as alterações — resultado registrado no fim deste arquivo.
 
-`capture.rs` 14, `procaudio.rs` 12, `video.rs` 11, `gpuconv.rs` 8, `mfenc.rs` 8, `camera.rs` 5, `probe.rs` 3, `share.rs` 2, `main.rs` 1 (`watch_parent`: `OpenProcess`/`WaitForSingleObject`), mais testes. Também `accounts`/`atrest` podem usar DPAPI (`Win32_Security_Cryptography`) para a chave local — a conferir.
+## O que ainda falta
+1. **Testar num aparelho real** (login, lista de amigos, DM, sala de voz). Nada disso foi exercitado em runtime Android ainda; só compila e empacota.
+2. **Voz**: cpal usa Oboe; falta confirmar captura/reprodução, permissão `RECORD_AUDIO` em runtime (o app já pede), roteamento (fone/alto-falante/Bluetooth) e **serviço em primeiro plano** (a chamada morre com a tela apagada/app em segundo plano). AEC (`aec.rs`) e RNNoise rodam em Rust puro, mas não foram medidos no celular.
+3. **Transmissão/câmera**: captura de tela via **MediaProjection** e câmera via **CameraX** (Kotlin) precisam alimentar o core (hoje os stubs recusam); encode H264 por **MediaCodec** em vez de openh264/Media Foundation; assistir transmissões alheias exige decodificar e desenhar o vídeo (hoje o core escreve quadros em arquivo compartilhado com a UI — `video.rs` `FrameSink`/`mmap`).
+4. **Chave local**: no Windows a identidade usa DPAPI (`windows-sys`); verificar `atrest.rs`/`identity.rs` no Android (hoje roda sem proteção do Keystore) — usar Android Keystore para cifrar a chave do arquivo.
+5. **UI de verdade**: o app atual é um esqueleto. A UI (escolhida na sessão do plano mobile, `docs/plans/mobile.md`) deve consumir o mesmo protocolo; o `Core.kt` já é reaproveitável.
+6. **iOS** é outro tópico: JNI não vale; o mesmo desenho (core embutido + IPC local ou C ABI) serve, mas webrtc-rs/Oboe têm de ser trocados.
+7. Tamanho: `.so` release ≈ 21 MB (arm64) / 23 MB (x86_64) sem split; dá para reduzir com `cargo-ndk` só em `arm64-v8a` e `opt-level = "z"`.
+8. Compilar leva ~3–4 min por ABI numa máquina fria; `-Abis arm64-v8a` corta pela metade.
 
-Correção mínima proposta (sem mudar o Windows): marcar esses módulos com `#[cfg(windows)]` e prover stubs `#[cfg(not(windows))]` que devolvem "indisponível" (captura de tela, áudio por processo, encoder MF/H264, GPU) — o desenho já tem caminho análogo para o branch Linux (`briks-linux`). No Android: chave local via Android Keystore (passada pela casca Kotlin) em vez de DPAPI; `watch_parent` vira no-op (o core roda dentro do processo do app).
-
-## Superfície para FFI
-- **Não há C ABI**: nenhum `extern "C"`, `no_mangle` ou `cdylib`. A CUI fala com o core como **processo filho** por **TCP 127.0.0.1 + JSON por linha** (`ipc.rs`: `bind()`, `serve()`, primeiro comando `hello` com `BRIKS_CORE_TOKEN`; eventos `{"ev":...}`, comandos `{"cmd":...}`).
-- Em Android não se pode (e não convém) lançar binário filho. Caminho recomendado, de menor esforço: **transformar o core em `crate-type = ["cdylib","rlib"]`** com um `lib.rs` expondo `start(data_dir, token) -> port` (equivale ao `serve-ipc` de hoje), via JNI (`jni` crate, ~3 funções: `nativeStart`, `nativeStop`, e senha/chaves). A casca Kotlin conecta ao socket local e reutiliza **o protocolo JSON existente sem reescrever a API**.
-- UniFFI só compensaria se a API fosse exposta como chamadas tipadas; o protocolo atual é JSON dinâmico enorme (26 mil linhas, dezenas de comandos) — gerar UniFFI exigiria redesenhar. Recomendação: **JNI mínimo + IPC JSON local** agora; avaliar UniFFI só se a API for tipada depois.
-
-## Ainda falta (além de compilar)
-- **Áudio**: cpal→Oboe funciona em Android (AAudio/OpenSL), mas exige permissão `RECORD_AUDIO`, foreground service e roteamento (alto-falante/fone); AEC (`aec.rs`) e RNNoise (`nnnoiseless`, Rust puro) devem rodar.
-- **Vídeo/transmissão**: captura de tela = MediaProjection (Kotlin); câmera = CameraX; encode via MediaCodec (JNI) em vez de `openh264`/Media Foundation. Decodificação H264 no Android: MediaCodec.
-- **WebRTC**: `webrtc = 0.12` (webrtc-rs) é Rust puro (+ring): compila para Android em princípio; precisa testar ICE/TURN em rede móvel.
-- **LiveKit/SFU**: é o próprio `sfu.rs` sobre WebRTC — herda o mesmo estado.
-- Diretório de dados (`BRIKS_CORE_DATA`) vindo de `Context.filesDir`; TLS roots já usam `webpki-roots` (sem depender do SO).
-- Tamanho: binário em release com `rusqlite bundled`, webrtc e opus ≈ 15–25 MB por ABI (estimativa).
-
-## Bloqueio e próximos passos
-1. **Instalar o NDK** (r27c, `ANDROID_NDK_HOME`, ~2 GB em disco; precisa de autorização para o download) — única coisa que impede o `cargo ndk -t arm64-v8a -t x86_64 build`.
-2. Rodar `cargo ndk build`, tratar erros de `cfg` listados acima com stubs `not(windows)`.
-3. Rodar `cargo test` no host (Windows) para provar não-regressão.
-4. Criar `lib.rs` + `cdylib` + JNI e um app Kotlin "hello" que sobe o core e faz `hello`/login via IPC.
-5. Spike de áudio (cpal/Oboe) num aparelho real.
+## Resultado dos testes no host (Windows)
+`testes-core.ps1 -Release` (modo seguro, sem GPU; com `CMAKE_GENERATOR=Ninja` dentro do `vcvars64`): **382 passaram, 0 falharam, 41 ignorados** (os `#[ignore]` de sempre) em 149 s — o core desktop segue igual depois dos `cfg`. Observação: no modo debug com Ninja o Opus linka com o CRT de debug e falha (`_CrtDbgReportW`); isso é do gerador do cmake nesta máquina, não do código — use `-Release` ou o gerador do Visual Studio.

@@ -17,6 +17,7 @@ mod codec;
 mod fec;
 #[cfg(feature = "vpx")]
 mod vpx;
+#[cfg(windows)]
 mod gpuconv;
 mod friend_invite;
 mod group_sync;
@@ -99,6 +100,9 @@ async fn main() -> Result<()> {
 
 /// O core nunca sobrevive à UI: se `BRIKS_PARENT_PID` veio no ambiente, uma thread espera esse processo terminar e encerra este
 /// (captura, áudio e rede param junto). Cobre o caso em que a UI morre à força e o Job Object não pôde ser aplicado.
+#[cfg(not(windows))]
+fn watch_parent() {}
+#[cfg(windows)]
 fn watch_parent() {
     let Some(pid) = std::env::var("BRIKS_PARENT_PID").ok().and_then(|p| p.parse::<u32>().ok()) else { return };
     std::thread::spawn(move || unsafe {

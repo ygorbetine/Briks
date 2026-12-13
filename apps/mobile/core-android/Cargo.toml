@@ -1,0 +1,60 @@
+[package]
+name = "briks-core-android"
+version = "0.1.0"
+edition = "2021"
+description = "briks-core como biblioteca JNI para o app Android (mesmo código do core desktop, incluído por #[path])"
+publish = false
+
+[lib]
+name = "briks_core"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+jni = "0.21"
+android_logger = "0.14"
+ndk-context = "0.1"
+webrtc = "=0.12.0"
+log = "0.4"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+anyhow = "1"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+futures-util = "0.3"
+p256 = { version = "0.13", features = ["ecdsa"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+
+bytes = "1"
+opus = "0.3"
+cpal = "0.15"
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+bip39 = { version = "2", default-features = false, features = ["std", "portuguese"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+livekit-protocol = "=0.8.2"
+prost = "0.14"
+env-libvpx-sys = { version = "5", optional = true }
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+openh264 = { version = "0.6", default-features = false, features = ["source"] }
+memmap2 = { version = "0.9", default-features = false }
+lewton = "0.10.2"
+nnnoiseless = { version = "0.5.2", default-features = false }
+
+[features]
+vpx = []
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 4
+
+[workspace]

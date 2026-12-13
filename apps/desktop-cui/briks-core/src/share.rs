@@ -269,6 +269,9 @@ impl Sender {
 }
 impl Drop for Sender { fn drop(&mut self) { self.stop(); } }
 
+#[cfg(not(windows))]
+pub fn cpu_ms() -> f64 { 0.0 }
+#[cfg(windows)]
 pub fn cpu_ms() -> f64 {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -385,11 +388,16 @@ impl EncSupervisor {
     }
 }
 
+#[cfg(windows)]
 #[link(name = "winmm")]
 extern "system" {
     fn timeBeginPeriod(period: u32) -> u32;
     fn timeEndPeriod(period: u32) -> u32;
 }
+#[cfg(not(windows))]
+unsafe fn timeBeginPeriod(_p: u32) -> u32 { 0 }
+#[cfg(not(windows))]
+unsafe fn timeEndPeriod(_p: u32) -> u32 { 0 }
 /// Relógio fino do Windows (1 ms) enquanto existir. Sem ele as esperas do sistema andam em passos de ~15,6 ms: o pacer (temporizador do
 /// tokio) soltava os pacotes em rajadas a cada 15 ms em vez de espaçados, e qualquer `Sleep` curto do processo arredondava para cima —
 /// o que aparecia para quem assiste como quadros chegando em intervalos irregulares. O pedido vale para o processo e é contado pelo
