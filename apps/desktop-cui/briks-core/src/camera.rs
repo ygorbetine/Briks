@@ -147,6 +147,7 @@ fn fake_run(dev: &CamInfo, fps: u32, sh: Arc<Shared>, st: Arc<AtomicBool>, otx: 
 // ---------------------------------------------------------------------------------------------------------------------
 // Webcam real (Media Foundation)
 // ---------------------------------------------------------------------------------------------------------------------
+#[cfg(windows)]
 mod real {
     use super::*;
     use windows::core::{Interface, GUID};
@@ -357,4 +358,12 @@ mod tests {
         assert_eq!(px(&a, 2, 360 - 3), (20, 235, 20), "verde embaixo à esquerda");
         let _ = m;
     }
+}
+
+// ---- Fora do Windows: sem webcam real por enquanto (Android: CameraX via Kotlin) ----
+#[cfg(not(windows))]
+mod real {
+    use super::*;
+    pub fn list() -> Vec<CamInfo> { vec![] }
+    pub fn run(_dev: &CamInfo, _sh: Arc<Shared>, _st: Arc<AtomicBool>, otx: Sender<Result<(), CamError>>) { let _ = otx.send(Err(CamError::NoDevice)); }
 }

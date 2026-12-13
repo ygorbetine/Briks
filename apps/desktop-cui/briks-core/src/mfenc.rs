@@ -1,14 +1,21 @@
 //! Codificador H264 do Media Foundation: usa o MFT de hardware (NVENC / Quick Sync / AMF) quando existe e o codificador de software
 //! da Microsoft quando não. Entrada NV12 em memória, saída Annex-B (SPS/PPS repetidos em todo quadro-chave), baixa latência, CBR.
 use anyhow::{anyhow, Result};
+#[cfg(windows)]
 use windows::core::{Interface, GUID};
+#[cfg(windows)]
 use windows::Win32::Media::MediaFoundation::*;
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_UI4};
 
+#[cfg(windows)]
 fn var_u32(v: u32) -> VARIANT { let mut x = VARIANT::default(); unsafe { let a = &mut *x.Anonymous.Anonymous; a.vt = VT_UI4; a.Anonymous.ulVal = v; } x }
+#[cfg(windows)]
 fn var_bool(v: bool) -> VARIANT { let mut x = VARIANT::default(); unsafe { let a = &mut *x.Anonymous.Anonymous; a.vt = VT_BOOL; a.Anonymous.boolVal = windows::Win32::Foundation::VARIANT_BOOL(if v { -1 } else { 0 }); } x }
 
+#[cfg(windows)]
 /// O Media Foundation é iniciado uma única vez por processo (a adaptação recria codificadores com frequência).
 pub(crate) fn mf_startup() -> Result<()> {
     static ONCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -37,7 +44,8 @@ impl EncFault {
     /// Classe de um erro qualquer do codificador (EncFault, erro do Windows ou texto).
     pub fn of(e: &anyhow::Error) -> EncFault {
         if let Some(f) = e.downcast_ref::<EncFault>() { return f.clone(); }
-        if let Some(w) = e.downcast_ref::<windows::core::Error>() { return EncFault::from_hr(w.code().0, &w.message()); }
+        #[cfg(windows)]
+        { if let Some(w) = e.downcast_ref::<windows::core::Error>() { return EncFault::from_hr(w.code().0, &w.message()); } }
         EncFault::new(FaultKind::Other, 0, e.to_string())
     }
 }
@@ -55,6 +63,7 @@ pub fn classify_hr(hr: i32) -> FaultKind {
 /// o `share::QpGovernor` sobe o teto.
 pub const DEFAULT_MAX_QP: u32 = 28;
 
+#[cfg(windows)]
 pub struct MfEnc {
     /// o objeto de ativação que criou o MFT: precisa de ShutdownObject no fim, senão o MFT de hardware deixa handles para trás
     act: Option<IMFActivate>,
@@ -78,10 +87,13 @@ pub struct MfEnc {
     pub prof: [u64; 5],
 }
 
+#[cfg(windows)]
 unsafe impl Send for MfEnc {}
 
+#[cfg(windows)]
 fn pack(a: u32, b: u32) -> u64 { ((a as u64) << 32) | b as u64 }
 
+#[cfg(windows)]
 unsafe fn friendly(act: &IMFActivate) -> String {
     let mut p = windows::core::PWSTR::null();
     let mut len = 0u32;
@@ -93,10 +105,12 @@ unsafe fn friendly(act: &IMFActivate) -> String {
     String::new()
 }
 
+#[cfg(windows)]
 /// Tamanho do VBV em bits. Padrão: bps/8 (= 125 ms de bitrate). `BRIKS_ENC_VBV_MS` testa outros (diagnóstico).
 fn vbv_bits(bps: u32) -> u32 {
     match std::env::var("BRIKS_ENC_VBV_MS").ok().and_then(|v| v.parse::<u64>().ok()) { Some(ms) => (bps as u64 * ms / 1000).min(u32::MAX as u64) as u32, None => bps / 8 }
 }
+#[cfg(windows)]
 /// Perfis H264 na ordem de tentativa; `BRIKS_ENC_PROFILE` = cbase | base | main | high põe o escolhido primeiro (diagnóstico).
 fn profile_order() -> Vec<i32> {
     // High primeiro (medido no NVENC, 1080p de tela: +4,6 dB a 3,5 Mbps e +6,4 dB a 6 Mbps sobre o Constrained Baseline); cai para os mais simples se o MFT recusar
@@ -106,6 +120,7 @@ fn profile_order() -> Vec<i32> {
     v
 }
 
+#[cfg(windows)]
 impl MfEnc {
     /// `allow_hw = false` força o codificador de software.
     pub fn new(w: usize, h: usize, fps: u32, bps: u32, allow_hw: bool) -> Result<Self> { Self::new_qp(w, h, fps, bps, allow_hw, DEFAULT_MAX_QP) }
@@ -337,6 +352,7 @@ impl MfEnc {
     }
 }
 
+#[cfg(windows)]
 impl Drop for MfEnc {
     fn drop(&mut self) {
         unsafe {
@@ -379,7 +395,7 @@ pub fn i420_to_nv12(y: &[u8], u: &[u8], v: &[u8], out: &mut Vec<u8>) {
 
 /// Medição (ignorado): o que o codificador H264 de hardware desta máquina expõe pelo ICodecAPI além do que já usamos — intra refresh,
 /// quadros de referência de longo prazo, camadas temporais, B-quadros. `IsSupported` diz se a propriedade existe; `SetValue` se aceita.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod sonda {
     use super::*;
     #[test]
@@ -479,6 +495,7 @@ mod nv12_tests {
 // ---------------------------------------------------------------------------------------------------------------------
 // Decodificador H264 do Media Foundation (MFT síncrono da Microsoft; aceita Baseline/Main/High de qualquer codificador)
 // ---------------------------------------------------------------------------------------------------------------------
+#[cfg(windows)]
 pub struct MfDec {
     tr: IMFTransform,
     out_size: u32,
@@ -489,8 +506,10 @@ pub struct MfDec {
     stride: usize,
     n: i64,
 }
+#[cfg(windows)]
 unsafe impl Send for MfDec {}
 
+#[cfg(windows)]
 impl MfDec {
     pub fn new() -> Result<Self> {
         unsafe {
@@ -580,4 +599,24 @@ impl MfDec {
         }
     }
 }
+#[cfg(windows)]
 impl Drop for MfDec { fn drop(&mut self) { unsafe { let _ = self.tr.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0); } } }
+
+// ---- Fora do Windows (Android): sem Media Foundation; o H264 de software vem do openh264 (video.rs). Stubs com a mesma API.
+#[cfg(not(windows))]
+pub struct MfEnc { pub w: usize, pub h: usize, pub bps: u32, pub hardware: bool, pub name: String, pub prof: [u64; 5] }
+#[cfg(not(windows))]
+impl MfEnc {
+    pub fn new(w: usize, h: usize, fps: u32, bps: u32, allow_hw: bool) -> Result<Self> { Self::new_qp(w, h, fps, bps, allow_hw, DEFAULT_MAX_QP) }
+    pub fn new_qp(_w: usize, _h: usize, _fps: u32, _bps: u32, _allow_hw: bool, _max_qp: u32) -> Result<Self> { Err(anyhow!("Media Foundation indisponível nesta plataforma")) }
+    pub fn set_bitrate(&mut self, _bps: u32) -> bool { false }
+    pub fn set_fps(&mut self, _fps: u32) {}
+    pub fn encode(&mut self, _nv12: &[u8], _force_idr: bool) -> Result<Vec<Vec<u8>>> { Err(anyhow!("Media Foundation indisponível nesta plataforma")) }
+}
+#[cfg(not(windows))]
+pub struct MfDec { pub w: usize, pub h: usize }
+#[cfg(not(windows))]
+impl MfDec {
+    pub fn new() -> Result<Self> { Err(anyhow!("Media Foundation indisponível nesta plataforma")) }
+    pub fn decode(&mut self, _au: &[u8], _f: impl FnMut(usize, usize, &[u8], &[u8], usize)) -> Result<usize> { Err(anyhow!("Media Foundation indisponível nesta plataforma")) }
+}

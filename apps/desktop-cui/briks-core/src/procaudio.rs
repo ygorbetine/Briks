@@ -13,13 +13,21 @@ use webrtc::api::media_engine::MIME_TYPE_OPUS;
 use webrtc::media::Sample;
 use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
+#[cfg(windows)]
 use windows::core::{implement, Interface, Ref, HRESULT, PWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::*;
+#[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, BLOB, CLSCTX_ALL, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{CreateEventW, OpenProcess, QueryFullProcessImageNameW, SetEvent, WaitForSingleObject, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION};
+#[cfg(windows)]
 use windows::Win32::System::Variant::VT_BLOB;
 
 pub const RATE: u32 = 48_000;
@@ -50,6 +58,7 @@ pub fn new_audio_track() -> Arc<TrackLocalStaticSample> {
     ))
 }
 
+#[cfg(windows)]
 pub fn exe_of(pid: u32) -> String {
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
@@ -63,18 +72,23 @@ pub fn exe_of(pid: u32) -> String {
     }
 }
 
+#[cfg(windows)]
 /// A captura por processo (WASAPI process loopback) exige Windows 10 build 20348+ / Windows 11 (build >= 20348 no número do sistema).
 pub fn process_loopback_supported() -> bool { windows_build() >= 20348 }
 
+#[cfg(windows)]
 #[repr(C)]
 struct OsVer { size: u32, major: u32, minor: u32, build: u32, platform: u32, csd: [u16; 128] }
+#[cfg(windows)]
 #[link(name = "ntdll")]
 extern "system" { fn RtlGetVersion(v: *mut OsVer) -> i32; }
+#[cfg(windows)]
 pub fn windows_build() -> u32 {
     let mut v = OsVer { size: std::mem::size_of::<OsVer>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
     if unsafe { RtlGetVersion(&mut v) } == 0 { v.build } else { 0 }
 }
 
+#[cfg(windows)]
 /// Nome do dispositivo padrão de *comunicação* do Windows (o que Discord/Teams/Zoom usam), para entrada ou saída.
 /// None se não houver ou se a consulta falhar (aí vale o padrão comum do cpal).
 pub fn comm_default_name(input: bool) -> Option<String> {
@@ -94,6 +108,7 @@ pub fn comm_default_name(input: bool) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 /// Apps com sessão de áudio na saída padrão: [{pid, exe, name, playing}] ("playing" = som saindo agora).
 pub fn list_apps() -> Vec<Value> {
     let mut out: Vec<Value> = vec![];
@@ -127,8 +142,10 @@ pub fn list_apps() -> Vec<Value> {
 // ---------------------------------------------------------------------------------------------------------------------
 // Captura de um processo
 // ---------------------------------------------------------------------------------------------------------------------
+#[cfg(windows)]
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Done(isize);
+#[cfg(windows)]
 impl IActivateAudioInterfaceCompletionHandler_Impl for Done_Impl {
     fn ActivateCompleted(&self, _op: Ref<'_, IActivateAudioInterfaceAsyncOperation>) -> windows::core::Result<()> {
         unsafe { let _ = SetEvent(HANDLE(self.0 as *mut _)); }
@@ -138,6 +155,7 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Done_Impl {
 
 type Ring = Arc<Mutex<VecDeque<f32>>>; // estéreo intercalado, 48 kHz
 
+#[cfg(windows)]
 /// Captura o áudio da árvore do processo `pid` até `stop`. Bloqueante (rode numa thread).
 fn capture_pid(pid: u32, ring: Ring, stop: Arc<AtomicBool>) -> Result<(), String> {
     unsafe {
@@ -187,6 +205,7 @@ fn capture_pid(pid: u32, ring: Ring, stop: Arc<AtomicBool>) -> Result<(), String
         Ok(())
     }
 }
+#[cfg(windows)]
 unsafe fn stop_client(c: &IAudioClient, tick: HANDLE) { let _ = c.Stop(); let _ = CloseHandle(tick); }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -302,7 +321,7 @@ pub fn start(mode: AudioMode, track: Arc<TrackLocalStaticSample>) -> ProcAudio {
     ProcAudio { stop, mode, muted, rescan, stats }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
@@ -404,3 +423,17 @@ mod tests {
         assert!(peak2 < 0.001, "vazou áudio de outro processo");
     }
 }
+
+// ---- Fora do Windows (Android): sem captura de áudio por processo ----
+#[cfg(not(windows))]
+pub fn exe_of(_pid: u32) -> String { String::new() }
+#[cfg(not(windows))]
+pub fn process_loopback_supported() -> bool { false }
+#[cfg(not(windows))]
+pub fn windows_build() -> u32 { 0 }
+#[cfg(not(windows))]
+pub fn comm_default_name(_input: bool) -> Option<String> { None }
+#[cfg(not(windows))]
+pub fn list_apps() -> Vec<Value> { vec![] }
+#[cfg(not(windows))]
+fn capture_pid(_pid: u32, _ring: Ring, _stop: Arc<AtomicBool>) -> Result<(), String> { Err("captura de áudio por processo indisponível nesta plataforma".into()) }
