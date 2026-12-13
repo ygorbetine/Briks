@@ -16,6 +16,15 @@ Este documento é só plano: nenhum código de app foi escrito. Pontos marcados 
 | Distribuição | **Play Store como canal principal** (teste fechado → aberto); APK direto só como canal de testadores. A verificação de desenvolvedor do Google já vale no Brasil, o que muda o argumento do "APK com auto-update" |
 | Esforço | ~5 a 7 meses de calendário para um desenvolvedor, até beta aberto (seção 6) |
 
+## Caminho rápido até um APK (prioridade pedida em 2026-12-13)
+
+Stack firme, sem mais debate: **Kotlin + Jetpack Compose + `briks-core` como `.so` via `cargo-ndk`**. Para chegar a um APK instalável o mais cedo possível:
+
+1. **APK de spike (dias):** `cargo ndk -t arm64-v8a build --release` do `briks-core`; app Compose mínimo que carrega o `.so`. Primeiro passa o spike da fase 0 (login Supabase, DataChannel com um PC, voz por `cpal`). Se `opus`/`ring` não compilarem, resolver aqui (NDK + CMake), antes de qualquer tela.
+2. **Ponte mais barata:** em vez de UniFFI completo, o primeiro APK pode rodar o core **em processo** e falar com ele pelo **mesmo IPC TCP em 127.0.0.1 + JSON** que o desktop já usa (`ipc.rs`). Zero binding novo, a UI Kotlin usa um socket local. Migrar para a fachada UniFFI da seção 2.1 depois, sem mudar o contrato.
+3. **Ordem do MVP rápido:** login → amigos → chat de texto → voz (com serviço em primeiro plano) → assistir. Push e Play Store entram depois; **o APK de testes é instalado direto** (adb ou "fontes desconhecidas") enquanto a conta de desenvolvedor e a Play não estão prontas.
+4. **Atalhos aceitos no primeiro APK:** só `arm64-v8a`; assinatura de debug; H.264 por software (openh264); sem push, sem Telecom, sem anexos; protetor de segredos por Keystore é obrigatório (sem ele o histórico não grava).
+
 ## 1. Escolha da stack de UI
 
 ### 1.1 O que existe hoje e o que isso implica
