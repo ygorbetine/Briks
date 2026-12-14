@@ -169,6 +169,7 @@ class MainActivity : Activity() {
 
     private fun show(name: String) {
         screen = name; root.removeAllViews(); statusView = null; friendsBox = null; chatView = null
+        if (name != "login") { window.statusBarColor = bg; window.navigationBarColor = bg }
         when (name) { "login" -> loginScreen(); "home" -> homeScreen(); "chat" -> chatScreen() }
     }
 
@@ -183,45 +184,28 @@ class MainActivity : Activity() {
         return at > 0 && t.indexOf('.', at) > at + 1 && !t.endsWith(".") && !t.contains(' ') && t.length <= 254
     }
 
+    private var loginUi: LoginScreen? = null
+
+    // A aparência da tela vive em LoginScreen.kt; aqui ficam só a validação e os envios ao Core.
     private fun loginScreen() {
-        val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
-        c.addView(text("Briks", 34f, accent, true)); c.addView(text("chamadas, chat e transmissão", 14f, dim)); c.addView(gap(28))
-        c.addView(button("Continuar com Google", Color.parseColor("#3b4cca")) { startOAuth("google") }, LinearLayout.LayoutParams(-1, dp(54)))
-        c.addView(gap(8))
-        c.addView(button("Continuar com Discord", Color.parseColor("#5865f2")) { startOAuth("discord") }, LinearLayout.LayoutParams(-1, dp(54)))
-        c.addView(gap(18))
-        val toggle = TextView(this).apply { text = if (emailOpen) "Ocultar e-mail e senha" else "Entrar com e-mail e senha"; textSize = 13f; setTextColor(dim); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
-        c.addView(toggle, LinearLayout.LayoutParams(-1, -2))
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (emailOpen) View.VISIBLE else View.GONE }
-        val name = field("Seu nome"); name.visibility = if (signupMode) View.VISIBLE else View.GONE
-        val email = field("E-mail"); email.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-        val pw = field("Senha", true)
-        box.addView(name, LinearLayout.LayoutParams(-1, -2)); box.addView(gap(8))
-        box.addView(email, LinearLayout.LayoutParams(-1, -2)); box.addView(gap(8)); box.addView(pw, LinearLayout.LayoutParams(-1, -2)); box.addView(gap(12))
-        val go = button(if (signupMode) "Criar conta" else "Entrar", panel) {}
-        go.setOnClickListener {
-            val em = email.text.toString().trim(); val p = pw.text.toString(); val nm = name.text.toString().trim()
-            val err = when {
-                !validEmail(em) -> "Digite um e-mail válido, como voce@exemplo.com."
-                signupMode && nm.isEmpty() -> "Diga como devemos chamar você."
-                signupMode && p.length < 8 -> "A senha precisa ter pelo menos 8 caracteres."
-                !signupMode && p.isEmpty() -> "Digite sua senha."
-                else -> null
-            }
-            if (err != null) { loginMsg = err; refreshLoginMsg(); return@setOnClickListener }
-            if (signupMode) { loginMsg = "Criando conta…"; refreshLoginMsg(); Core.send("account.signup", JSONObject().put("email", em).put("password", p).put("name", nm)) }
-            else { loginMsg = "Entrando…"; refreshLoginMsg(); Core.send("account.login", JSONObject().put("email", em).put("password", p)) }
-        }
-        box.addView(go, LinearLayout.LayoutParams(-1, -2))
-        val sw = TextView(this).apply { text = if (signupMode) "Já tenho conta" else "Criar conta com e-mail"; textSize = 13f; setTextColor(accent); gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4)) }
-        sw.setOnClickListener { signupMode = !signupMode; loginMsg = ""; show("login") }
-        box.addView(sw, LinearLayout.LayoutParams(-1, -2))
-        c.addView(box, LinearLayout.LayoutParams(-1, -2))
-        toggle.setOnClickListener { emailOpen = !emailOpen; show("login") }
-        c.addView(gap(12))
-        val m = text(loginMsg, 13f, Color.parseColor("#ffb86b")); m.tag = "loginmsg"; c.addView(m)
-        c.addView(gap(8)); statusView = text(status, 12f, dim); c.addView(statusView)
-        root.addView(c, FrameLayout.LayoutParams(-1, -1))
+        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, status,
+            onOAuth = { startOAuth(it) },
+            onEmailOpen = { emailOpen = it },
+            onSignupMode = { signupMode = it; loginMsg = "" },
+            onSubmit = { em, p, nm, signup ->
+                val err = when {
+                    !validEmail(em) -> "Digite um e-mail válido, como voce@exemplo.com."
+                    signup && nm.isEmpty() -> "Diga como devemos chamar você."
+                    signup && p.length < 8 -> "A senha precisa ter pelo menos 8 caracteres."
+                    !signup && p.isEmpty() -> "Digite sua senha."
+                    else -> null
+                }
+                if (err != null) { loginMsg = err; refreshLoginMsg() }
+                else if (signup) { loginMsg = "Criando conta…"; refreshLoginMsg(); Core.send("account.signup", JSONObject().put("email", em).put("password", p).put("name", nm)) }
+                else { loginMsg = "Entrando…"; refreshLoginMsg(); Core.send("account.login", JSONObject().put("email", em).put("password", p)) }
+            })
+        loginUi = ui; statusView = ui.statusView
+        root.addView(ui.view, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun startOAuth(provider: String) {
