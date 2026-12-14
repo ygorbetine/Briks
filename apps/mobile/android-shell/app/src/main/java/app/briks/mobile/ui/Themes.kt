@@ -109,7 +109,7 @@ object Themes {
             night = 0xFF070A1C.toInt(); indigo = 0xFF141052.toInt(); dusk = 0xFF1F1160.toInt()
             glowTop = 0x443B82F6; glowBottom = 0x558B5CF6
         } else if (becine) {   // quase preto, com azul e roxo só nos brilhos
-            night = 0xFF040409.toInt(); indigo = 0xFF0C0C26.toInt(); dusk = 0xFF170F3D.toInt()
+            night = 0xFF030308.toInt(); indigo = 0xFF08081C.toInt(); dusk = 0xFF0F0A2A.toInt()
             glowTop = 0x443B5BFF; glowBottom = 0x558B5CF6
         } else {
             val sat = if (p.vivid) 1.35f else 1f
