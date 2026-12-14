@@ -441,3 +441,34 @@ async fn ipc_sync_reports_missing_migration_and_signed_out() {
     let e = loop { let e = ev(&mut rx).await; if e["ev"] == "sync.result" { break e; } };
     assert_eq!(e["error_code"], "server_not_ready");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_messages_are_captured_and_auto_synced_to_the_other_device() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    let ana = Identity::generate();
+    let dir = tmpdir("sy-auto1");
+    crate::ipc::install_identity(&dir, &ana).unwrap();
+    let acc = Arc::new(accounts(&f, &dir));
+    acc.sign_in_oauth(OAuthProvider::Google).await.unwrap();
+    let rt = crate::accounts::service::Runtime::for_tests(Some(acc), dir);
+    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    let _svc = crate::accounts::service::Service::new(rt, tx);   // liga o ciclo automático
+
+    set_enabled(true);
+    let mut hist = crate::history::Store::open(None);
+    assert!(hist.add(&msg("auto-1", "dm-z", 1, "capturada")));   // o caminho real: histórico do mesh
+    assert!(!hist.add(&msg("auto-1", "dm-z", 1, "capturada")));  // repetida não duplica
+    let t0 = std::time::Instant::now();
+    while !f.state.lock().unwrap().sync.keys().any(|k| k.1 == "message") {
+        assert!(t0.elapsed().as_secs() < 30, "o ciclo automático não subiu a mensagem");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    set_enabled(false);
+    while rx.try_recv().is_ok() {}
+    // o outro aparelho recebe
+    let other = device(&f, "sy-auto2", &ana, OAuthProvider::Google).await;
+    let r = other.sync().await;
+    assert!(r.applies.iter().any(|a| matches!(a, Apply::Message(m) if m.id == "auto-1" && m.content == "capturada")));
+    assert_eq!(tap_len(), 0);
+}

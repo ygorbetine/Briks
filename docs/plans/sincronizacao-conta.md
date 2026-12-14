@@ -1,6 +1,6 @@
 # Sincronização de conta entre aparelhos (PC e celular)
 
-Branch `mobile-sync`, 2026-12-14. Código: `apps/desktop-cui/briks-core/src/acctsync.rs` (+ `accounts/` e `accounts/service.rs`); servidor: `supabase/migrations/0014_account_sync.sql` (NÃO aplicada).
+Branch `mobile-sync`, 2026-12-14. Migração 0014 aplicada no Supabase de produção em 2026-12-14 (pelo dono, via SQL Editor). Código: `apps/desktop-cui/briks-core/src/acctsync.rs` (+ `accounts/` e `accounts/service.rs`); servidor: `supabase/migrations/0014_account_sync.sql` (NÃO aplicada).
 
 ## Problema
 Grupos (`p2p_groups`, SQLite local) e mensagens (histórico/caixa de saída locais, cifrados com DPAPI) existem só no aparelho. Um segundo aparelho da mesma conta começa vazio; o grupo "UFFCraft" já sumiu ao trocar de PC. O pedido: mesma conta no PC e no celular = conversas e grupos iguais, como no WhatsApp.
@@ -71,6 +71,9 @@ Comandos (exigem conta logada; o core usa a identidade do aparelho):
 - **Mensagens enviadas e não entregues** (caixa de saída): cada aparelho cuida das suas; o `state` de "entregue" pode ser publicado pelo app. Uma mensagem que o aparelho A escreveu e subiu aparece no B como enviada.
 - **Retenção**: teto de 50 000 mensagens por conta; o app decide a janela que sobe (recomendado: 30 dias ou os últimos 2 000 por conversa).
 - **Relógio**: `state.rev` usa milissegundos do aparelho; relógio muito errado pode "ganhar" marcadores. Usar a hora do servidor (`clock.rs`) quando disponível.
+
+## Ciclo automático no core (mesmo caminho no desktop e no Android)
+`Service` (accounts/service.rs) roda `auto_sync` enquanto houver conta logada: ~5 s depois de entrar, a cada 5 min, e ~6 s depois de haver algo novo. As mensagens são capturadas sozinhas em `history::Store::add` (`acctsync::tap`, ligado só com conta logada), então o app **não precisa** chamar `sync.message.put` para o histórico do core; grupos e marcadores continuam por `sync.group.put/delete` e `sync.state.put` (o app é dono dessas bases). Falha de rede = nova tentativa em ~30 s; servidor sem a migração = silêncio por ~1 h; `wrong_identity` é avisado uma vez. O app ainda pode forçar com `sync.run`. Mensagens vindas de outro aparelho chegam como `sync.apply kind:message` e são gravadas pelo app (não entram no histórico P2P do mesh).
 
 ## Aplicar a migração (precisa do ok do dono)
 Puramente aditiva e idempotente. No SQL Editor do Supabase de produção, colar `supabase/migrations/0014_account_sync.sql` e executar; ou `supabase db push` com o projeto linkado. Depois registrar o checksum (`supabase/migrations/checksums.json`, já feito neste branch). Reversão: `drop table public.account_sync_items cascade; drop function public.account_sync_push(jsonb), public.account_sync_pull(bigint,int), public.account_sync_wipe(), public.account_sync_limit(text); drop sequence public.account_sync_seq;`.

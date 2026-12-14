@@ -21,6 +21,7 @@ O Briks é um aplicativo de código aberto (AGPL-3.0) para Windows, de chamadas 
 | Data de nascimento da conta Google (só quando a conferência pelo Google estiver ligada) | Saber se você tem 18 anos ou mais, uma única vez no login | **Não é guardada.** O token do Google é descartado logo depois |
 | Áudio, vídeo e tela das chamadas | Fazer a chamada | Não são gravados nem guardados; passam em tempo real, direto entre amigos (P2P) ou por um servidor LiveKit que só repassa |
 | Mensagens | Conversa entre amigos | Ficam nos computadores das pessoas envolvidas |
+| Cópia cifrada dos seus grupos, histórico de conversas e marcadores de leitura (sincronização entre seus aparelhos) | Mostrar os mesmos grupos e conversas no PC e no celular da mesma conta | Supabase, **cifrada no seu aparelho** com uma chave derivada da sua identidade (a mesma que a frase de recuperação restaura). O servidor não tem a chave e não lê texto, nome de grupo, membros nem ids; vê só a quantidade de itens, tamanho aproximado e horário das sincronizações. Sem a frase, esse histórico não abre. Ao desligar a sincronização, as cópias são apagadas do servidor |
 | Contadores anônimos de conexão (opcional) | Melhorar a qualidade das chamadas | Só números diários (conectou ou não, direto ou por relay). Pode ser desligado nas Configurações |
 
 Não há anúncios, rastreamento nem venda de dados.
@@ -47,7 +48,7 @@ Alguns desses provedores podem tratar dados fora do Brasil. Nesses casos a trans
 
 ## Por quanto tempo guardamos
 
-Os dados da conta ficam enquanto a conta existir. Ao pedir a exclusão, apagamos os dados da conta no Supabase, salvo o que a lei obrigue a manter. Dados locais ficam em `%APPDATA%\Briks-CUI` no seu computador e você pode apagá-los quando quiser.
+Os dados da conta ficam enquanto a conta existir; a cópia cifrada da sincronização também (até 50 000 mensagens, 300 grupos por conta), e é apagada ao desligar a sincronização ou excluir a conta. Ao pedir a exclusão, apagamos os dados da conta no Supabase, salvo o que a lei obrigue a manter. Dados locais ficam em `%APPDATA%\Briks-CUI` no seu computador e você pode apagá-los quando quiser.
 
 ## Seus direitos
 

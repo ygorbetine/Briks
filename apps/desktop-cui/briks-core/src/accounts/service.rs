@@ -152,6 +152,41 @@ async fn sync_command(cmd: &str, acc: &Arc<Accounts>, slot: &SyncSlot, data_dir:
     Ok(())
 }
 
+/// Sincronização automática (mesmo caminho no desktop e no Android): ~5 s depois de entrar, a cada 5 minutos, e logo que há algo novo
+/// para subir (mensagem do histórico ou `sync.*.put`, com 3 s de espera para juntar lotes). Falhas de rede e servidor sem a migração
+/// não incomodam a UI; `wrong_identity` é avisado uma vez por conta.
+async fn auto_sync(rt: Arc<Runtime>, acc: Arc<Accounts>, slot: SyncSlot, lock: Arc<tokio::sync::Mutex<()>>, tx: mpsc::Sender<Value>) {
+    let (mut last, mut warned, mut idle_ticks) = (std::time::Instant::now() - Duration::from_secs(3600), false, 0u32);
+    let mut backoff = 0u32;
+    loop {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if acc.user().is_none() { crate::acctsync::set_enabled(false); last = std::time::Instant::now() - Duration::from_secs(3600); warned = false; continue; }
+        if !cfg!(test) { crate::acctsync::set_enabled(true); }   // nos testes quem liga é o teste (a captura é global do processo)
+        if backoff > 0 { backoff -= 1; continue; }
+        let pending = crate::acctsync::tap_len() > 0 || slot.lock().unwrap().as_ref().is_some_and(|(_, _, m)| { let p = m.lock().unwrap().pending(); p.groups + p.messages + p.states > 0 });
+        idle_ticks += 1;
+        let due = last.elapsed() >= Duration::from_secs(300) || (idle_ticks >= 2 && pending);
+        if !due { continue; }
+        idle_ticks = 0;
+        let _g = lock.lock().await;
+        last = std::time::Instant::now();
+        let r = async { let (id, m) = sync_mirror(&acc, &slot, &rt.data_dir)?; acc.sync_run(&id, m).await }.await;
+        match r {
+            Ok(rep) => {
+                for a in &rep.applies { let _ = tx.send(a.to_json()).await; }
+                if !rep.applies.is_empty() || rep.pushed_groups + rep.pushed_messages + rep.pushed_states > 0 { let _ = tx.send(rep.to_json()).await; }
+            }
+            Err(e) if e.code == "wrong_identity" => {
+                backoff = 100;
+                if !warned { warned = true; let _ = tx.send(json!({ "ev": "sync.result", "ok": false, "error_code": e.code, "message": e.message })).await; }
+            }
+            Err(e) if e.is_auth() => {}
+            Err(e) if e.code == "server_not_ready" => backoff = 1200,   // ~1 h
+            Err(_) => backoff = 10,                                       // rede: tenta de novo em ~30 s
+        }
+    }
+}
+
 /// Um por conexão de UI.
 pub struct Service {
     /// frase recém-gerada, esperando o "anotei" da pessoa; só existe na memória e some ao confirmar ou cancelar
@@ -159,6 +194,7 @@ pub struct Service {
     /// espelho da sincronização de conta (aberto sob demanda; troca quando a conta ou a identidade mudam)
     sync: Arc<std::sync::Mutex<Option<(String, String, crate::acctsync::SharedMirror)>>>,
     sync_lock: Arc<tokio::sync::Mutex<()>>,
+    auto_sync: Option<JoinHandle<()>>,
     rt: Arc<Runtime>,
     tx: mpsc::Sender<Value>,
     flow: Option<JoinHandle<()>>,
@@ -344,7 +380,10 @@ impl Service {
                 }
             })
         });
-        Service { pending_phrase: Default::default(), sync: Default::default(), sync_lock: Default::default(), rt, tx, flow: None, refresher }
+        let sync: SyncSlot = Default::default();
+        let sync_lock: Arc<tokio::sync::Mutex<()>> = Default::default();
+        let auto = rt.acc.clone().map(|acc| tokio::spawn(auto_sync(rt.clone(), acc, sync.clone(), sync_lock.clone(), tx.clone())));
+        Service { auto_sync: auto, pending_phrase: Default::default(), sync, sync_lock, rt, tx, flow: None, refresher }
     }
 
     fn start_flow<F>(&mut self, what: Value, f: F)
@@ -847,6 +886,9 @@ impl Drop for Service {
             t.abort();
         }
         if let Some(t) = self.refresher.take() {
+            t.abort();
+        }
+        if let Some(t) = self.auto_sync.take() {
             t.abort();
         }
     }
