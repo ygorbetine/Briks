@@ -333,6 +333,7 @@ void app_forward_message(app_state_t *s, bool to_group, int idx, const char *tex
 void app_create_group(app_state_t *s);
 void app_load_messages(app_state_t *s, const char *body);
 /* DM fora da sala de voz (1.4.1): o core abre um canal direto com o amigo (dmlink.rs); a UI cuida da entrega, do histórico local e do estado de cada mensagem */
+void chat_group_in(app_state_t *s, const struct jval *j);   /* group.chat do core: mensagem de canal de texto de grupo */
 bool chat_in_message(app_state_t *s, const struct jval *j, bool history);   /* chat.message / chat.history do core: grava (idempotente), mostra e avisa */
 void chat_in_pump(app_state_t *s);                                          /* app_pump: grava a próxima mensagem recebida no backend local */
 void chat_in_done(app_state_t *s);                                          /* a gravação terminou: recarrega a conversa aberta */

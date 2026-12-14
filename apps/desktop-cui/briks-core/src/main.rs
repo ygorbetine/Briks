@@ -23,6 +23,7 @@ mod gpuconv;
 mod friend_invite;
 mod group_sync;
 mod grouproster;
+mod groupchat;
 mod ice;
 mod atrest;
 mod history;

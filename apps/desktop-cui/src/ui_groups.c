@@ -391,6 +391,8 @@ void groups_sync_event(app_state_t *s, const jval *j, const char *ev) {
 }
 
 void groups_core_event(app_state_t *s, const jval *j, const char *ev) {
+    if (!strcmp(ev, "group.chat")) { chat_group_in(s, j); return; }   /* mensagem de um canal de texto do grupo (outro membro ou outro aparelho) */
+    if (!strcmp(ev, "group.chat.sent")) return;
     if (!strcmp(ev, "group.snapshot")) {   /* chegou pelo DataChannel (já com assinatura conferida): o core decide se vale contra o que eu confio */
         const jval *sn = json_get(j, "snapshot"); if (!sn) return;
         int gi = find_group(s, json_str(sn, "group_id", "")); if (gi < 0) return;   /* grupo que não conheço: só entra por convite */
@@ -624,9 +626,28 @@ bool groups_want_roster(const app_state_t *s) {
     for (int i = 0; i < s->group_count && i < ROS_GROUPS; i++) if (group_has_voice(&s->groups[i]) && s->groups[i].nm > 0) return true;
     return false;
 }
-void groups_roster_reset(void) { memset(g_rw, 0, sizeof g_rw); }   /* o core reiniciou: nada do que foi pedido vale mais */
+/* Texto dos canais do grupo em tempo real (core: groupchat.rs, mesmo caminho em P2P e SFU): observa o canal de cada grupo (até 8) e
+ * reobserva só quando a lista de membros muda. */
+static struct { char gid[48]; unsigned long long sig; } g_cw[8];
+static void groups_chat_watch_tick(app_state_t *s) {
+    int slot = 0;
+    for (int i = 0; i < s->group_count && slot < 8; i++) {
+        const group_t *g = &s->groups[i]; if (g->nm <= 0) continue;
+        unsigned long long sig = 1469598103934665603ULL;
+        for (int m = 0; m < g->nm; m++) for (const char *c = g->m[m].fp; *c; c++) sig = (sig ^ (unsigned char)*c) * 1099511628211ULL;
+        if (strcmp(g_cw[slot].gid, g->id) || g_cw[slot].sig != sig) {
+            sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"group.chat.watch\",\"group\":"); sb_str(&b, g->id); sb_put(&b, ",\"members\":[");
+            int k = 0; for (int m = 0; m < g->nm; m++) if (g->m[m].fp[0]) { if (k++) sb_put(&b, ","); sb_str(&b, g->m[m].fp); }
+            sb_put(&b, "]}"); core_send(b.p); free(b.p);
+            snprintf(g_cw[slot].gid, sizeof g_cw[slot].gid, "%s", g->id); g_cw[slot].sig = sig;
+        }
+        slot++;
+    }
+}
+void groups_roster_reset(void) { memset(g_rw, 0, sizeof g_rw); memset(g_cw, 0, sizeof g_cw); }   /* o core reiniciou: nada do que foi pedido vale mais */
 void groups_roster_tick(app_state_t *s) {
     if (!s->rtc_session_ready) return;
+    groups_chat_watch_tick(s);
     int slot = 0;
     for (int i = 0; i < s->group_count && slot < ROS_GROUPS; i++) {
         const group_t *g = &s->groups[i];

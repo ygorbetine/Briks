@@ -153,7 +153,7 @@ class MainActivity : Activity(), UiHost {
         }.start()
     }
 
-    override fun logout() { Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
+    override fun logout() { GroupStore.clear(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -163,6 +163,7 @@ class MainActivity : Activity(), UiHost {
         show("login")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
+        GroupStore.init(this)
         Thread {
             val err = Core.start(this)
             runOnUiThread {
@@ -224,6 +225,7 @@ class MainActivity : Activity(), UiHost {
     private fun handle(e: JSONObject) {
         if (demo && e.optString("ev") in setOf("account.state", "account.profile", "friends.list", "presence.list", "net.config", "chat.message")) return   // demonstração: dados de exemplo não são trocados
         android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
+        if (GroupStore.onEvent(e)) return
         when (e.optString("ev")) {
             "account.state" -> {
                 val st = e.optString("state")
