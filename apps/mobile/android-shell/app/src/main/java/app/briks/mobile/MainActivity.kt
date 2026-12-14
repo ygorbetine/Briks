@@ -96,7 +96,7 @@ class MainActivity : Activity(), UiHost {
         inRoomV = true; statusV = "Entrando na sala $room (${if (netModeV == "sfu") "Servidor" else "Direto"})…"
     }
     override fun leaveRoom() { Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
-    override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)) }
+    override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)); updatePip() }
     override fun setDeaf(on: Boolean) { deafV = on; Core.send("deafen.set", JSONObject().put("on", on)) }
     override fun themeChanged() {
         Themes.save(this); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT)
@@ -173,12 +173,46 @@ class MainActivity : Activity(), UiHost {
         DemoMode.maybeStart(this, intent)
     }
 
+    // ---- janela flutuante (PiP) da chamada: Mutar/Sair ficam na própria janelinha
+    private val pipReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context?, i: Intent?) {
+            when (i?.action) { "app.briks.mobile.PIP_MIC" -> { setMic(!micV); shell?.onPeers() }; "app.briks.mobile.PIP_LEAVE" -> { leaveRoom(); shell?.onStatus(); updatePip() } }
+        }
+    }
+    private fun pipParams(): android.app.PictureInPictureParams {
+        fun act(code: Int, action: String, icon: Int, title: String): android.app.RemoteAction {
+            val pi = android.app.PendingIntent.getBroadcast(this, code, Intent(action).setPackage(packageName), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            return android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, icon), title, title, pi)
+        }
+        return android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(3, 4))
+            .setActions(listOf(
+                act(1, "app.briks.mobile.PIP_MIC", if (micV) R.drawable.ic_mic else R.drawable.ic_mic_off, if (micV) "Mutar" else "Ativar microfone"),
+                act(2, "app.briks.mobile.PIP_LEAVE", R.drawable.ic_call_end, "Sair da chamada")))
+            .build()
+    }
+    private fun updatePip() { if (android.os.Build.VERSION.SDK_INT >= 26) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {} }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (inRoomV && screen == "home" && android.os.Build.VERSION.SDK_INT >= 26) try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
+    }
+    override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, cfg)
+        shell?.setPip(inPip)
+    }
+
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
         DemoMode.maybeStart(this, i)
         // Retorno do navegador (app.briks.mobile://oauth-done): singleTask só traz a Activity à frente; a tela segue o estado do core.
         if (i.data?.scheme == "app.briks.mobile") { android.util.Log.i("briks", "voltou do navegador: ${i.data}"); if (screen == "login") refreshLoginMsg() }
     }
+    override fun onStart() {
+        super.onStart()
+        val f = android.content.IntentFilter().apply { addAction("app.briks.mobile.PIP_MIC"); addAction("app.briks.mobile.PIP_LEAVE") }
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED) else registerReceiver(pipReceiver, f)
+    }
+    override fun onStop() { try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}; super.onStop() }
     override fun onDestroy() { mainH.removeCallbacks(presenceLoop); super.onDestroy() }
 
     // ---------------------------------------------------------------- eventos do core
