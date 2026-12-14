@@ -307,9 +307,28 @@ impl Service {
             "account.oauth" => {
                 let Some(p) = OAuthProvider::parse(&s("provider")) else { return true };
                 self.start_flow(json!({ "what": "oauth", "provider": p.as_str() }), async move {
+                    #[cfg(target_os = "android")]
+                    {
+                        let tx2 = tx.clone();
+                        tokio::spawn(async move {
+                            for _ in 0..300 {
+                                if let Some(u) = super::PENDING_URL.lock().unwrap().take() {
+                                    log::info!("login: enviando account.open_url para a Activity");
+                                    let _ = tx2.send(json!({ "ev": "account.open_url", "url": u })).await;
+                                    return;
+                                }
+                                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                            }
+                            log::error!("login: a URL de entrada não ficou pronta em 30 s");
+                        });
+                    }
                     match acc.sign_in_oauth(p).await {
                         Ok(_) => signed_in(&rt, &acc, &tx, false).await,
-                        Err(e) => { let _ = tx.send(failed(&rt, &e)).await; }
+                        Err(e) => {
+                            #[cfg(target_os = "android")]
+                            log::error!("login: falhou ({}): {}", e.code, e.message);
+                            let _ = tx.send(failed(&rt, &e)).await;
+                        }
                     }
                 })
             }

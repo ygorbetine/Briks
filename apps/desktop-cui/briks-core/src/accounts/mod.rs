@@ -86,7 +86,10 @@ pub fn system_browser() -> Opener {
         }
         #[cfg(target_os = "android")]
         {
-            return android_open_url(&url).map_err(|_| AccountError::new("browser", "Não foi possível abrir o navegador."));
+            // Android: quem abre o navegador é a Activity (Intent ACTION_VIEW). O core só entrega a URL pelo evento `account.open_url`.
+            log::info!("login: URL de entrada pronta, pedindo à Activity que abra o navegador");
+            *PENDING_URL.lock().unwrap() = Some(url);
+            return Ok(());
         }
         #[cfg(not(target_os = "android"))]
         std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn().map(|_| ())
@@ -94,22 +97,9 @@ pub fn system_browser() -> Opener {
     })
 }
 
-/// Android: abre a URL no navegador com um Intent ACTION_VIEW (o retorno do login chega pelo loopback 127.0.0.1, como no desktop).
+/// Android: URL do login aguardando a Activity abri-la (preenchida pelo opener, drenada por `account.oauth` em service.rs).
 #[cfg(target_os = "android")]
-fn android_open_url(url: &str) -> Result<(), jni::errors::Error> {
-    use jni::objects::{JObject, JValue};
-    let ctx = ndk_context::android_context();
-    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast())? };
-    let mut env = vm.attach_current_thread()?;
-    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-    let juri = env.new_string(url)?;
-    let uri = env.call_static_method("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[(&juri).into()])?.l()?;
-    let action = env.new_string("android.intent.action.VIEW")?;
-    let intent = env.new_object("android/content/Intent", "(Ljava/lang/String;Landroid/net/Uri;)V", &[(&action).into(), (&uri).into()])?;
-    env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(0x1000_0000)])?; // FLAG_ACTIVITY_NEW_TASK
-    env.call_method(&context, "startActivity", "(Landroid/content/Intent;)V", &[(&intent).into()])?;
-    Ok(())
-}
+pub static PENDING_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn valid_email(e: &str) -> bool {
     let e = e.trim();

@@ -3,7 +3,9 @@ package app.briks.mobile
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -85,6 +87,18 @@ class MainActivity : Activity() {
                 if (e.has("message") && st != "signed_in" && e.optString("message").isNotEmpty()) { loginMsg = e.optString("message"); if (screen == "login") show("login") }
             }
             "account.profile" -> { myName = e.optString("display_name").ifEmpty { myName }; sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myName)) }
+            "account.open_url" -> {
+                val u = e.optString("url")
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE))
+                    loginMsg = "Navegador aberto. Entre na conta e volte ao Briks."
+                } catch (x: Exception) {
+                    loginMsg = "Não consegui abrir o navegador: ${x.javaClass.simpleName}. Instale ou ative um navegador (ex.: Chrome)."
+                    android.util.Log.e("briks", "open_url falhou", x)
+                }
+                android.util.Log.i("briks", "account.open_url tratado: $loginMsg")
+                if (screen == "login") refreshLoginMsg()
+            }
             "account.notice" -> { loginMsg = e.optString("message"); note("aviso: ${loginMsg}"); if (screen == "login") show("login") }
             "session.ready" -> { myFp = e.optString("fingerprint"); note("sessão pronta") ; refreshStatus() }
             "friends.list" -> {
