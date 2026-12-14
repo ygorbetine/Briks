@@ -41,3 +41,40 @@ Mesmo roteiro com "Continuar com Discord".
 
 ## 5. Coletar
 `adb logcat -d > log.txt` e screenshot (`adb shell screencap -p /sdcard/a.png`, `adb pull` pelo PowerShell).
+
+---
+
+## Relatório de teste em aparelho (2026-12-14, Samsung SM-S731B, Android arm64)
+
+Build testado: `briks-mobile` em 629754f (login nativo Google + redesign + temas + halo do login + compatibilidade), só arm64.
+
+### Verificado no aparelho
+- Instalação por cima (`adb install -r`) e abertura sem crash; tela de login com o visual novo e logo completo.
+- Login pelo navegador (Chrome): toca "Entrar pelo navegador" -> Chrome abre no seletor de contas -> escolhe a primeira conta -> o Chrome volta SOZINHO ao Briks (`voltou do navegador: app.briks.mobile://oauth-done`) -> `signed_in` + `friends.list`.
+- Sessão lembrada: fechar (`force-stop`) e abrir de novo restaura a conta (`restore` -> `signed_in`), sem pedir login.
+- Tela de Amigos nova (fotos reais, presença, busca), aba Chamada, e saída da sala.
+- Sala de voz P2P (Direto): `room.join` -> `room.joining` -> "Conectado · Direto", sozinho na sala.
+- Servidor (SFU): `net.sfu pub:connected` e `sub:connected`.
+- Após reabrir: sem "busy" cru na tela de login (corrigido pela mobile-ui-app).
+
+### O que corrigi durante o teste (causas reais)
+1. Comandos ao core eram escritos no socket pela thread principal (NetworkOnMainThreadException engolida): nada chegava ao core. Agora há uma thread de envio.
+2. Rede cortada pelo Android com o app em segundo plano (Chrome na frente): "connection abort" e "No address associated with hostname". O core não reaproveita conexões HTTP no Android e tenta de novo por até ~12 s.
+3. A sessão nunca era gravada (só existia DPAPI do Windows). Agora uma chave de 32 bytes no Android Keystore (`DataKey.kt`) cifra os segredos com ChaCha20-Poly1305 (`Dpapi` no Android em `accounts/store.rs`).
+4. Volta automática do navegador: página de sucesso do loopback redireciona por `intent://oauth-done` (+ botão "Voltar ao Briks"); `MainActivity` é `singleTask`.
+
+### NÃO verificado em aparelho
+- Painel nativo "Continuar com Google" (Credential Manager) no build final mesclado (a sessão mobile-google-signin validou no build dela, antes das mesclas).
+- Login com Discord.
+- Voz e SFU com um SEGUNDO participante (áudio nos dois sentidos, mudo/ensurdecer, anel de fala); só entrei sozinho na sala.
+- DM real (enviar/receber) e foto de perfil enviada pelo celular; presença própria (`presence.beat`).
+- Sincronização entre aparelhos (sync de conta, grupos, tema): a UI Android não chama `sync.group.*`/`sync.state.put` de grupos; tema usa `sync.state.put 'theme'`, sem teste real.
+- Transmissão (tela) e serviço em primeiro plano para voz com o app em segundo plano.
+- Temas e Ajustes > Aparência (12 presets) rodando no aparelho (a mobile-ui-app fez prints do demo à parte).
+- Compatibilidade: 32 bits (armeabi-v7a) e Android 7, tablets/dobráveis, rotação, `wm size/density`, modo econômico em uso.
+- Cota do Supabase/token de SFU em uso prolongado; reconexão após rede cair.
+- Chave de release: o cliente Android do Google usa o SHA-1 da chave DEBUG; falta um cliente com o SHA-1 da chave de release.
+- Samsung congelar o processo em segundo plano por muito tempo durante o login (testei sem espera longa).
+
+### Cuidados
+- Notificações do celular (WhatsApp etc.) aparecem nos prints: antes de compartilhar prints, conferir. O print da sala SFU foi apagado por conter notificação de terceiros.
