@@ -358,3 +358,86 @@ fn mirror_persists_encrypted_and_resets_for_another_identity() {
     let _ = Arc::new(0);
     let _: Option<Value> = None;
 }
+
+// ---------- comandos do IPC (o que a UI do desktop e o Android usam) ----------
+
+async fn ev(rx: &mut tokio::sync::mpsc::Receiver<Value>) -> Value {
+    tokio::time::timeout(std::time::Duration::from_secs(15), rx.recv()).await.expect("evento a tempo").expect("canal aberto")
+}
+async fn run_until_result(svc: &mut crate::accounts::service::Service, rx: &mut tokio::sync::mpsc::Receiver<Value>) -> (Vec<Value>, Value) {
+    assert!(svc.command("sync.run", &json!({})));
+    let mut applies = vec![];
+    loop {
+        let e = ev(rx).await;
+        match e["ev"].as_str() {
+            Some("sync.apply") => applies.push(e),
+            Some("sync.result") => { assert!(e["ok"] == true || e["ev"] == "x", "falha inesperada: {e}"); return (applies, e) }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ipc_commands_carry_a_group_and_a_message_to_the_second_pc() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    let ana = Identity::generate();
+    let mut pcs = vec![];
+    for n in ["sy-ipc1", "sy-ipc2"] {
+        let dir = tmpdir(n);
+        crate::ipc::install_identity(&dir, &ana).unwrap();   // a identidade recuperada pela frase
+        let acc = Arc::new(accounts(&f, &dir));
+        acc.sign_in_oauth(OAuthProvider::Google).await.unwrap();
+        let rt = crate::accounts::service::Runtime::for_tests(Some(acc), dir);
+        let (tx, rx) = tokio::sync::mpsc::channel(256);
+        pcs.push((crate::accounts::service::Service::new(rt, tx), rx));
+    }
+    let (mut a, mut arx) = pcs.remove(0);
+    let (mut b, mut brx) = pcs.remove(0);
+    let s = group(&ana, vec![mem(&ana, "Ana", true)], "uffcraft", "UFFCraft", 1);
+    assert!(a.command("sync.group.put", &json!({ "snapshot": s })));
+    assert!(a.command("sync.message.put", &json!({ "message": msg("m1", "g-uffcraft", 5, "bem-vindos") })));
+    assert!(a.command("sync.state.put", &json!({ "key": "read/g-uffcraft", "value": { "upto": 5 }, "rev": 10 })));
+    let (applies, res) = run_until_result(&mut a, &mut arx).await;
+    assert_eq!((res["ok"].as_bool(), res["pushed"]["groups"].as_u64(), res["pushed"]["messages"].as_u64(), res["pushed"]["states"].as_u64()), (Some(true), Some(1), Some(1), Some(1)), "{res}");
+    assert!(applies.is_empty());   // o aparelho que subiu não recebe eco
+
+    let (applies, res) = run_until_result(&mut b, &mut brx).await;
+    assert_eq!(res["ok"], true, "{res}");
+    let kinds: Vec<&str> = applies.iter().filter_map(|e| e["kind"].as_str()).collect();
+    assert!(kinds.contains(&"group") && kinds.contains(&"message") && kinds.contains(&"state"), "{kinds:?}");
+    let g = applies.iter().find(|e| e["kind"] == "group").unwrap();
+    assert_eq!((g["decision"].as_str(), g["role"].as_str(), g["snapshot"]["name"].as_str()), (Some("invite"), Some("owner"), Some("UFFCraft")));
+    let m = applies.iter().find(|e| e["kind"] == "message").unwrap();
+    assert_eq!((m["message"]["id"].as_str(), m["message"]["content"].as_str()), (Some("m1"), Some("bem-vindos")));
+
+    // snapshot adulterado ou sem assinatura não sobe
+    let mut bad = s.clone();
+    bad.name = "Adulterado".into();
+    assert!(a.command("sync.group.put", &json!({ "snapshot": bad })));
+    let e = ev(&mut arx).await;
+    assert_eq!((e["ev"].as_str(), e["ok"].as_bool(), e["error_code"].as_str()), (Some("sync.result"), Some(false), Some("sync")));
+    assert!(a.command("sync.status", &json!({})));
+    let st = ev(&mut arx).await;
+    assert_eq!(st["pending"]["groups"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ipc_sync_reports_missing_migration_and_signed_out() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    f.state.lock().unwrap().no_sync_rpc = true;
+    let dir = tmpdir("sy-ipc3");
+    let acc = Arc::new(accounts(&f, &dir));
+    let rt = crate::accounts::service::Runtime::for_tests(Some(acc.clone()), dir);
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let mut svc = crate::accounts::service::Service::new(rt, tx);
+    assert!(svc.command("sync.run", &json!({})));
+    let e = ev(&mut rx).await;   // sem login
+    assert_eq!((e["ev"].as_str(), e["ok"].as_bool()), (Some("sync.result"), Some(false)));
+    acc.sign_in_oauth(OAuthProvider::Google).await.unwrap();
+    while rx.try_recv().is_ok() {}
+    assert!(svc.command("sync.run", &json!({})));
+    let e = loop { let e = ev(&mut rx).await; if e["ev"] == "sync.result" { break e; } };
+    assert_eq!(e["error_code"], "server_not_ready");
+}
