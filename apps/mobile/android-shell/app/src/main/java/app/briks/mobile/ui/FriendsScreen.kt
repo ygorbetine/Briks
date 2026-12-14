@@ -77,7 +77,7 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         }
         row.addView(c.avatar(48, f.name, f.avatarUrl, if (f.online) 1 else 2).also { it.dimmed = !f.online })
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
-        col.addView(c.label(f.name, 16f, if (f.online) Brand.INK else 0xCCF2F4FF.toInt(), medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        col.addView(c.label(f.name, 16f, if (f.online) Brand.INK else (Brand.INK and 0xFFFFFF) or 0xCC000000.toInt(), medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         val line = buildString { if (f.nick.isNotEmpty()) append("@${f.nick}"); if (f.statusText.isNotEmpty()) { if (isNotEmpty()) append("  ·  "); append(f.statusText) } }
         if (line.isNotEmpty()) col.addView(c.label(line, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))

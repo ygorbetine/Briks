@@ -95,6 +95,12 @@ object Photos {
     private val failed = HashSet<String>()
     private val ui = Handler(Looper.getMainLooper())
     fun get(url: String, done: () -> Unit): Bitmap? {
+        if (url.startsWith("/")) {   // arquivo do cache do core (foto do Briks); a chave inclui a data, então foto nova aparece na hora
+            val f = java.io.File(url); if (!f.exists()) return null
+            val key = url + "@" + f.lastModified()
+            cache.get(key)?.let { return it }
+            return try { BitmapFactory.decodeFile(url)?.also { cache.put(key, it) } } catch (_: Exception) { null }
+        }
         if (!url.startsWith("https://")) return null
         cache.get(url)?.let { return it }
         if (!failed.add(url)) return null   // uma tentativa por endereço por sessão
