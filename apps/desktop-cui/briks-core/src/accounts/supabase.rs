@@ -29,7 +29,29 @@ impl SupabaseProvider {
         SupabaseProvider { base: url.trim().trim_end_matches('/').to_string(), key: anon_key.trim().to_string(), agent }
     }
 
+    /// Android: com o app em segundo plano (o login sai para o navegador) o sistema corta a rede dele por instantes, e a chamada falha
+    /// ("No address associated with hostname" / "connection abort"). O retorno do navegador traz o app à frente logo em seguida, então
+    /// a falha de rede é tentada de novo por alguns segundos antes de virar erro. Nos outros sistemas é uma tentativa só.
     fn call(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
+        #[cfg(target_os = "android")]
+        {
+            let mut tentativa = 0;
+            loop {
+                match self.call_once(method, path, bearer, body.clone()) {
+                    Err(e) if e.code == "network" && tentativa < 8 => {
+                        tentativa += 1;
+                        log::info!("supabase: sem rede, tentando de novo ({tentativa}/8)");
+                        std::thread::sleep(Duration::from_millis(1500));
+                    }
+                    r => return r,
+                }
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        self.call_once(method, path, bearer, body)
+    }
+
+    fn call_once(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
         if crate::netmode::deny_url(&self.base).is_some() {
             #[cfg(target_os = "android")]
             log::error!("supabase: bloqueado por netmode::deny_url");
