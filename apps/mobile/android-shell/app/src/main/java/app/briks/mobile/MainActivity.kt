@@ -140,6 +140,7 @@ class MainActivity : Activity(), UiHost {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (AttachKit.onResult(this, req, res, data)) return   // anexos da conversa (ui/Attach.kt)
         if (res != RESULT_OK || (req != 70 && req != 71)) { if (req == 71) cameraUri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }; return }
         val uri = if (req == 71) cameraUri else data?.data
         if (uri == null) return
@@ -235,7 +236,7 @@ class MainActivity : Activity(), UiHost {
                         u?.let { if (!it.isNull("avatar_url")) myAvatar = it.optString("avatar_url") }
                         loginMsg = ""
                         Core.send("friends.list"); Core.send("sync.run"); u?.optString("nick")?.takeIf { it.isNotEmpty() }?.let { myNickV = it.removePrefix("@") }
-                        if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)) }
+                        if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); Core.send("attach.queue") }
                         if (screen == "login") show("home")
                     }
                     "signed_out" -> { signedIn = false; if (screen != "login") show("login") else refreshStatus() }
@@ -291,6 +292,7 @@ class MainActivity : Activity(), UiHost {
                 chats.getOrPut(fp) { mutableListOf() }.add(Msg(false, who, e.optString("content")))
                 shell?.onMessages(fp)
             }
+            "file" -> Transfers.onEvent(e)   // anexos da conversa: fila, oferta, progresso, pronto/falhou (ui/Attach.kt)
             "dm.state" -> note("DM ${e.optString("fp").take(6)}: ${e.optString("state")}")
             "net.config" -> {
                 netModeV = if (e.optString("mode") == "sfu") "sfu" else "p2p"   // "auto" do core vira o padrão P2P do app

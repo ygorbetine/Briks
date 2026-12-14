@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <application
         android:label="Briks"
         android:icon="@mipmap/ic_launcher"
@@ -25,5 +26,9 @@
                 <data android:scheme="app.briks.mobile" android:host="oauth-done" />
             </intent-filter>
         </activity>
+        <!-- Abrir/compartilhar arquivos recebidos e fotos da câmera sem expor o armazenamento do app -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="app.briks.mobile.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>
