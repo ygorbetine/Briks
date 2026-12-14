@@ -32,7 +32,9 @@ Estado: ✅ feito no `mobile-ui-app`, 🟡 parcial, ⬜ falta.
 | P2 | Bandeja (`tray`) | — | — | — | substituído pela notificação persistente da chamada |
 
 ## Aparência (equivalente às Configurações > Temas do desktop)
-Mesmos 9 presets de `themes.c` (Violeta noite, Aurora, Pôr do sol, Oceano, Floresta, Grafite, Unreal 5, Unity, Becine) com as mesmas paradas de gradiente e a mesma derivação (fundo = meio×0,075, c1/c2/c3 ajustados por luminância) mais temas novos vibrantes (Neon, Supernova). Extras do app: claro/escuro/automático, cor de destaque, tamanho do texto (4 níveis como `g_text_size`), densidade, arredondamento, gradientes próprios (3 cores). A escolha vai para `SharedPreferences` e, com conta ligada, para `sync.state.put {key:"theme"}`.
+Presets de `themes.c` (Violeta noite, Aurora, Pôr do sol, Oceano, Floresta, Grafite, Unreal 5, Unity) com as mesmas paradas de gradiente e a mesma derivação (fundo = meio×0,075, c1/c2/c3 ajustados por luminância) mais temas novos vibrantes (Neon, Supernova). Extras do app: claro/escuro/automático, cor de destaque, tamanho do texto (4 níveis como `g_text_size`), densidade, arredondamento, gradientes próprios (3 cores). A escolha vai para `SharedPreferences` e, com conta ligada, para `sync.state.put {key:"theme"}`.
+
+**Divergência a decidir (Becine):** o preset `becine` do desktop (`themes.c`: #2A1260 / #7E217A / #F6FF54, ou seja, magenta + amarelo) não é o que o usuário considera Becine (azul + roxo + preto). No app, "Becine" foi redefinido para azul/roxo/preto (#0B0B1A / #3B2BD9 / #8B5CF6) e o gradiente magenta/amarelo continua disponível como "Magenta solar" (id `magenta-solar`). O desktop não foi alterado; como o id `becine` é o mesmo, a sincronização do tema mostraria cores diferentes em PC e celular até se decidir qual vale.
 
 ## "Esquema de janelas" no Android
 | Item | Como | Prioridade | Esforço |
