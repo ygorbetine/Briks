@@ -596,8 +596,8 @@ static inline void briks_avatar_online(cui_ctx *ui, const char *name, float size
 }
 /* avatar de AMIGO com a bolinha de estado sempre visível: verde = online, cinza = offline */
 static inline void briks_avatar_phone(cui_ctx *ui, float size) {   /* ícone de celular (corpo, tela e botão) à esquerda da bolinha, só quando o celular é o único aparelho online */
-    const float d = size < 30.0f ? 10.0f : size < 60.0f ? 12.0f : 16.0f, w = d * 0.78f, h = d * 1.3f;
-    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_END, .pad_right = d + 3.0f) {
+    const float d = size < 30.0f ? 10.0f : size < 60.0f ? 12.0f : 16.0f, w = d * 0.66f, h = d * 1.08f;
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_END, .pad_right = d + 1.0f) {
         cui_box(ui, .width = CUI_PX(w), .height = CUI_PX(h), .radius = w * 0.28f, .bg = B_ONLINE, .border = 2, .border_color = CUI_RGB(0x17101f), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             cui_box(ui, .width = CUI_PX(w * 0.52f), .height = CUI_PX(h * 0.5f), .radius = 1.5f, .bg = CUI_RGB(0x17101f)) {}
         }
