@@ -99,4 +99,25 @@ class RenderTest {
             shot("redondo-$s", 411, 891, "violeta", "dark", s, radius = 2)
         }
     }
+
+    private fun login(name: String, wDp: Int, hDp: Int, theme: String, mode: String, email: Boolean) {
+        RuntimeEnvironment.setQualifiers("+w${wDp}dp-h${hDp}dp-xxhdpi")
+        val act = Robolectric.buildActivity(Activity::class.java).create().get()
+        Themes.update { themeId = theme; this.mode = mode; accent = 0; textStep = 1; density = 1; radius = 1 }
+        Themes.apply(act)
+        val ui = app.briks.mobile.LoginScreen(act, email, false, "", "Core pronto", {}, {}, {}, { _, _, _, _ -> })
+        act.setContentView(ui.view)
+        val d = act.resources.displayMetrics.density; val w = (wDp * d).toInt(); val h = (hDp * d).toInt()
+        ui.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        ui.view.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); ui.view.draw(Canvas(bmp))
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun logins() {
+        for (t in Themes.PRESETS.map { it.id }) for (m in listOf("dark", "light")) {
+            try { login("login-$t-$m", 411, 891, t, m, false) } catch (e: Throwable) { File(out, "login-$t-$m.ERRO.txt").writeText(e.stackTraceToString()) }
+        }
+        try { login("login-pequena-320-email", 320, 568, "becine", "dark", true) } catch (e: Throwable) { File(out, "login-pequena.ERRO.txt").writeText(e.stackTraceToString()) }
+    }
 }
