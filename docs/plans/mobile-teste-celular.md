@@ -90,3 +90,17 @@ NADA abaixo foi testado em aparelho (considerar NÃO testado, mesmo que sessões
 - SFU e áudio com 2 clientes; mudo/ensurdecer; DM real; presença própria.
 - Sincronização entre dispositivos (conta, grupos, tema).
 - Cliente Android do Google com SHA-1 da chave de release; serviço em primeiro plano; transmissão de tela.
+
+### Conferido no aparelho depois do merge `81f1bc2` (2026-12-14, 19:04-19:12)
+- Abertura logada, Amigos, Ajustes (perfil @becine, Aparência, rede) e a grade de 12 temas.
+- Tema Becine (azul + roxo + quase preto) aplicado ao app inteiro; "Magenta solar" separado.
+- PiP da chamada: entrar na sala P2P e apertar Home vira janelinha "sala-teste / Conectado · Direto" com botão. (Mutar/Sair dentro do PiP e voltar tocando na janelinha NÃO foram testados.)
+- Modo de rede voltou para P2P (padrão).
+
+### Rodada no aparelho com o build 3b167d1 (2026-12-14, 19:18)
+Passou: instala por cima (pacote unico app.briks.mobile; uidemo removido), restaura a sessao, presenca propria (ponto verde) e consulta de presenca (presence.friends), lista de 8 amigos com fotos, tela de conversa (dm.open sem enviar), Ajustes, temas.
+Nao exercitado: DM de ida e volta, presenca de terceiros, emoji/anexos (todos os 8 amigos offline na hora e nao enviei mensagens a contatos reais sem autorizacao); grupos (nao ha tela de grupos no Android ainda).
+
+### Celular desconectado (2026-12-14, ~19:30)
+O usuario retirou o celular. Estado deixado: app.briks.mobile (build 3b167d1, arm64) instalado, fechado, logado, modo de rede P2P, tema Becine. Sem adb daqui em diante ate o usuario avisar.
+Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assistir tela (mobile-stream), chat/voz avancados, overlay, presenca com icone de celular (mobile-presenca; migration 0015 NAO aplicada no Supabase), DM e presenca de terceiros com amigo online, Mutar/Sair no PiP, sala com 2 clientes, 32 bits, login nativo no build final, sync entre dispositivos.

@@ -491,15 +491,15 @@ async fn presence_shows_only_accepted_unblocked_visible_friends_and_expires() {
     a.friend_request("cai_01").await.unwrap();
     let req = b.friends().await.unwrap().into_iter().find(|x| x.state == "incoming").unwrap();
     b.friend_respond(req.request_id.as_deref().unwrap(), true).await.unwrap();
-    b.presence_beat(false).await.unwrap();
-    c.presence_beat(false).await.unwrap();
+    b.presence_beat(false, "desktop", "").await.unwrap();
+    c.presence_beat(false, "desktop", "").await.unwrap();
     let l = a.presence_friends().await.unwrap();
     assert_eq!(l.len(), 1, "só amigo aceito aparece (Cai é só pedido)");
     assert_eq!((l[0].user_id.as_str(), l[0].online), (ids[1].as_str(), true));
     // invisível: some da lista
-    b.presence_beat(true).await.unwrap();
+    b.presence_beat(true, "desktop", "").await.unwrap();
     assert!(a.presence_friends().await.unwrap().is_empty());
-    b.presence_beat(false).await.unwrap();
+    b.presence_beat(false, "desktop", "").await.unwrap();
     // bloqueio (em qualquer direção) esconde
     a.friend_block(&ids[1]).await.unwrap();
     assert!(a.presence_friends().await.unwrap().is_empty());
@@ -509,17 +509,67 @@ async fn presence_shows_only_accepted_unblocked_visible_friends_and_expires() {
     a.friend_request("bia_01").await.unwrap();
     let req = b.friends().await.unwrap().into_iter().find(|x| x.state == "incoming").unwrap();
     b.friend_respond(req.request_id.as_deref().unwrap(), true).await.unwrap();
-    b.presence_beat(false).await.unwrap();
+    b.presence_beat(false, "desktop", "").await.unwrap();
     assert!(a.presence_friends().await.unwrap()[0].online);
     f.state.lock().unwrap().clock_skew = 130;
     assert!(!a.presence_friends().await.unwrap()[0].online);
     // sair da conta: some na hora
-    b.presence_clear().await.unwrap();
+    b.presence_clear("desktop", "").await.unwrap();
     assert!(a.presence_friends().await.unwrap().is_empty());
     // servidor sem a 0007
     f.state.lock().unwrap().no_presence_rpc = true;
-    assert_eq!(a.presence_beat(false).await.unwrap_err().code, "server_not_ready");
+    assert_eq!(a.presence_beat(false, "desktop", "").await.unwrap_err().code, "server_not_ready");
     assert_eq!(a.presence_friends().await.unwrap_err().code, "server_not_ready");
+}
+
+#[tokio::test]
+async fn presence_by_device_desktop_wins_and_offline_only_when_both_leave() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    f.state.lock().unwrap().autoconfirm = true;
+    let (a, b) = (accounts(&f, &tmpdir("pd-a")), accounts(&f, &tmpdir("pd-b")));
+    let SignUpOutcome::SignedIn(_) = a.sign_up("ana@exemplo.com", "senha-boa-1", "Ana").await.unwrap() else { panic!() };
+    let SignUpOutcome::SignedIn(_) = b.sign_up("bia@exemplo.com", "senha-boa-1", "Bia").await.unwrap() else { panic!() };
+    for (acc, nick) in [(&a, "ana_01"), (&b, "bia_01")] {
+        let id = crate::identity::Identity::generate();
+        acc.publish_identity(serde_json::to_value(id.public_jwk()).unwrap(), &id.fingerprint()).await.unwrap();
+        acc.set_nick(nick).await.unwrap();
+    }
+    a.friend_request("bia_01").await.unwrap();
+    let req = b.friends().await.unwrap().into_iter().find(|x| x.state == "incoming").unwrap();
+    b.friend_respond(req.request_id.as_deref().unwrap(), true).await.unwrap();
+    // só o celular: online como "mobile"
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "mobile"));
+    // PC também: o desktop sobrepõe
+    b.presence_beat(false, "desktop", "pc-1").await.unwrap();
+    assert_eq!(a.presence_friends().await.unwrap()[0].device, "desktop");
+    // o PC sai: o celular segue online (nada de offline por corrida)
+    b.presence_clear("desktop", "pc-1").await.unwrap();
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "mobile"));
+    // celular invisível: some mesmo com batimento
+    b.presence_beat(true, "mobile", "cel-1").await.unwrap();
+    assert!(a.presence_friends().await.unwrap().is_empty());
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();
+    // o PC cai sem avisar (sem batimento por > 2 min) mas o celular continua batendo
+    b.presence_beat(false, "desktop", "pc-1").await.unwrap();
+    f.state.lock().unwrap().clock_skew = 100;
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();   // batimento "novo" para o celular a t+100
+    f.state.lock().unwrap().clock_skew = 130;
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "mobile"), "o PC expirou, o celular não");
+    // ambos saem: offline
+    b.presence_clear("mobile", "cel-1").await.unwrap();
+    b.presence_clear("desktop", "pc-1").await.unwrap();
+    assert!(a.presence_friends().await.unwrap().is_empty());
+    // servidor só com a 0007: o desktop segue batendo; o celular não derruba nem mascara nada
+    { let mut st = f.state.lock().unwrap(); st.clock_skew = 0; st.presence_v1_only = true; }
+    b.presence_beat(false, "desktop", "pc-1").await.unwrap();
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "desktop"));
 }
 
 #[tokio::test]

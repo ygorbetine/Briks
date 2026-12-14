@@ -47,7 +47,9 @@ pub struct FakeState {
     /// simula um servidor sem a migração 0006 (as RPCs de bloqueio não existem)
     pub no_blocks_rpc: bool,
     /// presença (0007): user_id -> (último batimento em segundos, invisível)
-    presence: HashMap<String, (u64, bool)>,
+    presence: HashMap<String, (u64, bool, String)>,   // chave "<user>|<aparelho>"; 0015: valor = (batimento, invisível, "desktop"|"mobile")
+    /// simula servidor só com a 0007 (sem os parâmetros de aparelho da 0015)
+    pub presence_v1_only: bool,
     pub no_presence_rpc: bool,
     /// simula servidor só com a função de status de 1 argumento (0003, sem a 0012)
     pub status_v1_only: bool,
@@ -583,20 +585,32 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
         "presence_beat" | "presence_friends" | "presence_clear" if st.no_presence_rpc => {
             ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
         }
+        "presence_beat" | "presence_clear" if st.presence_v1_only && (b.get("p_device").is_some() || b.get("p_device_id").is_some()) => {
+            ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
+        }
         "presence_beat" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + st.clock_skew;
-            st.presence.insert(me.to_string(), (now, b["p_invisible"].as_bool().unwrap_or(false)));
+            let dev = if b["p_device"].as_str() == Some("mobile") { "mobile" } else { "desktop" };
+            let id = b["p_device_id"].as_str().filter(|s| !s.is_empty()).unwrap_or(dev);
+            st.presence.insert(format!("{me}|{id}"), (now, b["p_invisible"].as_bool().unwrap_or(false), dev.to_string()));
             ok(Value::Null)
         }
-        "presence_clear" => { st.presence.remove(me); ok(Value::Null) }
+        "presence_clear" => {
+            match b["p_device_id"].as_str() { Some(id) => { st.presence.remove(&format!("{me}|{id}")); } None => { st.presence.retain(|k, _| !k.starts_with(&format!("{me}|"))); } }
+            ok(Value::Null)
+        }
         "presence_friends" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + st.clock_skew;
             let v: Vec<Value> = st.requests.iter().filter(|r| r.3 && (r.1 == me || r.2 == me)).filter_map(|r| {
                 let other = if r.1 == me { &r.2 } else { &r.1 };
                 if st.blocks.iter().any(|x| (x.0 == me && &x.1 == other) || (&x.0 == other && x.1 == me)) { return None; }
-                let (seen, invisible) = *st.presence.get(other)?;
-                if invisible { return None; }
-                Some(json!({ "user_id": other, "last_seen": seen.to_string(), "online": now.saturating_sub(seen) < 120 }))
+                // um aparelho invisível não conta; online = algum aparelho com batimento < 2 min; "desktop" vence "mobile"
+                let rows: Vec<&(u64, bool, String)> = st.presence.iter().filter(|(k, v)| k.starts_with(&format!("{other}|")) && !v.1).map(|(_, v)| v).collect();
+                if rows.is_empty() { return None; }
+                let fresh = |v: &&(u64, bool, String)| now.saturating_sub(v.0) < 120;
+                let seen = rows.iter().map(|v| v.0).max().unwrap_or(0);
+                let device = if rows.iter().any(|v| fresh(v) && v.2 == "desktop") || !rows.iter().any(|v| fresh(v)) { "desktop" } else { "mobile" };
+                Some(json!({ "user_id": other, "last_seen": seen.to_string(), "online": rows.iter().any(fresh), "device": device }))
             }).collect();
             ok(json!(v))
         }

@@ -126,6 +126,7 @@ class AvatarView(c: Context) : View(c) {
     var presence: Int = 0; set(v) { field = v; invalidate() }   // 0 = sem bolinha, 1 = online, 2 = offline
     var speaking = false; set(v) { if (field != v) { field = v; invalidate() } }
     var dimmed = false; set(v) { field = v; invalidate() }
+    var mobile = false; set(v) { if (field != v) { field = v; invalidate() } }   // só com presence == 1: ícone de celular junto à bolinha
     private var bmp: Bitmap? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -164,12 +165,20 @@ class AvatarView(c: Context) : View(c) {
             val dr = s * 0.125f; val dx = s * 0.79f; val dy = s * 0.79f
             p.color = Brand.INDIGO; cv.drawCircle(dx, dy, dr + s * 0.04f, p)
             p.color = if (presence == 1) Brand.ONLINE else 0xFF6B7299.toInt(); cv.drawCircle(dx, dy, dr, p)
+            if (presence == 1 && mobile) {   // celular: corpo arredondado com tela e botão, à esquerda da bolinha; tudo dentro da view
+                val pw = s * 0.15f; val ph = s * 0.25f; val pcx = dx - dr - s * 0.12f; val pcy = dy
+                val body = RectF(pcx - pw / 2, pcy - ph / 2, pcx + pw / 2, pcy + ph / 2); val bd = s * 0.035f
+                p.color = Brand.INDIGO; cv.drawRoundRect(RectF(body.left - bd, body.top - bd, body.right + bd, body.bottom + bd), pw * 0.3f, pw * 0.3f, p)
+                p.color = Brand.ONLINE; cv.drawRoundRect(body, pw * 0.25f, pw * 0.25f, p)
+                p.color = Brand.INDIGO; cv.drawRoundRect(RectF(body.left + pw * 0.14f, body.top + ph * 0.1f, body.right - pw * 0.14f, body.bottom - ph * 0.2f), pw * 0.1f, pw * 0.1f, p)
+                cv.drawCircle(pcx, body.bottom - ph * 0.1f, pw * 0.07f, p.also { it.color = Brand.INDIGO })
+            }
         }
     }
 }
 
-fun Context.avatar(sizeDp: Int, name: String, url: String = "", presence: Int = 0) = AvatarView(this).apply {
-    this.name = name; photoUrl = url; this.presence = presence
+fun Context.avatar(sizeDp: Int, name: String, url: String = "", presence: Int = 0, mobile: Boolean = false) = AvatarView(this).apply {
+    this.name = name; photoUrl = url; this.presence = presence; this.mobile = mobile
     layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
 }
 

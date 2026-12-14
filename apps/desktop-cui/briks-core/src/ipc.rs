@@ -940,13 +940,14 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         let (Some(id), Some(url), Some(rkey)) = (identity.clone(), cfg.realtime_url.clone(), cfg.realtime_key.clone()) else { continue };
                         let kind = if v["kind"].as_str() == Some("bye") { "bye" } else { "hi" };
                         let ack = v["ack"].as_bool().unwrap_or(false);
+                        let device = if v["device"].as_str() == Some("mobile") { "mobile" } else { "desktop" };   // clientes antigos ignoram o campo e leem como desktop
                         let targets: Vec<String> = v["friends"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(|u| crate::dmlink::valid_id(u)).take(128).map(String::from).collect()).unwrap_or_default();
                         crate::netlog::write(&format!("presenca {kind} para {} amigos", targets.len()));
                         tokio::spawn(async move {
                             for chunk in targets.chunks(4) {
                                 for to in chunk {
                                     let ts = crate::clock::now_ms_u64();
-                                    let meta = crate::dmlink::signal_meta(&id, kind, &json!({ "ack": ack }), ts, to);
+                                    let meta = crate::dmlink::signal_meta(&id, kind, &json!({ "ack": ack, "device": device }), ts, to);
                                     let _ = crate::dmlink::send_signal(RealtimeCfg::new(&url, &rkey), to, meta, Duration::from_secs(4));   // fecha sozinho depois de 4 s
                                 }
                                 tokio::time::sleep(Duration::from_millis(1500)).await;
