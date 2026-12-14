@@ -49,7 +49,37 @@ fn dpapi(data: &[u8], seal: bool) -> Result<Vec<u8>> {
     Ok(v)
 }
 
-#[cfg(not(windows))]
+/// Android: não há DPAPI. O app gera uma chave de 32 bytes, guarda-a cifrada pelo Keystore do Android (chave que não sai do chip/TEE) e a entrega
+/// ao core na partida (`set_android_key`). Os segredos ficam cifrados com ChaCha20-Poly1305 (nonce de 12 bytes na frente). Sem a chave: falha como antes.
+#[cfg(target_os = "android")]
+static ANDROID_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_android_key(k: &[u8]) -> bool {
+    match <[u8; 32]>::try_from(k) { Ok(a) => { let _ = ANDROID_KEY.set(a); true } Err(_) => false }
+}
+
+#[cfg(target_os = "android")]
+impl Protector for Dpapi {
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>> {
+        use chacha20poly1305::{aead::{Aead, AeadCore, KeyInit, OsRng}, ChaCha20Poly1305, Key};
+        let k = ANDROID_KEY.get().ok_or_else(|| anyhow!("armazenamento seguro ainda sem chave do Keystore"))?;
+        let c = ChaCha20Poly1305::new(Key::from_slice(k));
+        let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let mut out = nonce.to_vec();
+        out.extend(c.encrypt(&nonce, plain).map_err(|_| anyhow!("falha ao cifrar"))?);
+        Ok(out)
+    }
+    fn unprotect(&self, sealed: &[u8]) -> Result<Vec<u8>> {
+        use chacha20poly1305::{aead::{Aead, KeyInit}, ChaCha20Poly1305, Key, Nonce};
+        let k = ANDROID_KEY.get().ok_or_else(|| anyhow!("armazenamento seguro ainda sem chave do Keystore"))?;
+        if sealed.len() < 13 { return Err(anyhow!("arquivo cifrado corrompido")); }
+        let (n, ct) = sealed.split_at(12);
+        ChaCha20Poly1305::new(Key::from_slice(k)).decrypt(Nonce::from_slice(n), ct).map_err(|_| anyhow!("o arquivo cifrado não abre com a chave deste aparelho"))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 impl Protector for Dpapi {
     fn protect(&self, _: &[u8]) -> Result<Vec<u8>> {
         Err(anyhow!("armazenamento seguro indisponível neste sistema"))

@@ -131,7 +131,12 @@ class MainActivity : Activity(), UiHost {
         DemoMode.maybeStart(this, intent)
     }
 
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); DemoMode.maybeStart(this, i) }
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        DemoMode.maybeStart(this, i)
+        // Retorno do navegador (app.briks.mobile://oauth-done): singleTask só traz a Activity à frente; a tela segue o estado do core.
+        if (i.data?.scheme == "app.briks.mobile") { android.util.Log.i("briks", "voltou do navegador: ${i.data}"); if (screen == "login") refreshLoginMsg() }
+    }
     override fun onDestroy() { mainH.removeCallbacks(presenceLoop); super.onDestroy() }
 
     // ---------------------------------------------------------------- eventos do core
@@ -159,7 +164,8 @@ class MainActivity : Activity(), UiHost {
                     }
                     "signed_out" -> { signedIn = false; if (screen != "login") show("login") else refreshStatus() }
                     "email_sent" -> { loginMsg = "Confirme o e-mail enviado para continuar."; show("login") }
-                    else -> { loginMsg = e.optString("message").ifEmpty { st }; if (screen == "login") show("login") }
+                    "busy", "working", "pending" -> { /* estado transitório do core: não é mensagem para o usuário */ }
+                    else -> { loginMsg = e.optString("message"); if (screen == "login") show("login") }
                 }
                 if (e.has("message") && st != "signed_in" && e.optString("message").isNotEmpty()) { loginMsg = e.optString("message"); if (screen == "login") show("login") }
             }
@@ -321,6 +327,14 @@ class MainActivity : Activity(), UiHost {
     }
 
     private fun startOAuth(provider: String) {
+        if (provider == "google" && GoogleSignIn.available()) {
+            loginMsg = "Escolha sua conta Google…"; refreshLoginMsg()
+            GoogleSignIn.start(this,
+                onToken = { tok, nonce -> loginMsg = "Entrando…"; refreshLoginMsg(); Core.send("account.signin_idtoken", JSONObject().put("provider", "google").put("id_token", tok).put("nonce", nonce)) },
+                onError = { msg -> loginMsg = msg; refreshLoginMsg() })
+            return
+        }
+        val provider = if (provider == "google-browser") "google" else provider
         loginMsg = "Abrindo o navegador… volte ao Briks depois de entrar."; refreshLoginMsg()
         Core.send("account.oauth", JSONObject().put("provider", provider))
     }

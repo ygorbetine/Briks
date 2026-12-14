@@ -20,12 +20,43 @@ fn now() -> u64 {
 
 impl SupabaseProvider {
     pub fn new(url: &str, anon_key: &str) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(20)).redirects(0).build();
+        let b = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(20)).redirects(0);
+        // Android: o app passa a maior parte do tempo em segundo plano (o login sai para o navegador) e o sistema derruba as conexões
+        // ociosas ("Software caused connection abort", os error 103). Sem reaproveitar conexão, cada chamada abre a sua.
+        #[cfg(target_os = "android")]
+        let b = b.max_idle_connections(0).max_idle_connections_per_host(0);
+        let agent = b.build();
         SupabaseProvider { base: url.trim().trim_end_matches('/').to_string(), key: anon_key.trim().to_string(), agent }
     }
 
+    /// Android: com o app em segundo plano (o login sai para o navegador) o sistema corta a rede dele por instantes, e a chamada falha
+    /// ("No address associated with hostname" / "connection abort"). O retorno do navegador traz o app à frente logo em seguida, então
+    /// a falha de rede é tentada de novo por alguns segundos antes de virar erro. Nos outros sistemas é uma tentativa só.
     fn call(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
-        if crate::netmode::deny_url(&self.base).is_some() { return Err(AccountError::network()); }
+        #[cfg(target_os = "android")]
+        {
+            let mut tentativa = 0;
+            loop {
+                match self.call_once(method, path, bearer, body.clone()) {
+                    Err(e) if e.code == "network" && tentativa < 8 => {
+                        tentativa += 1;
+                        log::info!("supabase: sem rede, tentando de novo ({tentativa}/8)");
+                        std::thread::sleep(Duration::from_millis(1500));
+                    }
+                    r => return r,
+                }
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        self.call_once(method, path, bearer, body)
+    }
+
+    fn call_once(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
+        if crate::netmode::deny_url(&self.base).is_some() {
+            #[cfg(target_os = "android")]
+            log::error!("supabase: bloqueado por netmode::deny_url");
+            return Err(AccountError::network());
+        }
         let req = self.agent.request(method, &format!("{}{}", self.base, path))
             .set("apikey", &self.key)
             .set("Authorization", &format!("Bearer {}", bearer.unwrap_or(&self.key)))
@@ -44,6 +75,8 @@ impl SupabaseProvider {
                 Err(map_error(status, &serde_json::from_str::<Value>(&text).unwrap_or(Value::Null)))
             }
             Err(ureq::Error::Transport(t)) => {
+                #[cfg(target_os = "android")]
+                log::error!("supabase: falha de transporte em {} {}: {}", method, path.split('?').next().unwrap_or(""), t);
                 // sem o texto técnico (pode conter o endereço): só a diferença entre "demorou" e "sem conexão"
                 let slow = t.to_string().to_lowercase().contains("timed out") || t.to_string().to_lowercase().contains("timeout");
                 Err(if slow { AccountError::new("timeout", "O servidor de contas demorou demais para responder. Tente de novo em instantes.") } else { AccountError::network() })
@@ -193,6 +226,11 @@ impl AuthProvider for SupabaseProvider {
     }
     fn exchange_code(&self, code: &str, verifier: &str) -> AResult<Session> {
         session_of(&self.call("POST", "/auth/v1/token?grant_type=pkce", None, Some(json!({ "auth_code": code, "code_verifier": verifier })))?)
+    }
+    fn sign_in_id_token(&self, provider: OAuthProvider, id_token: &str, nonce: &str) -> AResult<Session> {
+        let mut b = json!({ "provider": provider.as_str(), "id_token": id_token });
+        if !nonce.is_empty() { b["nonce"] = json!(nonce); }
+        session_of(&self.call("POST", "/auth/v1/token?grant_type=id_token", None, Some(b))?)
     }
     fn sign_in_password(&self, email: &str, password: &str) -> AResult<Session> {
         session_of(&self.call("POST", "/auth/v1/token?grant_type=password", None, Some(json!({ "email": email, "password": password })))?)

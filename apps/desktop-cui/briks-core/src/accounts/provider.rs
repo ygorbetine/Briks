@@ -172,6 +172,8 @@ pub trait AuthProvider: Send + Sync {
     /// URL que o navegador abre para o login social com PKCE.
     fn oauth_url(&self, provider: OAuthProvider, redirect_to: &str, challenge: &str) -> String;
     fn exchange_code(&self, code: &str, verifier: &str) -> AResult<Session>;
+    /// Login nativo (Android): troca o ID token do provedor por uma sessão (`grant_type=id_token`).
+    fn sign_in_id_token(&self, _provider: OAuthProvider, _id_token: &str, _nonce: &str) -> AResult<Session> { Err(AccountError::new("server_not_ready", "Login nativo indisponível neste servidor.")) }
     fn sign_in_password(&self, email: &str, password: &str) -> AResult<Session>;
     fn sign_up(&self, email: &str, password: &str, display_name: &str, redirect_to: &str, challenge: &str) -> AResult<SignUp>;
     /// Envia o e-mail de recuperação de senha. Não revela se o e-mail existe.

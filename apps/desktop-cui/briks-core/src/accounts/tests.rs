@@ -245,6 +245,23 @@ async fn oauth_pkce_login_persists_encrypted_and_restores() {
 }
 
 #[tokio::test]
+async fn id_token_login_persists_and_rejects_bad_token() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    let dir = tmpdir("idtoken");
+    let a = accounts(&f, &dir);
+    let u = a.sign_in_id_token(OAuthProvider::Google, "mock:ana@gmail.com", "nonce-raw").await.unwrap();
+    assert_eq!((u.email.as_str(), u.provider.as_str()), ("ana@gmail.com", "google"));
+    assert!(a.access_token().await.unwrap().starts_with("at-"));
+    assert!(dir.join("account-session.bin").exists());
+    assert_eq!(accounts(&f, &dir).restore().await.unwrap().unwrap().id, u.id);
+    assert_eq!(a.take_age_hint(), None);
+    // token inválido e nonce ausente
+    assert!(accounts(&f, &tmpdir("idtoken2")).sign_in_id_token(OAuthProvider::Google, "lixo", "n").await.is_err());
+    assert!(accounts(&f, &tmpdir("idtoken3")).sign_in_id_token(OAuthProvider::Google, "mock:x@y.z", "").await.is_err());
+}
+
+#[tokio::test]
 async fn oauth_denied_is_cancelled_and_stolen_code_is_useless() {
     let _g = FLOW.lock().await;
     let f = fake::start(0).await.unwrap();

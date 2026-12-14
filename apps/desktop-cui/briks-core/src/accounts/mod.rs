@@ -196,6 +196,15 @@ impl Accounts {
         Ok(self.adopt(s))
     }
 
+    /// Login nativo (Android): o app já tem o ID token do Google; troca por sessão. Sem idade (não há token de provedor).
+    pub async fn sign_in_id_token(&self, provider: OAuthProvider, id_token: &str, nonce: &str) -> AResult<AccountUser> {
+        let (p, t, n) = (self.provider.clone(), id_token.to_string(), nonce.to_string());
+        let mut s = blk(move || p.sign_in_id_token(provider, &t, &n)).await?;
+        s.provider_token = None;
+        *self.age_hint.lock().unwrap() = None;
+        Ok(self.adopt(s))
+    }
+
     /// Resultado da conferência de idade do último login (uma vez só).
     pub fn take_age_hint(&self) -> Option<String> { self.age_hint.lock().unwrap().take() }
 

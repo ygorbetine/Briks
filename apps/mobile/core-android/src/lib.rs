@@ -54,6 +54,12 @@ pub extern "system" fn Java_app_briks_mobile_Core_nativeStart(mut env: JNIEnv, _
     match start_core(d, t, u, k) { Ok(p) => p as jint, Err(e) => { log::error!("nativeStart: {e}"); -1 } }
 }
 
+/// Kotlin: `nativeSetDataKey(key: ByteArray): Boolean` — chave de 32 bytes (guardada no Keystore) que cifra a sessão e os segredos em disco. Chamar antes de `nativeStart`.
+#[no_mangle]
+pub extern "system" fn Java_app_briks_mobile_Core_nativeSetDataKey(env: JNIEnv, _c: JClass, key: jni::objects::JByteArray) -> jni::sys::jboolean {
+    match env.convert_byte_array(&key) { Ok(b) if crate::accounts::store::set_android_key(&b) => 1, _ => 0 }
+}
+
 /// Versão do core embutido (diagnóstico).
 #[no_mangle]
 pub extern "system" fn Java_app_briks_mobile_Core_nativeVersion(env: JNIEnv, _c: JClass) -> jstring {
