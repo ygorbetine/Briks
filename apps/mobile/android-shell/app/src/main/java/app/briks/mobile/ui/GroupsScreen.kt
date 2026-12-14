@@ -1,0 +1,197 @@
+package app.briks.mobile.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.*
+import app.briks.mobile.R
+import java.text.SimpleDateFormat
+import java.util.*
+
+/**
+ * Grupos: lista (com "Entrar com convite"), e dentro do grupo os canais de texto (conversa em tempo real), os canais de voz (só a lista;
+ * entrar na chamada do grupo ainda é pela aba Chamada) e os membros com foto e @, com convidar e sair.
+ * Os dados vêm de [GroupStore]; esta tela só desenha.
+ */
+class GroupsScreen(private val host: UiHost) {
+    private val c = host.activity
+    val view = FrameLayout(c)
+    private val listPane = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val detail = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    private var openId: String? = null
+    private var channelId: String? = null
+    var tab = "chat"   // chat | members
+    private val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
+    private var draft = ""
+    val isOpen get() = openId != null
+
+    init {
+        val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(20), c.dp(16), c.dp(20), c.dp(8)) }
+        head.addView(c.label("Grupos", 24f, Brand.INK, medium = true), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(c.glassButton("Entrar com convite", radius = 16f) { askCode() }.apply { minHeight = c.dp(44) })
+        listPane.addView(head)
+        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
+        sv.addView(list, ViewGroupLP.match())
+        listPane.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        view.addView(listPane, FrameLayout.LayoutParams(-1, -1)); view.addView(detail, FrameLayout.LayoutParams(-1, -1))
+        GroupStore.onChange = { c.runOnUiThread { refresh() } }
+        GroupStore.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
+        GroupStore.onCode = { gid, code -> c.runOnUiThread { shareCode(gid, code) } }
+        refresh()
+    }
+
+    fun refresh() {
+        val g = openId?.let { GroupStore.get(it) }
+        if (openId != null && g == null) { openId = null; channelId = null }
+        if (g != null) showDetail(g) else showList()
+    }
+
+    private fun showList() {
+        detail.visibility = View.GONE; listPane.visibility = View.VISIBLE
+        list.removeAllViews()
+        val all = GroupStore.all()
+        if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_groups, "Nenhum grupo ainda", "Seus grupos do Briks no computador aparecem aqui sozinhos, depois que você abrir o app no PC com a mesma conta. Ou toque em Entrar com convite.")); return }
+        for (g in all) list.addView(groupCard(g))
+    }
+
+    private fun groupCard(g: GroupStore.Group): View {
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12)); background = c.ripple(c.glass(18f), 18f); tap { open(g) } }
+        row.addView(c.avatar(48, g.name))
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
+        col.addView(c.label(g.name, 16f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        val last = g.textChannels.flatMap { GroupStore.messages(it.optString("id")) }.maxByOrNull { it.at }
+        val sub = if (last != null) "${nameOf(g, last).split(" ").first()}: ${last.text}" else "${g.members.size} membros"
+        col.addView(c.label(sub, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(c.icon(R.drawable.ic_chevron, Brand.DIM, 22))
+        return row.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) } }
+    }
+
+    fun open(g: GroupStore.Group) { openId = g.id; channelId = g.textChannels.firstOrNull()?.optString("id"); tab = "chat"; draft = ""; showDetail(g) }
+    /** Botão Voltar: fecha o grupo aberto. */
+    fun back(): Boolean { if (openId == null) return false; openId = null; channelId = null; showList(); return true }
+
+    // ----- membros, com foto e @ quando é um amigo
+    private fun friendOf(fp: String) = host.friends.firstOrNull { it.fp == fp }
+    private fun nameOf(g: GroupStore.Group, m: GMsg): String {
+        if (m.fp == host.myFp) return "Você"
+        return friendOf(m.fp)?.name ?: g.members.firstOrNull { it.optString("fp") == m.fp }?.optString("name")?.ifEmpty { null } ?: m.author.ifEmpty { "Membro" }
+    }
+
+    private fun showDetail(g: GroupStore.Group) {
+        listPane.visibility = View.GONE; detail.visibility = View.VISIBLE
+        detail.removeAllViews()
+        val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(8), c.dp(10), c.dp(16), c.dp(10)) }
+        val back = CircleButton(c, 44, R.drawable.ic_back, Brand.INK).onTap { back() }; back.set(Brand.GLASS, stroke = Brand.GLASS_STROKE); back.contentDescription = "Voltar"
+        bar.addView(back)
+        bar.addView(c.avatar(40, g.name), LinearLayout.LayoutParams(c.dp(40), c.dp(40)).apply { marginStart = c.dp(12) })
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(12), 0, 0, 0) }
+        col.addView(c.label(g.name, 18f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        col.addView(c.label("${g.members.size} membros", 12f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
+        bar.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        detail.addView(bar)
+        // abas Conversa | Membros
+        val tabs = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
+        tabs.addView(c.chip("Conversa", tab == "chat") { tab = "chat"; showDetail(g) }, LinearLayout.LayoutParams(0, -2, 1f))
+        tabs.addView(c.chip("Membros", tab == "members") { tab = "members"; showDetail(g) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = c.dp(8) })
+        detail.addView(tabs)
+        if (tab == "chat") chatPane(g) else membersPane(g)
+    }
+
+    private fun chatPane(g: GroupStore.Group) {
+        val texts = g.textChannels
+        if (texts.isEmpty()) { detail.addView(c.emptyState(R.drawable.ic_chat, "Sem canal de texto", "Este grupo só tem canais de voz.")); return }
+        if (channelId == null || texts.none { it.optString("id") == channelId }) channelId = texts.first().optString("id")
+        if (texts.size > 1) {
+            val hs = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false }
+            val r = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
+            for (ch in texts) r.addView(c.chip("# " + ch.optString("name"), ch.optString("id") == channelId) { channelId = ch.optString("id"); showDetail(g) }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = c.dp(8) })
+            hs.addView(r); detail.addView(hs)
+        }
+        val msgs = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), c.dp(8), c.dp(14), c.dp(8)) }
+        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        sv.addView(msgs, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        val list = GroupStore.messages(channelId!!)
+        if (list.isEmpty()) msgs.addView(c.emptyState(R.drawable.ic_chat, "Nada por aqui ainda", "Escreva a primeira mensagem. Os membros que estiverem com o Briks aberto recebem na hora."))
+        var prev: GMsg? = null
+        for (m in list) { msgs.addView(bubble(g, m, prev != null && prev.fp == m.fp && m.at - prev.at < 120_000)); prev = m }
+        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(10)) }
+        val input = c.textField("Mensagem em #" + texts.first { it.optString("id") == channelId }.optString("name"), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 24f).apply { imeOptions = EditorInfo.IME_ACTION_SEND; setText(draft); setSelection(draft.length) }
+        val send = CircleButton(c, 48, R.drawable.ic_send); send.contentDescription = "Enviar"
+        fun go() { val t = input.text.toString().trim(); if (t.isEmpty()) return; draft = ""; GroupStore.sendText(g, channelId!!, t) }
+        send.set(0, tint = Brand.ON_ACCENT); send.background = c.ripple(c.gradientFill(24f).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }, 0f, oval = true)
+        send.onTap { go() }
+        input.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { go(); true } else false }
+        input.addTextChangedListener(object : android.text.TextWatcher { override fun afterTextChanged(s: android.text.Editable?) { draft = s?.toString() ?: "" }; override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}; override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {} })
+        row.addView(input, LinearLayout.LayoutParams(0, -2, 1f)); row.addView(send, LinearLayout.LayoutParams(c.dp(48), c.dp(48)).apply { marginStart = c.dp(8) })
+        detail.addView(row)
+    }
+
+    private fun bubble(g: GroupStore.Group, m: GMsg, joined: Boolean): View {
+        val mine = m.fp == host.myFp
+        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = if (mine) Gravity.END else Gravity.START }
+        if (!mine && !joined) box.addView(c.label(nameOf(g, m), 12f, Brand.DIM, medium = true).apply { setPadding(c.dp(6), 0, c.dp(6), c.dp(3)) })
+        val tv = TextView(c).apply {
+            text = m.text; textSize = sp(16f); setTextColor(if (mine) Brand.ON_ACCENT else Brand.INK); setLineSpacing(0f, 1.1f)
+            setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtMost(c.dp(420))
+            background = if (mine) android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Brand.BLUE, Brand.VIOLET)).apply {
+                cornerRadii = floatArrayOf(20f, 20f, 20f, 20f, 6f, 6f, 20f, 20f).map { it * Brand.radiusK * resources.displayMetrics.density }.toFloatArray() }
+            else c.roundedCorners(Brand.GLASS_STRONG, 20f, 20f, 20f, 6f, Brand.GLASS_STROKE)
+        }
+        box.addView(tv, LinearLayout.LayoutParams(-2, -2))
+        box.addView(c.label(hm.format(Date(m.at)), 11f, Brand.FAINT).apply { setPadding(c.dp(6), c.dp(3), c.dp(6), 0) })
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(if (joined) 3 else 10) }
+        return box
+    }
+
+    private fun membersPane(g: GroupStore.Group) {
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(12)) }
+        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        sv.addView(col, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(c.sectionTitle("Membros · ${g.members.size}"))
+        val sorted = g.members.sortedWith(compareBy({ it.optString("fp") != g.ownerFp }, { !it.optBoolean("admin") }, { it.optString("name").lowercase() }))
+        for (m in sorted) {
+            val fp = m.optString("fp"); val me = fp == host.myFp; val f = friendOf(fp)
+            val name = if (me) host.myName.ifEmpty { m.optString("name") } else f?.name ?: m.optString("name").ifEmpty { "Membro" }
+            val nick = if (me) host.myNick else f?.nick ?: ""
+            val role = when { fp == g.ownerFp -> "Dono"; m.optBoolean("admin") -> "Administrador"; else -> "" }
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); background = c.glass(18f) }
+            row.addView(c.avatar(44, name, if (me) host.myAvatarUrl else f?.avatarUrl ?: "", if (f?.online == true || me) 1 else 0))
+            val t = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
+            t.addView(c.label(name + if (me) " (você)" else "", 16f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            val sub = listOf(if (nick.isNotEmpty()) "@" + nick.removePrefix("@") else "", role).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            if (sub.isNotEmpty()) t.addView(c.label(sub, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
+            row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) })
+        }
+        if (g.voiceChannels.isNotEmpty()) { col.addView(c.sectionTitle("Canais de voz")); g.voiceChannels.forEach { col.addView(c.label("🔊  " + it.optString("name"), 15f, Brand.DIM).apply { setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(4)) }) } }
+        col.addView(c.space(h = 12))
+        col.addView(c.primaryButton("Convidar (copiar código)") { GroupStore.requestCode(g) })
+        col.addView(c.space(h = 8))
+        col.addView(c.glassButton("Sair do grupo", textColor = 0xFFFF6B6B.toInt()) { confirmLeave(g) }, LinearLayout.LayoutParams(-1, c.dp(52)))
+    }
+
+    private fun shareCode(gid: String, code: String) {
+        if (code.isEmpty()) return
+        (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Convite do Briks", code))
+        host.toast("Código do convite copiado. Cole numa mensagem; só funciona para quem está na lista de membros.")
+        try { c.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, code), "Enviar convite")) } catch (_: Exception) {}
+    }
+
+    private fun confirmLeave(g: GroupStore.Group) {
+        android.app.AlertDialog.Builder(c).setTitle("Sair de ${g.name}?").setMessage("O grupo some deste aparelho e dos outros da sua conta. Para voltar, alguém precisa convidar você de novo.")
+            .setPositiveButton("Sair") { _, _ -> openId = null; GroupStore.leave(g) }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun askCode() {
+        val et = EditText(c).apply { hint = "briks-grp1.…"; setSingleLine() }
+        android.app.AlertDialog.Builder(c).setTitle("Entrar com convite").setMessage("Cole o código de convite que você recebeu.").setView(et)
+            .setPositiveButton("Entrar") { _, _ -> val t = et.text.toString().trim(); if (t.isNotEmpty()) GroupStore.join(t) }.setNegativeButton("Cancelar", null).show()
+    }
+}

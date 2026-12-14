@@ -229,11 +229,42 @@ bool chat_in_message(app_state_t *s, const jval *j, bool history) {
     return false;
 }
 
+/* Mensagem de um canal de texto de grupo (evento group.chat do core, ou sync.apply com peer "g:<grupo>"): grava no banco local e mostra se o canal está aberto. */
+static bool group_chat_known(const app_state_t *s, const char *ch) {
+    for (int i = 0; i < s->group_count; i++) for (int k = 0; k < s->groups[i].nch; k++) if (!s->groups[i].ch[k].voice && !strcmp(s->groups[i].ch[k].id, ch)) return true;
+    return false;
+}
+void chat_group_in(app_state_t *s, const jval *j) {
+    const char *ch = json_str(j, "channel", ""), *id = json_str(j, "id", ""), *content = json_str(j, "content", "");
+    if (!id_ok(id) || !content[0] || !group_chat_known(s, ch) || !s->token[0]) return;
+    if (!strcmp(ch, s->chat_channel)) for (int i = 0; i < s->msg_count; i++) if (!strcmp(s->msgs[i].id, id)) return;
+    const jval *tv = json_get(j, "ts"); char iso[40];
+    if (tv && tv->type == J_NUM && tv->num > 0) iso_from_ms(tv->num, iso, sizeof iso); else now_iso(iso, sizeof iso);
+    const char *author = json_str(j, "author", "Membro");
+
+    if (g_in_n >= 64) return;
+    notify_chat_message(s, ch, author, content);
+    inmsg_t *m = &g_in[g_in_n++];
+    snprintf(m->channel, sizeof m->channel, "%s", ch); snprintf(m->id, sizeof m->id, "%s", id); snprintf(m->author, sizeof m->author, "%.79s", author);
+    snprintf(m->content, sizeof m->content, "%.1000s", content); snprintf(m->created, sizeof m->created, "%s", iso);
+}
+
 /* Mensagem do histórico vinda de outro aparelho da conta (sync.apply do core): vira o mesmo caminho do chat.history de um amigo.
  * A outra ponta da DM é `peer_fp` (o core guarda quem era); sem ela ou sem amigo com essa impressão digital, não dá para saber a conversa. */
 void chat_sync_apply(app_state_t *s, const jval *j) {
     const jval *m = json_get(j, "message"); if (!m) return;
-    const char *peer = json_str(j, "peer_fp", ""); if (!peer[0] || !friend_by_fp(s, peer)) return;
+    const char *peer = json_str(j, "peer_fp", "");
+    if (!strncmp(peer, "g:", 2)) {   /* mensagem de canal de grupo vinda de outro aparelho: o canal vem do próprio envelope */
+        const jval *mm = json_get(j, "message"); if (!mm) return;
+        char buf[2600]; snprintf(buf, sizeof buf, "{\"channel\":\"%.150s\",\"id\":\"%.70s\",\"author\":\"%.79s\",\"content\":\"", json_str(j, "channel_id", ""), json_str(mm, "id", ""), json_str(mm, "author", ""));
+        char e_c[2000]; json_escape(json_str(mm, "content", ""), e_c, sizeof e_c); const jval *tv0 = json_get(mm, "timestamp");
+        char tail[100]; snprintf(tail, sizeof tail, "\",\"ts\":%lld}", tv0 && tv0->type == J_NUM ? (long long)tv0->num : 0LL);
+        if (strlen(buf) + strlen(e_c) + strlen(tail) >= sizeof buf) return;
+        strcat(buf, e_c); strcat(buf, tail);
+        jval *jv = json_parse(buf); if (jv) { chat_group_in(s, jv); json_free(jv); }
+        return;
+    }
+    if (!peer[0] || !friend_by_fp(s, peer)) return;
     const bool mine = s->rtc_fp[0] && !strcmp(json_str(m, "authorPeerId", ""), s->rtc_fp);
     const jval *tv = json_get(m, "timestamp"); char num[32]; snprintf(num, sizeof num, "%lld", tv && tv->type == J_NUM ? (long long)tv->num : 0LL);
     const char *content = json_str(m, "content", ""); const size_t cap = strlen(content) * 6 + 1024;
@@ -321,6 +352,11 @@ void app_send_message(app_state_t *s) {
     s->draft[0] = 0;
     attach_set_inflight(id);
     app_begin(s, OP_MSG_SEND, "POST", path, b);
+    if (s->active_group >= 0 && s->active_group < s->group_count && core_state() == CORE_READY) {   /* canal de texto do grupo: tempo real para os membros (groupchat.rs) */
+        char gi[96], ci[200], t[1100], line[1700]; json_escape(s->groups[s->active_group].id, gi, sizeof gi); json_escape(s->chat_channel, ci, sizeof ci); json_escape(c_text, t, sizeof t);
+        snprintf(line, sizeof line, "{\"cmd\":\"group.chat.send\",\"group\":\"%s\",\"channel\":\"%s\",\"id\":\"%s\",\"text\":\"%s\"}", gi, ci, id, t);
+        core_send(line);
+    }
     /* DM: o mesmo id segue pelo canal assinado, com ou sem sala de voz. Se o amigo não está na chamada, o core abre um canal direto com ele
      * (toque na caixa de chegada dele, depois malha P2P só de DataChannel); sem ele online a mensagem espera na caixa de saída deste PC.
      * Estados da mensagem: só neste PC (check) -> enviada (chat.sent) -> entregue (chat.ack, check duplo). */

@@ -177,7 +177,7 @@ class MainActivity : Activity(), UiHost {
     }
 
     private fun presenceBye() { if (signedIn && !demo) { presenceHello("bye"); Core.send("presence.clear", JSONObject().put("device", "mobile").put("device_id", presenceDeviceId)) } }
-    override fun logout() { presenceBye(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
+    override fun logout() { GroupStore.clear(); presenceBye(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -187,6 +187,7 @@ class MainActivity : Activity(), UiHost {
         show("login")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
+        GroupStore.init(this)
         Thread {
             val err = Core.start(this)
             runOnUiThread {
@@ -256,6 +257,7 @@ class MainActivity : Activity(), UiHost {
         if (demo && e.optString("ev") in setOf("account.state", "account.profile", "friends.list", "presence.list", "net.config", "chat.message")) return   // demonstração: dados de exemplo não são trocados
         android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
         app.briks.mobile.stream.StreamHub.onEvent(e)
+        if (GroupStore.onEvent(e)) return
         when (e.optString("ev")) {
             "account.state" -> {
                 val st = e.optString("state")

@@ -23,6 +23,7 @@ mod gpuconv;
 mod friend_invite;
 mod group_sync;
 mod grouproster;
+mod groupchat;
 mod ice;
 mod atrest;
 mod history;
@@ -142,6 +143,8 @@ mod tests_sfukick;
 mod tests_sfuapps;
 #[cfg(test)]
 mod tests_sfu;
+#[cfg(test)]
+mod tests_groupchat;
 #[cfg(test)]
 mod tests_dm;
 #[cfg(test)]

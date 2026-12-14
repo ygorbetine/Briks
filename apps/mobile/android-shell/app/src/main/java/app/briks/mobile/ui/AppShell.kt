@@ -21,6 +21,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     private val rail = FrameLayout(c)
     private var land = false
     private val friends = FriendsScreen(host) { f -> openChat(f) }
+    private val groups = GroupsScreen(host)
     private val call = CallScreen(host)
     private val settings = SettingsScreen(host, { showAppearance() }, { showProfile() })
     private val profile: ProfileScreen = ProfileScreen(host) { showTab("settings") }
@@ -36,7 +37,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
 
     init {
                 view.addView(Backdrop(c), FrameLayout.LayoutParams(-1, -1))
-        for (v in listOf(friends.view, call.view, settings.view, appearance.view, profile.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(friends.view, groups.view, call.view, settings.view, appearance.view, profile.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
         column.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
         banner.background = c.ripple(c.rounded(0x3357D28B, 22f, 0x8857D28B.toInt()), 22f); banner.setPadding(c.dp(16), 0, c.dp(16), 0)
@@ -46,7 +47,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         banner.tap { showTab("call") }
         column.addView(banner, LinearLayout.LayoutParams(-1, c.dp(44)).apply { marginStart = c.dp(14); marginEnd = c.dp(14); bottomMargin = c.dp(8) })
 
-        addItem("friends", "Amigos", R.drawable.ic_people); addItem("call", "Chamada", R.drawable.ic_headset); addItem("settings", "Ajustes", R.drawable.ic_tune)
+        addItem("friends", "Amigos", R.drawable.ic_people); addItem("groups", "Grupos", R.drawable.ic_groups); addItem("call", "Chamada", R.drawable.ic_headset); addItem("settings", "Ajustes", R.drawable.ic_tune)
         column.addView(nav, LinearLayout.LayoutParams(-1, c.dp(64)).apply { marginStart = c.dp(14); marginEnd = c.dp(14); bottomMargin = c.dp(10) })
         outer.addView(rail, LinearLayout.LayoutParams(-2, -1)); rail.visibility = View.GONE
         outer.addView(column, LinearLayout.LayoutParams(0, -1, 1f))
@@ -97,11 +98,12 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     fun showTab(t: String) {
         tab = t; chatFp = null; sub = null; appearance.view.visibility = View.GONE; profile.view.visibility = View.GONE
         friends.view.visibility = if (t == "friends") View.VISIBLE else View.GONE
+        groups.view.visibility = if (t == "groups") View.VISIBLE else View.GONE
         call.view.visibility = if (t == "call") View.VISIBLE else View.GONE
         settings.view.visibility = if (t == "settings") View.VISIBLE else View.GONE
         chat.view.visibility = View.GONE
         nav.visibility = View.VISIBLE
-        if (t == "call") call.refresh(); if (t == "settings") settings.refresh(); if (t == "friends") friends.refresh()
+        if (t == "call") call.refresh(); if (t == "settings") settings.refresh(); if (t == "friends") friends.refresh(); if (t == "groups") groups.refresh()
         paintNav(); syncBanner()
     }
 
@@ -115,7 +117,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     fun closeChat() { if (chatFp == null) return; host.closeChat(); showTab("friends") }
 
     /** Botão Voltar do sistema: fecha a conversa; nas abas Chamada/Ajustes volta para Amigos. Devolve false para sair do app. */
-    fun back(): Boolean { if (sub != null) { if (sub == "appearance") appearance.saveScroll(); showTab("settings"); return true }; if (chatFp != null) { closeChat(); return true }; if (tab != "friends") { showTab("friends"); return true }; return false }
+    fun back(): Boolean { if (tab == "groups" && groups.back()) return true; if (sub != null) { if (sub == "appearance") appearance.saveScroll(); showTab("settings"); return true }; if (chatFp != null) { closeChat(); return true }; if (tab != "friends") { showTab("friends"); return true }; return false }
 
     private fun syncBanner() {
         val show = host.inRoom && tab != "call" && chatFp == null
@@ -124,7 +126,8 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     }
 
     // ----- avisos vindos do MainActivity
-    fun onFriends() { friends.refresh(); if (chatFp != null) host.friends.firstOrNull { it.fp == chatFp }?.let { chat.open(it) } }
+    fun onGroups() { groups.refresh() }
+    fun onFriends() { if (tab == "groups") groups.refresh(); friends.refresh(); if (chatFp != null) host.friends.firstOrNull { it.fp == chatFp }?.let { chat.open(it) } }
     fun onMessages(fp: String) { if (chatFp == fp) chat.refreshMessages() }
     fun onCall() { call.refresh(); syncBanner(); if (tab == "settings") settings.refresh() }
     private var pip = false

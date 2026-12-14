@@ -143,3 +143,10 @@ Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; 
 5. Modo Chamada/Transmissão: chamada abre sem exibir transmissões; Assistir só no modo Transmissão; sair da sala para a transmissão e o serviço.
 6. Os dois modos de rede (P2P e Servidor) com celular real compartilhando para o desktop e assistindo o desktop.
 7. Aparelho econômico (`Core.lowEnd`): 480p/15 fps.
+
+## Pendente no aparelho — Grupos (mobile-grupos)
+- [ ] Abrir a cópia local do desktop uma vez e conferir que os grupos aparecem na aba Grupos do celular (conta @becine).
+- [ ] Escrever no grupo pelo celular e ver no PC (e o contrário), em P2P e em SFU.
+- [ ] Entrar com convite (código `briks-grp1.…`), copiar convite, sair do grupo (some no PC também?).
+- [ ] Fechar/reabrir o app: grupos e mensagens continuam (cópia em `groups.json`).
+- [ ] Teclado fecha ao chegar mensagem? (a tela de conversa se refaz a cada mensagem)
