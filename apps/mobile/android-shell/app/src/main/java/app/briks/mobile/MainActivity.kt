@@ -4,54 +4,100 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
-import android.graphics.Typeface
 import android.os.Bundle
-import android.text.InputType
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.*
+import app.briks.mobile.ui.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** App mínimo: login, amigos, chat direto (DM) e sala de voz, tudo pelo briks-core via IPC JSON. */
-class MainActivity : Activity() {
-    private val bg = Color.parseColor("#14161c")
-    private val panel = Color.parseColor("#1e212b")
-    private val accent = Color.parseColor("#6d5ef0")
-    private val ink = Color.parseColor("#e8eaf2")
-    private val dim = Color.parseColor("#9096a8")
-
+/**
+ * App: login, amigos, chat direto (DM), sala de voz e ajustes, tudo pelo briks-core via IPC JSON.
+ * A aparência vive no pacote ui/ (AppShell e telas); aqui ficam o estado, os eventos do core e os envios (UiHost).
+ */
+class MainActivity : Activity(), UiHost {
     private lateinit var root: FrameLayout
-    private var myName = "Você"
-    private var myFp = ""
+    private var myNameV = "Você"
+    private var myFpV = ""
+    private var myAvatar = ""
     private var signedIn = false
-    private var friends = listOf<JSONObject>()
-    private var chatWith: JSONObject? = null
-    private val chats = HashMap<String, MutableList<String>>()
-    private var chatView: TextView? = null
+    private var friendList = listOf<Friend>()
+    private val onlineMap = HashMap<String, Boolean>()          // user_id -> online (evento presence.list)
+    private val chats = HashMap<String, MutableList<Msg>>()
     private var statusView: TextView? = null
-    private var friendsBox: LinearLayout? = null
-    private var inRoom = false
-    private var status = "Iniciando o core…"
-    private val log = ArrayDeque<String>()
+    private var inRoomV = false
+    private var statusV = "Iniciando o core…"
+    private val logQ = ArrayDeque<String>()
+    private var shell: AppShell? = null
+    private val peerMap = LinkedHashMap<String, Peer>()
+    private var micV = true
+    private var deafV = false
+    private var myLevelV = 0f
     private var screen = "login"
     private var loginMsg = ""
     private var sessionSent = false
     // Modo de rede da chamada: "p2p" (Direto) ou "sfu" (Servidor). Padrão P2P; o core guarda a escolha em net-mode.json.
-    private var netMode = "p2p"
-    private var sfuConfigured = true
+    private var netModeV = "p2p"
+    private var sfuConfiguredV = true
     private var joinRoomName: String? = null
     private var joinRetried = false
-    private var activeMode = ""
+    private var activeModeV = ""
+    private val mainH = android.os.Handler(android.os.Looper.getMainLooper())
+    private val presenceLoop = object : Runnable { override fun run() { if (screen == "home") Core.send("presence.friends"); mainH.postDelayed(this, 20000) } }
+
+    // ---- UiHost (leitura)
+    override val activity: Activity get() = this
+    override val myName get() = myNameV
+    override val myFp get() = myFpV
+    override val myAvatarUrl get() = myAvatar
+    override val friends get() = friendList
+    override fun messages(fp: String): List<Msg> = chats[fp] ?: emptyList()
+    override val status get() = statusV
+    override val netMode get() = netModeV
+    override val sfuConfigured get() = sfuConfiguredV
+    override val inRoom get() = inRoomV
+    override val activeMode get() = activeModeV
+    override val roomName get() = joinRoomName ?: ""
+    override val peers: List<Peer> get() = peerMap.values.toList()
+    override val myLevel get() = myLevelV
+    override val micOn get() = micV
+    override val deaf get() = deafV
+    override val log: List<String> get() = logQ.toList()
+    override val versionName: String get() = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+
+    // ---- UiHost (ações: os envios ao Core)
+    override fun openChat(f: Friend) { if (f.fp.isNotEmpty()) Core.send("dm.open", JSONObject().put("fp", f.fp).put("user_id", f.userId)); screen = "chat" }
+    override fun closeChat() { shell?.chatFp?.let { Core.send("dm.close", JSONObject().put("fp", it)) }; screen = "home" }
+    override fun sendMessage(fp: String, text: String) {
+        if (fp.isEmpty()) return
+        Core.send("chat.send", JSONObject().put("to_fp", fp).put("text", text).put("id", UUID.randomUUID().toString()))
+        chats.getOrPut(fp) { mutableListOf() }.add(Msg(true, myNameV, text))
+    }
+    override fun setNetMode(mode: String) {
+        if (inRoomV) { statusV = "Saia da sala para trocar o modo de rede"; shell?.onStatus(); return }
+        netModeV = mode; Core.send("net.mode.set", JSONObject().put("mode", mode))
+        statusV = if (mode == "sfu" && !sfuConfiguredV) "Servidor de chamadas não configurado neste app: a chamada cairá para o modo Direto (P2P)" else "Modo de rede: ${if (mode == "sfu") "Servidor (SFU)" else "Direto (P2P)"}"
+        shell?.onNet(); shell?.onStatus()
+    }
+    override fun joinRoom(room: String) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); statusV = "Permita o microfone para entrar na sala."; return }
+        joinRoomName = room; joinRetried = false; peerMap.clear()
+        Core.send("room.join", JSONObject().put("namespace", "room").put("room", room).put("net", netModeV).put("pref", 0))
+        if (!micV) Core.send("mic.set", JSONObject().put("on", false))
+        if (deafV) Core.send("deafen.set", JSONObject().put("on", true))
+        inRoomV = true; statusV = "Entrando na sala $room (${if (netModeV == "sfu") "Servidor" else "Direto"})…"
+    }
+    override fun leaveRoom() { Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
+    override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)) }
+    override fun setDeaf(on: Boolean) { deafV = on; Core.send("deafen.set", JSONObject().put("on", on)) }
+    override fun logout() { Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        window.statusBarColor = bg; window.navigationBarColor = bg
-        root = FrameLayout(this).apply { setBackgroundColor(bg) }
+        window.statusBarColor = Brand.NIGHT; window.navigationBarColor = Brand.DUSK
+        root = FrameLayout(this).apply { setBackgroundColor(Brand.NIGHT) }
         setContentView(root)
         show("login")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
@@ -59,15 +105,29 @@ class MainActivity : Activity() {
         Thread {
             val err = Core.start(this)
             runOnUiThread {
-                if (err != null) { status = err; refreshStatus() } else { status = "Core ${Core.nativeVersion()} pronto"; refreshStatus(); Core.send("account.status"); Core.send("net.status") }
+                if (err != null) { statusV = err; refreshStatus() } else { statusV = "Core ${Core.nativeVersion()} pronto"; refreshStatus(); Core.send("account.status"); Core.send("net.status") }
             }
         }.start()
+        mainH.postDelayed(presenceLoop, 20000)
+        DemoMode.maybeStart(this, intent)
     }
 
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        DemoMode.maybeStart(this, i)
+        // Retorno do navegador (app.briks.mobile://oauth-done): singleTask só traz a Activity à frente; a tela segue o estado do core.
+        if (i.data?.scheme == "app.briks.mobile") { android.util.Log.i("briks", "voltou do navegador: ${i.data}"); if (screen == "login") refreshLoginMsg() }
+    }
+    override fun onDestroy() { mainH.removeCallbacks(presenceLoop); super.onDestroy() }
+
     // ---------------------------------------------------------------- eventos do core
-    private fun note(s: String) { log.addLast(s); while (log.size > 40) log.removeFirst() }
+    private fun note(s: String) { logQ.addLast(s); while (logQ.size > 40) logQ.removeFirst() }
+    private fun applyPresence() { friendList.forEach { it.online = onlineMap[it.userId] == true } }
+
+    private var demo = false
 
     private fun handle(e: JSONObject) {
+        if (demo && e.optString("ev") in setOf("account.state", "account.profile", "friends.list", "presence.list", "net.config", "chat.message")) return   // demonstração: dados de exemplo não são trocados
         android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
         when (e.optString("ev")) {
             "account.state" -> {
@@ -75,10 +135,12 @@ class MainActivity : Activity() {
                 when (st) {
                     "signed_in" -> {
                         signedIn = true
-                        myName = e.optJSONObject("user")?.optString("display_name")?.ifEmpty { null } ?: myName
+                        val u = e.optJSONObject("user")
+                        myNameV = u?.optString("display_name")?.ifEmpty { null } ?: myNameV
+                        u?.let { if (!it.isNull("avatar_url")) myAvatar = it.optString("avatar_url") }
                         loginMsg = ""
                         Core.send("friends.list")
-                        if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myName)) }
+                        if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)) }
                         if (screen == "login") show("home")
                     }
                     "signed_out" -> { signedIn = false; if (screen != "login") show("login") else refreshStatus() }
@@ -87,7 +149,11 @@ class MainActivity : Activity() {
                 }
                 if (e.has("message") && st != "signed_in" && e.optString("message").isNotEmpty()) { loginMsg = e.optString("message"); if (screen == "login") show("login") }
             }
-            "account.profile" -> { myName = e.optString("display_name").ifEmpty { myName }; sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myName)) }
+            "account.profile" -> {
+                myNameV = e.optString("display_name").ifEmpty { myNameV }
+                if (!e.isNull("avatar_url") && e.optString("avatar_url").isNotEmpty()) myAvatar = e.optString("avatar_url")
+                sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); shell?.onFriends()
+            }
             "account.open_url" -> {
                 val u = e.optString("url")
                 try {
@@ -101,81 +167,108 @@ class MainActivity : Activity() {
                 if (screen == "login") refreshLoginMsg()
             }
             "account.notice" -> { loginMsg = e.optString("message"); note("aviso: ${loginMsg}"); if (screen == "login") show("login") }
-            "session.ready" -> { myFp = e.optString("fingerprint"); note("sessão pronta") ; refreshStatus() }
+            "session.ready" -> { myFpV = e.optString("fingerprint"); note("sessão pronta") ; refreshStatus() }
             "friends.list" -> {
                 val a = e.optJSONArray("friends") ?: JSONArray()
-                friends = (0 until a.length()).map { a.getJSONObject(it) }
-                if (screen == "home") fillFriends()
+                friendList = (0 until a.length()).map { Friend(a.getJSONObject(it)) }
+                applyPresence()
+                if (screen != "login") { shell?.onFriends(); Core.send("presence.friends") }
+            }
+            "presence.list" -> {
+                val a = e.optJSONArray("friends") ?: JSONArray()
+                for (i in 0 until a.length()) { val p = a.getJSONObject(i); onlineMap[p.optString("user_id")] = p.optBoolean("online") }
+                applyPresence(); shell?.onFriends()
             }
             "chat.message" -> {
                 val fp = e.optString("from_fp")
                 val who = e.optString("author").ifEmpty { fp.take(6) }
-                chats.getOrPut(fp) { mutableListOf() }.add("$who: ${e.optString("content")}")
-                if (screen == "chat" && chatWith?.optString("fingerprint") == fp) fillChat()
+                chats.getOrPut(fp) { mutableListOf() }.add(Msg(false, who, e.optString("content")))
+                shell?.onMessages(fp)
             }
             "dm.state" -> note("DM ${e.optString("fp").take(6)}: ${e.optString("state")}")
             "net.config" -> {
-                netMode = if (e.optString("mode") == "sfu") "sfu" else "p2p"   // "auto" do core vira o padrão P2P do app
-                sfuConfigured = e.optBoolean("configured", false)
+                netModeV = if (e.optString("mode") == "sfu") "sfu" else "p2p"   // "auto" do core vira o padrão P2P do app
+                sfuConfiguredV = e.optBoolean("configured", false)
                 if (e.optString("error").isNotEmpty()) note("rede: ${e.optString("error")}")
-                if (screen == "home") show("home")
+                shell?.onNet()
             }
             "net.auto" -> {
                 val to = if (e.optString("to") == "sfu") "Servidor" else "Direto (P2P)"
-                note("a sala já estava no modo $to: entrando nele"); status = "A sala já usa o modo $to; entrando nele…"; refreshStatus()
+                note("a sala já estava no modo $to: entrando nele"); statusV = "A sala já usa o modo $to; entrando nele…"; refreshStatus()
             }
             "net.mode" -> {
                 val m = e.optString("mode")
-                if (m == "sfu") { activeMode = "sfu"; status = "Em chamada pelo servidor (SFU): ${joinRoomName ?: ""}" }
+                if (m == "sfu") { activeModeV = "sfu"; statusV = "Em chamada pelo servidor (SFU): ${joinRoomName ?: ""}" }
                 else if (m == "p2p") {
-                    activeMode = "p2p"
-                    status = if (e.optBoolean("fallback", false)) "Servidor de chamadas indisponível: em chamada no modo Direto (P2P)" else "Em chamada no modo Direto (P2P): ${joinRoomName ?: ""}"
-                } else activeMode = ""
+                    activeModeV = "p2p"
+                    statusV = if (e.optBoolean("fallback", false)) "Servidor de chamadas indisponível: em chamada no modo Direto (P2P)" else "Em chamada no modo Direto (P2P): ${joinRoomName ?: ""}"
+                } else activeModeV = ""
                 note("modo de rede: $m — ${e.optString("reason")}${e.optString("error").let { if (it.isEmpty()) "" else " ($it)" }}")
-                refreshStatus()
+                refreshStatus(); shell?.onCall()
             }
-            "room.joining" -> { status = "Entrando na sala…"; refreshStatus() }
-            "peer", "peer.state" -> note("par: ${e.optString("name", e.optString("display_name"))} ${e.optString("state")}")
-            "speaking" -> {}
+            "room.joining" -> { statusV = "Entrando na sala…"; refreshStatus() }
+            "peer" -> {
+                val id = e.optString("peer_id"); val st = e.optString("state")
+                if (id.isNotEmpty()) { if (st == "fechado") peerMap.remove(id) else peerMap.getOrPut(id) { Peer(id) }.state = st }
+                note("par: ${e.optString("name", e.optString("display_name"))} $st"); shell?.onPeers()
+            }
+            "peer.info" -> {
+                peerMap[e.optString("peer_id")]?.let { it.fp = e.optString("fp"); it.name = e.optString("name"); shell?.onPeers() }
+            }
+            "peer.state" -> {
+                peerMap[e.optString("peer_id")]?.let {
+                    if (e.has("microphone")) it.micOff = !e.optBoolean("microphone", true)
+                    if (e.has("deafened")) it.deaf = e.optBoolean("deafened", false)
+                    shell?.onPeers()
+                }
+            }
+            "speaking" -> {
+                val l = e.optDouble("level", 0.0).toFloat(); val p = e.optString("peer")
+                if (p == "me") myLevelV = l else peerMap[p]?.level = l
+                shell?.onLevels()
+            }
+            "room.muted" -> { micV = !e.optBoolean("muted"); shell?.onCall() }
             "signaling.status" -> note("sinalização: ${e.optString("state", e.toString().take(60))}")
             "error" -> {
-                note("erro ${e.optString("where")}: ${e.optString("message")}"); status = "Erro: ${e.optString("message")}"
+                note("erro ${e.optString("where")}: ${e.optString("message")}"); statusV = "Erro: ${e.optString("message")}"
                 val r = joinRoomName
-                if (e.optString("where") == "room.join" && inRoom && netMode == "sfu" && !joinRetried && r != null) {
+                if (e.optString("where") == "room.join" && inRoomV && netModeV == "sfu" && !joinRetried && r != null) {
                     // SFU indisponível (não configurado, token recusado, servidor fora do ar): cai para P2P e diz o motivo, em vez de ficar mudo
                     joinRetried = true
-                    val why = if (!sfuConfigured) "o servidor de chamadas não está configurado neste app" else e.optString("message").removePrefix("Não foi possível entrar pelo servidor de chamadas: ")
-                    status = "Servidor de chamadas indisponível ($why). Entrando no modo Direto (P2P)…"
+                    val why = if (!sfuConfiguredV) "o servidor de chamadas não está configurado neste app" else e.optString("message").removePrefix("Não foi possível entrar pelo servidor de chamadas: ")
+                    statusV = "Servidor de chamadas indisponível ($why). Entrando no modo Direto (P2P)…"
                     Core.send("room.join", JSONObject().put("namespace", "room").put("room", r).put("net", "p2p").put("keep", true).put("pref", 0))
-                } else if (e.optString("where") == "room.join") { inRoom = false }
-                refreshStatus(); if (screen == "home") show("home")
+                } else if (e.optString("where") == "room.join") { inRoomV = false }
+                refreshStatus(); shell?.onCall()
             }
-            "core.closed" -> { status = "Core desconectado"; refreshStatus() }
+            "core.closed" -> { statusV = "Core desconectado"; refreshStatus() }
             "hello.ok", "pong" -> {}
             else -> {}
         }
-        if (screen == "home") refreshLog()
+    }
+
+    /** Só para o modo demonstração (APK de desenvolvimento): injeta dados de exemplo e abre a tela pedida. */
+    fun demoApply(f: List<Friend>, msgs: Map<String, List<Msg>>, ps: List<Peer>, room: Boolean, tab: String, chatWith: Int, me: String) {
+        myNameV = me; friendList = f; chats.clear(); msgs.forEach { (k, v) -> chats[k] = v.toMutableList() }
+        peerMap.clear(); ps.forEach { peerMap[it.id] = it }
+        inRoomV = room; joinRoomName = if (room) "sala-teste" else joinRoomName; activeModeV = if (room) netModeV else ""
+        statusV = if (room) "Em chamada no modo Direto (P2P): sala-teste" else "Core pronto"
+        demo = true; signedIn = true; screen = "home"; root.removeAllViews()
+        val sh = AppShell(this); shell = sh; root.addView(sh.view, FrameLayout.LayoutParams(-1, -1))
+        if (chatWith >= 0 && chatWith < f.size) sh.openChat(f[chatWith]) else sh.showTab(tab)
     }
 
     // ---------------------------------------------------------------- telas
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun text(s: String, size: Float = 15f, c: Int = ink, bold: Boolean = false) = TextView(this).apply { this.text = s; textSize = size; setTextColor(c); if (bold) setTypeface(null, Typeface.BOLD) }
-    private fun field(hint: String, pw: Boolean = false) = EditText(this).apply {
-        this.hint = hint; setHintTextColor(dim); setTextColor(ink); setBackgroundColor(panel); setPadding(dp(14), dp(12), dp(14), dp(12))
-        inputType = if (pw) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; setSingleLine()
-    }
-    private fun button(s: String, bgc: Int = accent, onClick: () -> Unit) = Button(this).apply { text = s; setTextColor(Color.WHITE); setBackgroundColor(bgc); isAllCaps = false; setOnClickListener { onClick() } }
-    private fun col(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(24), dp(18), dp(18)) }
-    private fun gap(h: Int = 10) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(h)) }
 
-    private fun show(name: String) {
-        screen = name; root.removeAllViews(); statusView = null; friendsBox = null; chatView = null
-        if (name != "login") { window.statusBarColor = bg; window.navigationBarColor = bg }
-        when (name) { "login" -> loginScreen(); "home" -> homeScreen(); "chat" -> chatScreen() }
+    /** "login" = tela de entrada; "home" = casca com Amigos/Chamada/Ajustes (ui/AppShell). */
+    fun show(name: String) {
+        screen = name; root.removeAllViews(); statusView = null
+        if (name == "login") { shell = null; loginScreen() }
+        else { val sh = AppShell(this); shell = sh; root.addView(sh.view, FrameLayout.LayoutParams(-1, -1)); Core.send("presence.friends") }
     }
 
-    private fun refreshStatus() { statusView?.text = status }
-    private fun refreshLog() { (root.findViewWithTag<TextView>("log"))?.text = log.joinToString("\n") }
+    private fun refreshStatus() { statusView?.text = statusV; shell?.onStatus() }
 
     private var emailOpen = false
     private var signupMode = false
@@ -189,7 +282,7 @@ class MainActivity : Activity() {
 
     // A aparência da tela vive em LoginScreen.kt; aqui ficam só a validação e os envios ao Core.
     private fun loginScreen() {
-        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, status,
+        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, statusV,
             onOAuth = { startOAuth(it) },
             onEmailOpen = { emailOpen = it },
             onSignupMode = { signupMode = it; loginMsg = "" },
@@ -223,91 +316,6 @@ class MainActivity : Activity() {
     }
     private fun refreshLoginMsg() { root.findViewWithTag<TextView>("loginmsg")?.text = loginMsg }
 
-    private fun homeScreen() {
-        val c = col()
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("Olá, $myName", 20f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("Sair", panel) { Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") })
-        c.addView(top); c.addView(gap(6))
-        statusView = text(status, 12f, dim); c.addView(statusView); c.addView(gap(10))
 
-        c.addView(text("Sala de voz", 16f, ink, true))
-        // Modo de rede: Direto (P2P) ou Servidor (SFU). Vale para a próxima entrada; a escolha fica gravada no core.
-        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun modeBtn(label: String, m: String) = button(label, if (netMode == m) accent else panel) {
-            if (inRoom) { status = "Saia da sala para trocar o modo de rede"; refreshStatus(); return@button }
-            netMode = m; Core.send("net.mode.set", JSONObject().put("mode", m))
-            status = if (m == "sfu" && !sfuConfigured) "Servidor de chamadas não configurado neste app: a chamada cairá para o modo Direto (P2P)" else "Modo de rede: $label"
-            show("home")
-        }
-        modeRow.addView(modeBtn("Direto (P2P)", "p2p"), LinearLayout.LayoutParams(0, -2, 1f)); modeRow.addView(modeBtn("Servidor (SFU)", "sfu"), LinearLayout.LayoutParams(0, -2, 1f))
-        c.addView(modeRow, LinearLayout.LayoutParams(-1, -2)); c.addView(gap(4))
-        val room = field("Nome da sala (ex.: sala-teste)"); room.setText("sala-teste")
-        c.addView(room, LinearLayout.LayoutParams(-1, -2)); c.addView(gap(6))
-        val callBtn = button(if (inRoom) "Sair da sala" else "Entrar na sala de voz") {}
-        callBtn.setOnClickListener {
-            if (!inRoom) {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return@setOnClickListener }
-                joinRoomName = room.text.toString().trim(); joinRetried = false
-                Core.send("room.join", JSONObject().put("namespace", "room").put("room", joinRoomName).put("net", netMode).put("pref", 0))
-                inRoom = true; status = "Entrando na sala ${joinRoomName} (${if (netMode == "sfu") "Servidor" else "Direto"})…"
-            } else { Core.send("room.leave"); inRoom = false; activeMode = ""; status = "Fora da chamada" }
-            callBtn.text = if (inRoom) "Sair da sala" else "Entrar na sala de voz"; refreshStatus()
-        }
-        c.addView(callBtn, LinearLayout.LayoutParams(-1, -2))
-        c.addView(gap(14)); c.addView(text("Amigos", 16f, ink, true)); c.addView(gap(4))
-        val sv = ScrollView(this); val fb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; sv.addView(fb); friendsBox = fb
-        c.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
-        val lg = text(log.joinToString("\n"), 10f, dim); lg.tag = "log"; lg.maxLines = 4; c.addView(lg)
-        root.addView(c, FrameLayout.LayoutParams(-1, -1)); fillFriends()
-    }
-
-    private fun fillFriends() {
-        val fb = friendsBox ?: return; fb.removeAllViews()
-        if (friends.isEmpty()) fb.addView(text("Nenhum amigo ainda (adicione pelo desktop).", 13f, dim))
-        for (f in friends) {
-            val name = f.optString("display_name").ifEmpty { f.optString("nick") }
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(panel); setPadding(dp(14), dp(10), dp(14), dp(10)) }
-            row.addView(text(name, 16f, ink, true)); row.addView(text("@${f.optString("nick")}  ${f.optString("status")}", 12f, dim))
-            row.setOnClickListener { chatWith = f; val fp = f.optString("fingerprint"); if (fp.isNotEmpty()) Core.send("dm.open", JSONObject().put("fp", fp).put("user_id", f.optString("user_id"))); show("chat") }
-            fb.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        }
-    }
-
-    private fun chatScreen() {
-        val f = chatWith ?: return show("home")
-        val fp = f.optString("fingerprint")
-        val c = col()
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(button("‹", panel) { Core.send("dm.close", JSONObject().put("fp", fp)); show("home") })
-        top.addView(text(" " + f.optString("display_name").ifEmpty { f.optString("nick") }, 20f, ink, true))
-        c.addView(top); c.addView(gap(8))
-        val sv = ScrollView(this); sv.tag = "sv"; val tv = text("", 15f); chatView = tv; sv.addView(tv)
-        c.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
-        val inp = field("Mensagem"); val send = button("Enviar") {}
-        send.setOnClickListener {
-            val t = inp.text.toString().trim(); if (t.isEmpty() || fp.isEmpty()) return@setOnClickListener
-            Core.send("chat.send", JSONObject().put("to_fp", fp).put("text", t).put("id", UUID.randomUUID().toString()))
-            chats.getOrPut(fp) { mutableListOf() }.add("$myName: $t"); inp.setText(""); fillChat()
-        }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bar.addView(inp, LinearLayout.LayoutParams(0, -2, 1f)); bar.addView(send)
-        c.addView(bar)
-        root.addView(c, FrameLayout.LayoutParams(-1, -1)); fillChat()
-    }
-
-    private fun fillChat() {
-        val fp = chatWith?.optString("fingerprint") ?: return
-        chatView?.text = (chats[fp] ?: emptyList<String>()).joinToString("\n\n")
-        root.findViewWithTag<ScrollView>("sv")?.post { root.findViewWithTag<ScrollView>("sv")?.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    /** Retorno do navegador (app.briks.mobile://oauth-done): singleTask só traz a Activity à frente; a tela segue o estado do core. */
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        android.util.Log.i("briks", "voltou do navegador: ${intent.data}")
-        if (screen == "login") refreshLoginMsg()
-    }
-
-    override fun onBackPressed() { if (screen == "chat") { chatWith?.let { Core.send("dm.close", JSONObject().put("fp", it.optString("fingerprint"))) }; show("home") } else super.onBackPressed() }
+    override fun onBackPressed() { if (shell?.back() != true) super.onBackPressed() }
 }
