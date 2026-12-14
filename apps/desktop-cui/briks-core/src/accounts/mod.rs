@@ -514,6 +514,7 @@ impl Accounts {
         blk(move || {
             let id = crate::identity::Identity::from_secret_b64(&secret).map_err(|_| AccountError::new("sync", "Identidade deste aparelho inválida."))?;
             let mut m = mirror.lock().unwrap();
+            m.drain_tap();
             crate::acctsync::sync_once(&*p, &tok, &id, &u.id, &mut m)
         }).await
     }

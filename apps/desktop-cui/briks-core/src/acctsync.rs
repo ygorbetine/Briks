@@ -422,6 +422,33 @@ fn apply_group(m: &mut Mirror, key: &SyncKey, bid: &str, rev: u64, deleted: bool
     }
 }
 
+// ---------- captura automática das mensagens do histórico ----------
+
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TAP: std::sync::Mutex<Vec<ChatWire>> = std::sync::Mutex::new(Vec::new());
+const TAP_MAX: usize = 5000;
+
+/// Chamada por `history::Store::add` para cada mensagem NOVA do histórico (enviada, recebida ou vinda de peer). Só guarda enquanto a
+/// sincronização está ligada (conta logada); `Mirror::drain_tap` recolhe na próxima sincronização.
+pub fn tap(m: &ChatWire) {
+    if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    let mut g = TAP.lock().unwrap();
+    if g.len() < TAP_MAX { let mut c = m.clone(); c.package = None; g.push(c); }
+}
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    if !on { TAP.lock().unwrap().clear(); }
+}
+pub fn tap_len() -> usize { TAP.lock().unwrap().len() }
+
+impl Mirror {
+    /// Move as mensagens capturadas do histórico para o espelho (sobem no próximo ciclo).
+    pub fn drain_tap(&mut self) {
+        let msgs: Vec<ChatWire> = std::mem::take(&mut *TAP.lock().unwrap());
+        for m in &msgs { self.put_message(m); }
+    }
+}
+
 // ---------- ponte assíncrona e persistência (usada pelo IPC) ----------
 
 /// Espelho compartilhado do processo (um por conta/identidade).
