@@ -1,3 +1,5 @@
+#[path = "../../../desktop-cui/briks-core/src/acctsync.rs"]
+mod acctsync;
 #[path = "../../../desktop-cui/briks-core/src/accounts/mod.rs"]
 mod accounts;
 #[path = "../../../desktop-cui/briks-core/src/aec.rs"]

@@ -391,7 +391,8 @@ impl Service {
                         let tx2 = tx.clone();
                         tokio::spawn(async move {
                             for _ in 0..300 {
-                                if let Some(u) = super::PENDING_URL.lock().unwrap().take() {
+                                let pending = super::PENDING_URL.lock().unwrap().take();
+                                if let Some(u) = pending {
                                     log::info!("login: enviando account.open_url para a Activity");
                                     let _ = tx2.send(json!({ "ev": "account.open_url", "url": u })).await;
                                     return;
