@@ -38,7 +38,7 @@ Mesmos 9 presets de `themes.c` (Violeta noite, Aurora, Pôr do sol, Oceano, Flor
 | Item | Como | Prioridade | Esforço |
 |---|---|---|---|
 | Multi-janela / tela dividida | `android:resizeableActivity="true"`, layouts adaptativos (já há largura máxima e trilho lateral) | P1 | S |
-| Picture-in-picture da chamada | `enterPictureInPictureMode` ao sair do app com a sala aberta; ações Mudo/Sair no `RemoteAction` | P1 | M |
+| Picture-in-picture da chamada | `enterPictureInPictureMode` ao sair do app com a sala aberta; ações Mudo/Sair no `RemoteAction` | P1 | M · ✅ implementado (compila; falta testar no aparelho) |
 | Bolha/overlay flutuante com controles de voz | Bubbles API (preferível, sem permissão extra) ou `SYSTEM_ALERT_WINDOW` | P2 | M |
 | Duplo painel (tablets/dobráveis) | lista de amigos + conversa lado a lado (`WindowSizeClass` ≥ 600 dp) | P1 | M |
 | Samsung DeX / freeform | só `resizeableActivity` + `configChanges` (já tem) | P2 | S |

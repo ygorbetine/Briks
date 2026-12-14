@@ -127,6 +127,13 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     fun onFriends() { friends.refresh(); if (chatFp != null) host.friends.firstOrNull { it.fp == chatFp }?.let { chat.open(it) } }
     fun onMessages(fp: String) { if (chatFp == fp) chat.refreshMessages() }
     fun onCall() { call.refresh(); syncBanner(); if (tab == "settings") settings.refresh() }
+    private var pip = false
+    /** Janela flutuante (PiP): só a sala de voz, sem barra de navegação nem faixa "Voltar à chamada". */
+    fun setPip(on: Boolean) {
+        pip = on
+        if (on) { showTab("call"); nav.visibility = View.GONE; banner.visibility = View.GONE; rail.visibility = View.GONE }
+        else { nav.visibility = View.VISIBLE; applyLandscape(land); syncBanner() }
+    }
     fun onPeers() { if (host.inRoom) call.refreshPeers() }
     fun onLevels() { if (tab == "call" && host.inRoom) call.refreshLevels() }
     fun onStatus() { friends.refresh(); if (tab == "call" && !host.inRoom) call.refresh(); if (tab == "settings") settings.refresh() }
