@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Briks"
         android:icon="@mipmap/ic_launcher"
@@ -25,5 +29,6 @@
                 <data android:scheme="app.briks.mobile" android:host="oauth-done" />
             </intent-filter>
         </activity>
+        <service android:name=".overlay.OverlayService" android:exported="false" android:foregroundServiceType="microphone" />
     </application>
 </manifest>
