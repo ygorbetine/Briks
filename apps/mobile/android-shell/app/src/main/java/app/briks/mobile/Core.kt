@@ -48,6 +48,8 @@ object Core {
             android.system.Os.setenv("BRIKS_LOW_END", if (low) "1" else "0", true)
             lowEnd = low
         } catch (_: Throwable) {}
+        // anexos recebidos: o core usa LOCALAPPDATA (inexistente no Android) e cairia em /data/local/tmp, que não é gravável
+        try { val rd = java.io.File(dir, "recebidos"); rd.mkdirs(); android.system.Os.setenv("BRIKS_RECV_DIR", rd.absolutePath, true); android.system.Os.setenv("TMPDIR", ctx.cacheDir.absolutePath, true) } catch (_: Throwable) {}
         val token = UUID.randomUUID().toString()
         val port = nativeStart(dir, token, url, key)
         if (port <= 0) return "o core não iniciou"

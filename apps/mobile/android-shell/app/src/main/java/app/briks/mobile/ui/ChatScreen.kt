@@ -24,6 +24,11 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
     private val subtitle = c.label("", 12f, Brand.DIM)
     private val input = EditText(c)
     private val send = CircleButton(c, 48, R.drawable.ic_send)
+    private val attachBtn = CircleButton(c, 44, R.drawable.ic_attach, Brand.DIM)
+    private val emojiBtn = CircleButton(c, 44, R.drawable.ic_smile, Brand.DIM)
+    private val emojiPanel = EmojiPanel(c) { e -> insertEmoji(e) }
+    private var xferPending = false
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private var friend: Friend? = null
     private val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
 
@@ -59,12 +64,35 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
             })
             setOnFocusChangeListener { _, f -> background = c.rounded(Brand.FIELD, 24f, if (f) Brand.ACCENT_LINE else Brand.FIELD_STROKE) ; if (f) scrollDown() }
         }
+        attachBtn.contentDescription = "Anexar"; attachBtn.set(0, tint = Brand.DIM); attachBtn.onTap { friend?.let { AttachKit.menu(c, it.fp) } }
+        emojiBtn.contentDescription = "Emoji"; emojiBtn.set(0, tint = Brand.DIM); emojiBtn.onTap { toggleEmoji() }
+        row.addView(attachBtn, LinearLayout.LayoutParams(c.dp(44), c.dp(48)))
+        row.addView(emojiBtn, LinearLayout.LayoutParams(c.dp(44), c.dp(48)))
         row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         send.contentDescription = "Enviar"; send.onTap { doSend() }
         row.addView(send, LinearLayout.LayoutParams(c.dp(48), c.dp(48)).apply { marginStart = c.dp(8) })
         view.addView(row)
+        emojiPanel.visibility = View.GONE
+        view.addView(emojiPanel, LinearLayout.LayoutParams(-1, c.dp(300)))
+        input.setOnClickListener { hideEmoji() }
+        Transfers.onChange = { fp -> if (fp == friend?.fp) refreshSoon() }   // anexo novo/andando: refaz a conversa sem pular a rolagem
         syncSend()
         view.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t < ob - ot) scrollDown() }   // teclado abriu: mantém a última mensagem à vista
+    }
+
+    private fun toggleEmoji() {
+        if (emojiPanel.visibility == View.VISIBLE) { hideEmoji(); (c.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(input, 0); return }
+        (c.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        emojiPanel.visibility = View.VISIBLE; emojiBtn.set(Brand.ACCENT_SOFT, tint = Brand.LINK, stroke = Brand.ACCENT_LINE); scrollDown()
+    }
+    private fun hideEmoji() { emojiPanel.visibility = View.GONE; emojiBtn.set(0, tint = Brand.DIM) }
+    private fun insertEmoji(e: String) {
+        val (t, pos) = EmojiLogic.insertAt(input.text.toString(), input.selectionStart, input.selectionEnd, e)
+        input.setText(t); input.setSelection(pos.coerceIn(0, t.length))
+    }
+    private fun refreshSoon() {
+        if (xferPending) return; xferPending = true
+        ui.postDelayed({ xferPending = false; val y = scroll.scrollY; val bottom = msgs.height - scroll.height - y < c.dp(80); refreshMessages(); if (!bottom) scroll.post { scroll.scrollTo(0, y) } }, 250)
     }
 
     private fun syncSend() {
@@ -85,23 +113,33 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
         title.text = f.name
         avatar.name = f.name; avatar.photoUrl = f.avatarUrl; avatar.presence = if (f.online) 1 else 2; avatar.mobile = f.online && f.mobile
         subtitle.text = if (f.online) (if (f.mobile) "Online no celular" else "Online") else "Offline"; subtitle.setTextColor(if (f.online) Brand.ONLINE else Brand.DIM)
-        input.setText(""); syncSend(); refreshMessages()
+        input.setText(""); syncSend(); hideEmoji(); refreshMessages()
     }
 
     fun refreshMessages() {
         val f = friend ?: return
         msgs.removeAllViews()
-        val list = host.messages(f.fp)
-        if (list.isEmpty()) {
+        val list = host.messages(f.fp); val files = Transfers.forPeer(f.fp)
+        if (list.isEmpty() && files.isEmpty()) {
             msgs.addView(c.emptyState(R.drawable.ic_chat, "Diga oi para ${f.name.split(" ").first()}", "As mensagens vão direto para o Briks dele, no computador ou no celular."))
         }
         var prev: Msg? = null
-        for (m in list) {
+        for (item in (list.map { it.at to it as Any } + files.map { it.at to it as Any }).sortedBy { it.first }.map { it.second }) {
+            if (item is Xfer) { msgs.addView(fileRow(item)); prev = null; continue }
+            val m = item as Msg
             val joined = prev != null && prev.mine == m.mine && m.at - prev.at < 120_000
             msgs.addView(bubble(m, joined))
             prev = m
         }
         scrollDown()
+    }
+
+    private fun fileRow(x: Xfer): View {
+        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = if (x.mine) Gravity.END else Gravity.START }
+        box.addView(c.attachCard(x) { refreshSoon() }, LinearLayout.LayoutParams(-2, -2))
+        box.addView(c.label(hm.format(Date(x.at)), 11f, Brand.FAINT).apply { setPadding(c.dp(6), c.dp(3), c.dp(6), 0) }, LinearLayout.LayoutParams(-2, -2))
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(10) }
+        return box
     }
 
     private fun scrollDown() { scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
@@ -110,7 +148,7 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
     private fun bubble(m: Msg, joined: Boolean): View {
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = if (m.mine) Gravity.END else Gravity.START }
         val tv = TextView(c).apply {
-            text = m.text; textSize = sp(16f); setTextColor(if (m.mine) Brand.ON_ACCENT else Brand.INK); setLineSpacing(0f, 1.1f); setTextIsSelectable(false)
+            text = m.text; textSize = sp(if (EmojiLogic.isEmojiOnly(m.text)) 34f else 16f); setTextColor(if (m.mine) Brand.ON_ACCENT else Brand.INK); setLineSpacing(0f, 1.1f); setTextIsSelectable(false)
             setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtMost(c.dp(420))
             background = if (m.mine)
                 android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Brand.BLUE, Brand.VIOLET)).apply {
