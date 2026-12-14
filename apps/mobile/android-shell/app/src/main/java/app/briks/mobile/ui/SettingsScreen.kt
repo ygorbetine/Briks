@@ -7,7 +7,7 @@ import android.widget.*
 import app.briks.mobile.R
 
 /** Ajustes: cartão do perfil, modo de rede (Direto/Servidor) em opções de rádio, diagnóstico recolhível e Sair da conta. */
-class SettingsScreen(private val host: UiHost, private val onAppearance: () -> Unit) {
+class SettingsScreen(private val host: UiHost, private val onAppearance: () -> Unit, private val onProfile: () -> Unit) {
     private val c = host.activity
     val view = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
     private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(20), c.dp(20), c.dp(20)) }
@@ -19,13 +19,15 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
         col.removeAllViews()
         col.addView(c.label("Ajustes", 24f, Brand.INK, medium = true)); col.addView(c.space(16))
 
-        // perfil
-        val prof = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(16), c.dp(16), c.dp(16), c.dp(16)); background = c.glass(20f) }
+        // perfil: foto do Briks, nome e @usuario (o código técnico fica em "Detalhes avançados")
+        val prof = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(16), c.dp(16), c.dp(12), c.dp(16)); background = c.ripple(c.glass(20f), 20f); tap { onProfile() } }
         prof.addView(c.avatar(56, host.myName, host.myAvatarUrl, 1))
         val pc = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, 0, 0) }
         pc.addView(c.label(host.myName, 18f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-        pc.addView(c.label(if (host.myFp.isNotEmpty()) "Código ${host.myFp.take(8)}" else "Conectando ao Briks…", 13f, Brand.DIM).apply { setPadding(0, c.dp(4), 0, 0) })
+        pc.addView(c.label(if (host.myNick.isNotEmpty()) "@${host.myNick}" else "Conectando ao Briks…", 15f, Brand.LINK, medium = true).apply { setPadding(0, c.dp(3), 0, 0) })
+        if (host.myStatus.isNotEmpty()) pc.addView(c.label(host.myStatus, 13f, Brand.DIM).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, c.dp(3), 0, 0) })
         prof.addView(pc, LinearLayout.LayoutParams(0, -2, 1f))
+        prof.addView(c.icon(R.drawable.ic_chevron, Brand.DIM, 22))
         col.addView(prof, LinearLayout.LayoutParams(-1, -2))
 
         // aparência
@@ -52,8 +54,9 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
         val dg = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14)); background = c.glass(18f) }
         val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tap { logOpen = !logOpen; refresh() } }
         head.addView(c.label("Estado: ${host.status}", 14f, Brand.INK).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(c.label(if (logOpen) "Ocultar" else "Detalhes", 13f, Brand.LINK, medium = true))
+        head.addView(c.label(if (logOpen) "Ocultar" else "Detalhes avançados", 13f, Brand.LINK, medium = true))
         dg.addView(head)
+        if (logOpen && host.myFp.isNotEmpty()) dg.addView(c.label("Código técnico: ${host.myFp}", 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setTextIsSelectable(true) })
         if (logOpen) dg.addView(c.label(host.log.takeLast(12).joinToString("\n").ifEmpty { "Nada registrado ainda." }, 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setLineSpacing(0f, 1.1f) })
         col.addView(dg, LinearLayout.LayoutParams(-1, -2))
 

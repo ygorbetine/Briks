@@ -22,6 +22,9 @@ class MainActivity : Activity(), UiHost {
     private var myNameV = "Você"
     private var myFpV = ""
     private var myAvatar = ""
+    private var myAvatarFile = ""
+    private var myNickV = ""
+    private val friendPhotos = HashMap<String, String>()      // user_id -> arquivo no cache do core
     private var signedIn = false
     private var friendList = listOf<Friend>()
     private val onlineMap = HashMap<String, Boolean>()          // user_id -> online (evento presence.list)
@@ -45,13 +48,16 @@ class MainActivity : Activity(), UiHost {
     private var joinRetried = false
     private var activeModeV = ""
     private val mainH = android.os.Handler(android.os.Looper.getMainLooper())
-    private val presenceLoop = object : Runnable { override fun run() { if (screen == "home") Core.send("presence.friends"); mainH.postDelayed(this, 20000) } }
+    private var loops = 0
+    private val presenceLoop = object : Runnable { override fun run() { if (screen == "home") { Core.send("presence.friends"); if (++loops % 3 == 0) Core.send("friends.list") }; mainH.postDelayed(this, 20000) } }
 
     // ---- UiHost (leitura)
     override val activity: Activity get() = this
     override val myName get() = myNameV
     override val myFp get() = myFpV
-    override val myAvatarUrl get() = myAvatar
+    override val myAvatarUrl get() = myAvatarFile.ifEmpty { myAvatar }
+    override val myNick get() = myNickV
+    override val myStatus get() = getSharedPreferences("briks_ui", MODE_PRIVATE).getString("status", "") ?: ""
     override val friends get() = friendList
     override fun messages(fp: String): List<Msg> = chats[fp] ?: emptyList()
     override val status get() = statusV
@@ -95,7 +101,7 @@ class MainActivity : Activity(), UiHost {
     override fun themeChanged() {
         Themes.save(this); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT)
         if (signedIn) Core.send("sync.state.put", JSONObject().put("key", "theme").put("value", Themes.toJson()).put("rev", Themes.prefs.rev))
-        val restore = shell?.let { if (it.sub != null) "appearance" else it.tab }
+        val restore = shell?.let { it.sub ?: it.tab }
         if (screen != "login") rebuildShell(restore) else show("login")
     }
 
@@ -108,7 +114,43 @@ class MainActivity : Activity(), UiHost {
 
     override fun onConfigurationChanged(n: android.content.res.Configuration) {
         super.onConfigurationChanged(n)
-        if (Themes.prefs.mode == "auto") { Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { if (it.sub != null) "appearance" else it.tab }) else show("login") }
+        if (Themes.prefs.mode == "auto") { Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { it.sub ?: it.tab }) else show("login") }
+    }
+
+    override fun saveName(name: String) { if (name.isNotBlank()) Core.send("account.name", JSONObject().put("name", name.trim())) }
+    override fun saveNick(nick: String) { Core.send("account.nick", JSONObject().put("nick", nick.trim().removePrefix("@"))) }
+    override fun resetPhoto() { Core.send("account.photo_reset") }
+    override fun saveStatus(text: String) {
+        val t = text.trim().take(64)
+        getSharedPreferences("briks_ui", MODE_PRIVATE).edit().putString("status", t).apply()
+        Core.send("profile.set", JSONObject().put("status", t).put("presence", ""))   // vai aos amigos que estiverem na sala (o desktop guarda o status só no aparelho)
+    }
+    override fun toast(msg: String) { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show() }
+
+    private var cameraUri: android.net.Uri? = null
+    override fun pickPhoto(camera: Boolean) {
+        try {
+            if (camera && android.os.Build.VERSION.SDK_INT >= 29) {
+                val cv = android.content.ContentValues().apply { put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "briks-perfil.jpg"); put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg") }
+                cameraUri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, cameraUri), 71)
+            } else startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 70)
+        } catch (e: Exception) { toast("Não consegui abrir a ${if (camera) "câmera" else "galeria"}.") }
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (res != RESULT_OK || (req != 70 && req != 71)) { if (req == 71) cameraUri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }; return }
+        val uri = if (req == 71) cameraUri else data?.data
+        if (uri == null) return
+        Thread {
+            try {
+                val f = java.io.File(cacheDir, "perfil-novo.img")
+                contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                if (req == 71) try { contentResolver.delete(uri, null, null) } catch (_: Exception) {}   // a foto da câmera não fica na galeria
+                Core.send("account.photo", JSONObject().put("path", f.absolutePath))
+            } catch (e: Exception) { runOnUiThread { toast("Não consegui ler a imagem.") } }
+        }.start()
     }
 
     override fun logout() { Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
@@ -158,7 +200,7 @@ class MainActivity : Activity(), UiHost {
                         myNameV = u?.optString("display_name")?.ifEmpty { null } ?: myNameV
                         u?.let { if (!it.isNull("avatar_url")) myAvatar = it.optString("avatar_url") }
                         loginMsg = ""
-                        Core.send("friends.list"); Core.send("sync.run")
+                        Core.send("friends.list"); Core.send("sync.run"); u?.optString("nick")?.takeIf { it.isNotEmpty() }?.let { myNickV = it.removePrefix("@") }
                         if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)) }
                         if (screen == "login") show("home")
                     }
@@ -169,7 +211,17 @@ class MainActivity : Activity(), UiHost {
                 }
                 if (e.has("message") && st != "signed_in" && e.optString("message").isNotEmpty()) { loginMsg = e.optString("message"); if (screen == "login") show("login") }
             }
+            "account.avatar" -> { myAvatarFile = if (e.isNull("path")) "" else e.optString("path"); shell?.onFriends(); shell?.onProfile() }
+            "friends.photos" -> {
+                val a = e.optJSONArray("photos") ?: JSONArray()
+                for (i in 0 until a.length()) { val p = a.getJSONObject(i); friendPhotos[p.optString("user_id")] = p.optString("path") }
+                friendList.forEach { it.photoPath = friendPhotos[it.userId] ?: "" }
+                shell?.onFriends()
+            }
             "account.profile" -> {
+                if (e.optString("nick").isNotEmpty()) myNickV = e.optString("nick").removePrefix("@")
+                if (e.optString("message").isNotEmpty() && screen != "login") toast(e.optString("message"))
+                shell?.onProfile()
                 myNameV = e.optString("display_name").ifEmpty { myNameV }
                 if (!e.isNull("avatar_url") && e.optString("avatar_url").isNotEmpty()) myAvatar = e.optString("avatar_url")
                 sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); shell?.onFriends()
@@ -186,11 +238,11 @@ class MainActivity : Activity(), UiHost {
                 android.util.Log.i("briks", "account.open_url tratado: $loginMsg")
                 if (screen == "login") refreshLoginMsg()
             }
-            "account.notice" -> { loginMsg = e.optString("message"); note("aviso: ${loginMsg}"); if (screen == "login") show("login") }
+            "account.notice" -> { loginMsg = e.optString("message"); note("aviso: ${loginMsg}"); if (screen == "login") show("login") else toast(loginMsg) }
             "session.ready" -> { myFpV = e.optString("fingerprint"); note("sessão pronta") ; refreshStatus() }
             "friends.list" -> {
                 val a = e.optJSONArray("friends") ?: JSONArray()
-                friendList = (0 until a.length()).map { Friend(a.getJSONObject(it)) }
+                friendList = (0 until a.length()).map { Friend(a.getJSONObject(it)).also { f -> f.photoPath = friendPhotos[f.userId] ?: "" } }
                 applyPresence()
                 if (screen != "login") { shell?.onFriends(); Core.send("presence.friends") }
             }
@@ -250,7 +302,7 @@ class MainActivity : Activity(), UiHost {
             "room.muted" -> { micV = !e.optBoolean("muted"); shell?.onCall() }
             "sync.apply" -> if (e.optString("kind") == "state" && e.optString("key") == "theme") {
                 val v = e.optJSONObject("value")
-                if (v != null && Themes.fromJson(v, requireNewer = true)) { Themes.save(this, touch = false); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { if (it.sub != null) "appearance" else it.tab }) else show("login") }
+                if (v != null && Themes.fromJson(v, requireNewer = true)) { Themes.save(this, touch = false); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { it.sub ?: it.tab }) else show("login") }
             }
             "signaling.status" -> note("sinalização: ${e.optString("state", e.toString().take(60))}")
             "error" -> {

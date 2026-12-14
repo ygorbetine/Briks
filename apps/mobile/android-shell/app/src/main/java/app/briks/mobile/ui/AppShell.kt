@@ -22,7 +22,8 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     private var land = false
     private val friends = FriendsScreen(host) { f -> openChat(f) }
     private val call = CallScreen(host)
-    private val settings = SettingsScreen(host) { showAppearance() }
+    private val settings = SettingsScreen(host, { showAppearance() }, { showProfile() })
+    private val profile: ProfileScreen = ProfileScreen(host) { showTab("settings") }
     private val appearance: AppearanceScreen = AppearanceScreen(host) { leaveAppearance() }
     var sub: String? = null; private set
     private val chat = ChatScreen(host) { closeChat() }
@@ -35,7 +36,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
 
     init {
                 view.addView(Backdrop(c), FrameLayout.LayoutParams(-1, -1))
-        for (v in listOf(friends.view, call.view, settings.view, appearance.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(friends.view, call.view, settings.view, appearance.view, profile.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
         column.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
         banner.background = c.ripple(c.rounded(0x3357D28B, 22f, 0x8857D28B.toInt()), 22f); banner.setPadding(c.dp(16), 0, c.dp(16), 0)
@@ -54,10 +55,12 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         // paisagem: a barra vira um trilho à esquerda (sobra altura para o conteúdo); tablets/paisagem: largura máxima centralizada
         view.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> val nl = (r - l) > (b - t); if (nl != land) view.post { applyLandscape(nl) } }
         applyLandscape(c.resources.displayMetrics.widthPixels > c.resources.displayMetrics.heightPixels)
-        if (restore == "appearance") { showTab("settings"); showAppearance() } else showTab(restore ?: "friends")
+        if (restore == "appearance") { showTab("settings"); showAppearance() } else if (restore == "profile") { showTab("settings"); showProfile() } else showTab(restore ?: "friends")
     }
 
     private fun leaveAppearance() { appearance.saveScroll(); showTab("settings") }
+    fun showProfile() { showTab("settings"); sub = "profile"; settings.view.visibility = View.GONE; profile.view.visibility = View.VISIBLE }
+    fun onProfile() { profile.refresh(); settings.refresh() }
     fun showAppearance() { showTab("settings"); sub = "appearance"; settings.view.visibility = View.GONE; appearance.view.visibility = View.VISIBLE }
 
     private fun addItem(id: String, text: String, icon: Int) {
@@ -92,7 +95,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     }
 
     fun showTab(t: String) {
-        tab = t; chatFp = null; sub = null; appearance.view.visibility = View.GONE
+        tab = t; chatFp = null; sub = null; appearance.view.visibility = View.GONE; profile.view.visibility = View.GONE
         friends.view.visibility = if (t == "friends") View.VISIBLE else View.GONE
         call.view.visibility = if (t == "call") View.VISIBLE else View.GONE
         settings.view.visibility = if (t == "settings") View.VISIBLE else View.GONE
@@ -112,7 +115,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     fun closeChat() { if (chatFp == null) return; host.closeChat(); showTab("friends") }
 
     /** Botão Voltar do sistema: fecha a conversa; nas abas Chamada/Ajustes volta para Amigos. Devolve false para sair do app. */
-    fun back(): Boolean { if (sub != null) { appearance.saveScroll(); showTab("settings"); return true }; if (chatFp != null) { closeChat(); return true }; if (tab != "friends") { showTab("friends"); return true }; return false }
+    fun back(): Boolean { if (sub != null) { if (sub == "appearance") appearance.saveScroll(); showTab("settings"); return true }; if (chatFp != null) { closeChat(); return true }; if (tab != "friends") { showTab("friends"); return true }; return false }
 
     private fun syncBanner() {
         val show = host.inRoom && tab != "call" && chatFp == null

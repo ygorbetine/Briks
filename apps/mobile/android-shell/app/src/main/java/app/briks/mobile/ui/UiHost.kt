@@ -10,7 +10,9 @@ class Friend(val json: JSONObject, var online: Boolean = false) {
     val nick get() = s("nick")
     val name get() = s("display_name").ifEmpty { nick.ifEmpty { "Amigo" } }
     val fp get() = s("fingerprint")
-    val avatarUrl get() = s("avatar_url")
+    /** Foto do Briks (arquivo no cache do core, de "friends.photos") tem prioridade sobre a foto do provedor de login. */
+    var photoPath = ""
+    val avatarUrl get() = photoPath.ifEmpty { s("avatar_url") }
     val statusText get() = s("status")
 }
 
@@ -30,6 +32,9 @@ interface UiHost {
     val activity: Activity
     val myName: String
     val myFp: String
+    /** @usuario escolhido no Briks (sem o "@"). */
+    val myNick: String
+    val myStatus: String
     val myAvatarUrl: String
     val friends: List<Friend>
     fun messages(fp: String): List<Msg>
@@ -55,6 +60,13 @@ interface UiHost {
     fun setMic(on: Boolean)
     fun setDeaf(on: Boolean)
     fun logout()
+    /** Perfil (mesmo da conta no desktop): nome e @usuario vão para a conta; foto vem da galeria/câmera; status é local + enviado aos amigos na sala. */
+    fun saveName(name: String)
+    fun saveNick(nick: String)
+    fun pickPhoto(camera: Boolean)
+    fun resetPhoto()
+    fun saveStatus(text: String)
+    fun toast(msg: String)
     /** Aparência mudou (Themes.prefs já atualizado): salvar, sincronizar e remontar as telas. */
     fun themeChanged()
 }
