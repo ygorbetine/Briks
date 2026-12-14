@@ -13,6 +13,7 @@ object Core {
     init { System.loadLibrary("briks_core") }
 
     @JvmStatic external fun nativeInit(context: Context)
+    @JvmStatic external fun nativeSetDataKey(key: ByteArray): Boolean
     @JvmStatic external fun nativeStart(dataDir: String, token: String, url: String?, key: String?): Int
     @JvmStatic external fun nativeVersion(): String
 
@@ -37,6 +38,7 @@ object Core {
         try { ctx.assets.open("livekit.json").use { i -> java.io.File(dir, "livekit.json").outputStream().use { o -> i.copyTo(o) } } } catch (_: Exception) {}
         // padrão do app mobile por enquanto: P2P (o usuário troca em "Modo de rede"); só grava se ainda não houver escolha
         try { val nm = java.io.File(dir, "net-mode.json"); if (!nm.exists()) nm.writeText("{\"mode\":\"p2p\"}") } catch (_: Exception) {}
+        DataKey.get(ctx)?.let { if (!nativeSetDataKey(it)) android.util.Log.e("briks", "chave de dados recusada") }
         val token = UUID.randomUUID().toString()
         val port = nativeStart(dir, token, url, key)
         if (port <= 0) return "o core não iniciou"
