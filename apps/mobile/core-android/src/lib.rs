@@ -23,7 +23,10 @@ fn start_core(data_dir: String, token: String, url: Option<String>, key: Option<
     if let (Some(u), Some(k)) = (&url, &key) { std::env::set_var("BRIKS_REALTIME_URL", u); std::env::set_var("BRIKS_REALTIME_KEY", k); }
     let (tx, rx) = std::sync::mpsc::channel::<Result<u16, String>>();
     std::thread::Builder::new().name("briks-core".into()).spawn(move || {
-        let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("briks-rt").build() {
+        let low = std::env::var_os("BRIKS_LOW_END").is_some_and(|v| v == "1");
+        let mut rtb = tokio::runtime::Builder::new_multi_thread(); rtb.enable_all();
+        if low { rtb.worker_threads(2); }
+        let rt = match rtb.thread_name("briks-rt").build() {
             Ok(r) => r, Err(e) => { let _ = tx.send(Err(e.to_string())); return; }
         };
         rt.block_on(async move {

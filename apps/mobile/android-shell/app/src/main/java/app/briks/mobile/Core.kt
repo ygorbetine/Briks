@@ -16,6 +16,7 @@ object Core {
     @JvmStatic external fun nativeStart(dataDir: String, token: String, url: String?, key: String?): Int
     @JvmStatic external fun nativeVersion(): String
 
+    @Volatile var lowEnd = false
     private var socket: Socket? = null
     private var out: OutputStreamWriter? = null
     @Volatile var onEvent: (JSONObject) -> Unit = {}
@@ -37,6 +38,14 @@ object Core {
         try { ctx.assets.open("livekit.json").use { i -> java.io.File(dir, "livekit.json").outputStream().use { o -> i.copyTo(o) } } } catch (_: Exception) {}
         // padrão do app mobile por enquanto: P2P (o usuário troca em "Modo de rede"); só grava se ainda não houver escolha
         try { val nm = java.io.File(dir, "net-mode.json"); if (!nm.exists()) nm.writeText("{\"mode\":\"p2p\"}") } catch (_: Exception) {}
+        // Modo econômico: aparelho de pouca RAM (isLowRamDevice, ou <= 3 GB / <= 4 núcleos) -> o core usa menos bitrate/CPU/threads
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            val low = am.isLowRamDevice || mi.totalMem <= 3L * 1024 * 1024 * 1024 || Runtime.getRuntime().availableProcessors() <= 4
+            android.system.Os.setenv("BRIKS_LOW_END", if (low) "1" else "0", true)
+            lowEnd = low
+        } catch (_: Throwable) {}
         val token = UUID.randomUUID().toString()
         val port = nativeStart(dir, token, url, key)
         if (port <= 0) return "o core não iniciou"

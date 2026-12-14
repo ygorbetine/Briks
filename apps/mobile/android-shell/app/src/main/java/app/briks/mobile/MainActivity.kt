@@ -248,10 +248,14 @@ class MainActivity : Activity() {
         }
         c.addView(callBtn, LinearLayout.LayoutParams(-1, -2))
         c.addView(gap(14)); c.addView(text("Amigos", 16f, ink, true)); c.addView(gap(4))
-        val sv = ScrollView(this); val fb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; sv.addView(fb); friendsBox = fb
-        c.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        // A tela toda rola (telas pequenas, 320dp, paisagem, janelas redimensionadas): a lista de amigos cresce com o conteúdo.
+        val fb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; minimumHeight = dp(120) }; friendsBox = fb
+        c.addView(fb, LinearLayout.LayoutParams(-1, -2))
         val lg = text(log.joinToString("\n"), 10f, dim); lg.tag = "log"; lg.maxLines = 4; c.addView(lg)
-        root.addView(c, FrameLayout.LayoutParams(-1, -1)); fillFriends()
+        // largura máxima em tablets/dobráveis abertos: conteúdo centralizado, sem esticar até as bordas
+        val wrap = FrameLayout(this); wrap.addView(c, FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels, dp(640)), -2, Gravity.CENTER_HORIZONTAL))
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(wrap, ViewGroup.LayoutParams(-1, -2)) }
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1)); fillFriends()
     }
 
     private fun fillFriends() {
@@ -293,6 +297,9 @@ class MainActivity : Activity() {
         chatView?.text = (chats[fp] ?: emptyList<String>()).joinToString("\n\n")
         root.findViewWithTag<ScrollView>("sv")?.post { root.findViewWithTag<ScrollView>("sv")?.fullScroll(View.FOCUS_DOWN) }
     }
+
+    // configChanges evita recriar a Activity (a sala/chamada continua); só remontamos a tela para recalcular larguras.
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); if (screen != "login") show(screen) }
 
     override fun onBackPressed() { if (screen == "chat") { chatWith?.let { Core.send("dm.close", JSONObject().put("fp", it.optString("fingerprint"))) }; show("home") } else super.onBackPressed() }
 }
