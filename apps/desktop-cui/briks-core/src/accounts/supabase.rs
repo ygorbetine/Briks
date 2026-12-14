@@ -350,16 +350,27 @@ impl AuthProvider for SupabaseProvider {
             r => r.map(|_| ()),
         }
     }
-    fn presence_beat(&self, access_token: &str, invisible: bool) -> AResult<()> {
-        self.rpc(access_token, "presence_beat", json!({ "p_invisible": invisible })).map(|_| ())
+    fn presence_beat(&self, access_token: &str, invisible: bool, device: &str, device_id: &str) -> AResult<()> {
+        let device = if device == "mobile" { "mobile" } else { "desktop" };
+        let args = json!({ "p_invisible": invisible, "p_device": device, "p_device_id": if device_id.is_empty() { device } else { device_id } });
+        match self.rpc(access_token, "presence_beat", args) {
+            // servidor sem a 0015: só o batimento antigo (uma linha por pessoa). O celular não bate aí para não apagar/mascarar o desktop da mesma conta.
+            Err(e) if e.code == "server_not_ready" => if device == "mobile" { Ok(()) } else { self.rpc(access_token, "presence_beat", json!({ "p_invisible": invisible })).map(|_| ()) },
+            r => r.map(|_| ()),
+        }
     }
     fn presence_friends(&self, access_token: &str) -> AResult<Vec<Presence>> {
         let v = self.rpc(access_token, "presence_friends", json!({}))?;
         if v.is_null() { return Ok(vec![]); }
         serde_json::from_value(v).map_err(|_| AccountError::new("server", "Resposta inesperada do servidor de contas."))
     }
-    fn presence_clear(&self, access_token: &str) -> AResult<()> {
-        self.rpc(access_token, "presence_clear", json!({})).map(|_| ())
+    fn presence_clear(&self, access_token: &str, device: &str, device_id: &str) -> AResult<()> {
+        let device = if device == "mobile" { "mobile" } else { "desktop" };
+        match self.rpc(access_token, "presence_clear", json!({ "p_device_id": if device_id.is_empty() { device } else { device_id } })) {
+            // servidor sem a 0015: o celular não tem linha própria; o desktop apaga a antiga
+            Err(e) if e.code == "server_not_ready" => if device == "mobile" { Ok(()) } else { self.rpc(access_token, "presence_clear", json!({})).map(|_| ()) },
+            r => r.map(|_| ()),
+        }
     }
     fn report_submit(&self, access_token: &str, user_id: &str, r: &super::provider::Report, evidence: Option<&[u8]>) -> AResult<()> {
         // A prova é opcional: se o envio do quadro falhar (bucket ausente, rede), a denúncia segue sem ela.

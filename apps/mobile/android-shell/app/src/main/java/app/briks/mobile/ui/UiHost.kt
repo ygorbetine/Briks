@@ -5,6 +5,8 @@ import org.json.JSONObject
 
 /** Amigo como o core o entrega em "friends.list" (user_id, nick, display_name, avatar_url, fingerprint…). */
 class Friend(val json: JSONObject, var online: Boolean = false) {
+    /** Online só pelo celular (nenhum desktop com batimento): o app mostra o ícone de celular junto à bolinha. O desktop sempre sobrepõe o celular. */
+    var mobile = false
     private fun s(k: String) = if (json.isNull(k)) "" else json.optString(k, "")
     val userId get() = s("user_id")
     val nick get() = s("nick")

@@ -28,6 +28,7 @@ class MainActivity : Activity(), UiHost {
     private var signedIn = false
     private var friendList = listOf<Friend>()
     private val onlineMap = HashMap<String, Boolean>()          // user_id -> online (evento presence.list)
+    private val mobileMap = HashMap<String, Boolean>()          // user_id -> online só pelo celular (campo "device" do presence.list; o desktop sobrepõe)
     private val chats = HashMap<String, MutableList<Msg>>()
     private var statusView: TextView? = null
     private var inRoomV = false
@@ -49,7 +50,27 @@ class MainActivity : Activity(), UiHost {
     private var activeModeV = ""
     private val mainH = android.os.Handler(android.os.Looper.getMainLooper())
     private var loops = 0
-    private val presenceLoop = object : Runnable { override fun run() { if (screen == "home") { Core.send("presence.friends"); if (++loops % 3 == 0) Core.send("friends.list") }; mainH.postDelayed(this, 20000) } }
+    // Presença (0015): este aparelho bate como "mobile" com id próprio; o servidor soma os aparelhos (PC online vence, e cair um não derruba o outro).
+    // O batimento (a cada ~60 s, TTL de 2 min no servidor) devolve a lista dos amigos. O "hello" P2P (a cada ~2 min) cobre servidor sem a 0015.
+    private val presenceDeviceId: String get() {
+        val p = getSharedPreferences("briks_ui", MODE_PRIVATE)
+        return p.getString("presence_device_id", null) ?: ("m-" + java.util.UUID.randomUUID().toString().take(12)).also { p.edit().putString("presence_device_id", it).apply() }
+    }
+    private fun presenceBeat() { if (signedIn && !demo) Core.send("presence.beat", JSONObject().put("invisible", false).put("device", "mobile").put("device_id", presenceDeviceId)) }
+    private fun presenceHello(kind: String) {
+        if (!signedIn || demo || friendList.isEmpty()) return
+        val ids = JSONArray(); friendList.forEach { if (it.userId.isNotEmpty()) ids.put(it.userId) }
+        Core.send("presence.hello", JSONObject().put("kind", kind).put("ack", false).put("device", "mobile").put("friends", ids))
+    }
+    private val presenceLoop = object : Runnable { override fun run() {
+        if (signedIn && !demo) {
+            val n = ++loops
+            if (n % 3 == 1) presenceBeat() else if (screen == "home") Core.send("presence.friends")
+            if (n % 3 == 0 && screen == "home") Core.send("friends.list")
+            if (n % 6 == 1) presenceHello("hi")
+        }
+        mainH.postDelayed(this, 20000)
+    } }
 
     // ---- UiHost (leitura)
     override val activity: Activity get() = this
@@ -153,7 +174,8 @@ class MainActivity : Activity(), UiHost {
         }.start()
     }
 
-    override fun logout() { Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
+    private fun presenceBye() { if (signedIn && !demo) { presenceHello("bye"); Core.send("presence.clear", JSONObject().put("device", "mobile").put("device_id", presenceDeviceId)) } }
+    override fun logout() { presenceBye(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -213,11 +235,11 @@ class MainActivity : Activity(), UiHost {
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED) else registerReceiver(pipReceiver, f)
     }
     override fun onStop() { try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}; super.onStop() }
-    override fun onDestroy() { mainH.removeCallbacks(presenceLoop); super.onDestroy() }
+    override fun onDestroy() { mainH.removeCallbacks(presenceLoop); if (isFinishing) presenceBye(); super.onDestroy() }
 
     // ---------------------------------------------------------------- eventos do core
     private fun note(s: String) { logQ.addLast(s); while (logQ.size > 40) logQ.removeFirst() }
-    private fun applyPresence() { friendList.forEach { it.online = onlineMap[it.userId] == true } }
+    private fun applyPresence() { friendList.forEach { it.online = onlineMap[it.userId] == true; it.mobile = it.online && mobileMap[it.userId] == true } }
 
     private var demo = false
 
@@ -234,7 +256,7 @@ class MainActivity : Activity(), UiHost {
                         myNameV = u?.optString("display_name")?.ifEmpty { null } ?: myNameV
                         u?.let { if (!it.isNull("avatar_url")) myAvatar = it.optString("avatar_url") }
                         loginMsg = ""
-                        Core.send("friends.list"); Core.send("sync.run"); u?.optString("nick")?.takeIf { it.isNotEmpty() }?.let { myNickV = it.removePrefix("@") }
+                        Core.send("friends.list"); Core.send("sync.run"); presenceBeat(); u?.optString("nick")?.takeIf { it.isNotEmpty() }?.let { myNickV = it.removePrefix("@") }
                         if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)) }
                         if (screen == "login") show("home")
                     }
@@ -276,13 +298,17 @@ class MainActivity : Activity(), UiHost {
             "session.ready" -> { myFpV = e.optString("fingerprint"); note("sessão pronta") ; refreshStatus() }
             "friends.list" -> {
                 val a = e.optJSONArray("friends") ?: JSONArray()
+                val first = friendList.isEmpty()
                 friendList = (0 until a.length()).map { Friend(a.getJSONObject(it)).also { f -> f.photoPath = friendPhotos[f.userId] ?: "" } }
                 applyPresence()
+                if (first && friendList.isNotEmpty()) presenceHello("hi")   // primeira lista: me anuncio aos amigos já
                 if (screen != "login") { shell?.onFriends(); Core.send("presence.friends") }
             }
             "presence.list" -> {
                 val a = e.optJSONArray("friends") ?: JSONArray()
-                for (i in 0 until a.length()) { val p = a.getJSONObject(i); onlineMap[p.optString("user_id")] = p.optBoolean("online") }
+                // quem não veio na lista (invisível, bloqueou, saiu) deixa de ser online; "device" ausente (servidor sem a 0015 ou cliente antigo) = desktop
+                onlineMap.clear(); mobileMap.clear()
+                for (i in 0 until a.length()) { val p = a.getJSONObject(i); val id = p.optString("user_id"); onlineMap[id] = p.optBoolean("online"); mobileMap[id] = p.optString("device") == "mobile" }
                 applyPresence(); shell?.onFriends()
             }
             "chat.message" -> {

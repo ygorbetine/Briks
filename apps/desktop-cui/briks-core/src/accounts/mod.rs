@@ -473,20 +473,21 @@ impl Accounts {
         let (p, ttl) = (self.provider.clone(), ttl_seconds.min(7 * 24 * 3600));
         blk(move || p.set_status(&tok, &status, &emoji, ttl)).await
     }
-    pub async fn presence_beat(&self, invisible: bool) -> AResult<()> {
+    /// `device` = "desktop" | "mobile"; `device_id` identifica o aparelho (vazio = um por tipo). Cada aparelho tem o seu batimento (0015).
+    pub async fn presence_beat(&self, invisible: bool, device: &str, device_id: &str) -> AResult<()> {
         let tok = self.access_token().await?;
-        let p = self.provider.clone();
-        blk(move || p.presence_beat(&tok, invisible)).await
+        let (p, d, id) = (self.provider.clone(), device.to_string(), device_id.to_string());
+        blk(move || p.presence_beat(&tok, invisible, &d, &id)).await
     }
     pub async fn presence_friends(&self) -> AResult<Vec<Presence>> {
         let tok = self.access_token().await?;
         let p = self.provider.clone();
         blk(move || p.presence_friends(&tok)).await
     }
-    pub async fn presence_clear(&self) -> AResult<()> {
+    pub async fn presence_clear(&self, device: &str, device_id: &str) -> AResult<()> {
         let tok = self.access_token().await?;
-        let p = self.provider.clone();
-        blk(move || p.presence_clear(&tok)).await
+        let (p, d, id) = (self.provider.clone(), device.to_string(), device_id.to_string());
+        blk(move || p.presence_clear(&tok, &d, &id)).await
     }
     /// Denuncia alguém da chamada (migração 0013), com um quadro da transmissão como prova quando houver.
     pub async fn report_submit(&self, report: provider::Report, evidence: Option<Vec<u8>>) -> AResult<()> {
