@@ -1,0 +1,89 @@
+package app.briks.mobile.ui
+
+import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import app.briks.mobile.R
+import java.text.Normalizer
+
+/** Lista de amigos: cabeçalho com você e o estado do app, busca, "Online" e "Offline" em cartões de vidro. */
+class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Unit) {
+    private val c = host.activity
+    val view: LinearLayout = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val sub: TextView
+    private val me: AvatarView
+    private val hello: TextView
+    private var query = ""
+
+    init {
+        val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(20), c.dp(16), c.dp(20), c.dp(12)) }
+        me = c.avatar(46, host.myName, host.myAvatarUrl)
+        head.addView(me)
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, 0, 0) }
+        hello = c.label("", 22f, Brand.INK, medium = true).also { col.addView(it) }
+        sub = c.label("", 13f, Brand.DIM).apply { setPadding(0, c.dp(4), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { col.addView(it) }
+        head.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        view.addView(head)
+
+        val search = FrameLayout(c).apply { background = c.rounded(Brand.FIELD, 16f, 0x26FFFFFF) }
+        val et = EditText(c).apply {
+            hint = "Buscar amigos"; setHintTextColor(0x88A4ABD6.toInt()); setTextColor(Brand.INK); textSize = 15f; setSingleLine(); background = null
+            setPadding(c.dp(48), c.dp(12), c.dp(16), c.dp(12))
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { query = norm(s?.toString() ?: ""); fill() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+            })
+        }
+        search.addView(et, FrameLayout.LayoutParams(-1, -2))
+        search.addView(ImageView(c).apply { setImageResource(R.drawable.ic_search); setColorFilter(Brand.DIM) }, FrameLayout.LayoutParams(c.dp(22), c.dp(22), Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = c.dp(16) })
+        view.addView(search, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16) })
+
+        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
+        sv.addView(list, ViewGroupLP.match())
+        view.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        refresh()
+    }
+
+    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
+    fun refresh() {
+        hello.text = "Olá, ${host.myName.trim().split(" ").firstOrNull().orEmpty().ifEmpty { "você" }}"
+        me.name = host.myName; me.photoUrl = host.myAvatarUrl; me.presence = 1
+        sub.text = host.status
+        fill()
+    }
+
+    private fun fill() {
+        list.removeAllViews()
+        val all = host.friends
+        if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_people, "Nenhum amigo por aqui ainda", "Adicione amigos pelo Briks no computador. Eles aparecem aqui na hora.")); return }
+        val shown = all.filter { query.isEmpty() || norm(it.name).contains(query) || norm(it.nick).contains(query) }
+        if (shown.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_search, "Ninguém com esse nome", "Confira a grafia ou busque pelo @ do amigo.")); return }
+        val on = shown.filter { it.online }.sortedBy { it.name.lowercase() }
+        val off = shown.filter { !it.online }.sortedBy { it.name.lowercase() }
+        if (on.isNotEmpty()) { list.addView(c.sectionTitle("Online · ${on.size}")); on.forEach { list.addView(card(it)) } }
+        if (off.isNotEmpty()) { list.addView(c.sectionTitle("Offline · ${off.size}")); off.forEach { list.addView(card(it)) } }
+    }
+
+    private fun card(f: Friend): View {
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12))
+            background = c.ripple(c.glass(18f), 18f); tap { onOpen(f) }
+        }
+        row.addView(c.avatar(48, f.name, f.avatarUrl, if (f.online) 1 else 2).also { it.dimmed = !f.online })
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
+        col.addView(c.label(f.name, 16f, if (f.online) Brand.INK else 0xCCF2F4FF.toInt(), medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        val line = buildString { if (f.nick.isNotEmpty()) append("@${f.nick}"); if (f.statusText.isNotEmpty()) { if (isNotEmpty()) append("  ·  "); append(f.statusText) } }
+        if (line.isNotEmpty()) col.addView(c.label(line, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(c.icon(R.drawable.ic_chat, Brand.DIM, 22))
+        return row.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) } }
+    }
+}
+
+object ViewGroupLP { fun match() = android.view.ViewGroup.LayoutParams(-1, -2) }
