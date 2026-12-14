@@ -78,3 +78,15 @@ Build testado: `briks-mobile` em 629754f (login nativo Google + redesign + temas
 
 ### Cuidados
 - Notificações do celular (WhatsApp etc.) aparecem nos prints: antes de compartilhar prints, conferir. O print da sala SFU foi apagado por conter notificação de terceiros.
+
+### Atualização final (build `ca11a3f`, 3 ABIs, só PC; o celular foi desconectado)
+Mesclados em `briks-mobile`: mobile-google-signin (login nativo), mobile-ui-login (halo), mobile-compat (3 ABIs, insets/rolagem, modo econômico) e mobile-ui-app (telas pós-login, temas, perfil/@usuario, PiP da chamada). Manifest: `singleTask` + `configChanges` do compat + `supportsPictureInPicture`. Testes do core no host: `cargo test accounts::` = 54 ok, 0 falhas.
+
+NADA abaixo foi testado em aparelho (considerar NÃO testado, mesmo que sessões tenham dito o contrário):
+- Login pelo navegador (Google/Discord) e painel nativo do Google no build final (o navegador foi testado só até `629754f`, só arm64).
+- Telas novas: perfil/@usuario/Copiar/troca de foto (galeria/câmera), temas e Ajustes > Aparência (12 presets, claro/escuro/auto), amigos no tema claro.
+- PiP da chamada (janelinha com Mutar/Sair ao sair do app com a sala aberta).
+- 32 bits (armeabi-v7a), Android 7, x86_64, tablets/dobráveis, rotação, wm size/density, modo econômico.
+- SFU e áudio com 2 clientes; mudo/ensurdecer; DM real; presença própria.
+- Sincronização entre dispositivos (conta, grupos, tema).
+- Cliente Android do Google com SHA-1 da chave de release; serviço em primeiro plano; transmissão de tela.
