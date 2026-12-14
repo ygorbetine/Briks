@@ -104,3 +104,10 @@ Nao exercitado: DM de ida e volta, presenca de terceiros, emoji/anexos (todos os
 ### Celular desconectado (2026-12-14, ~19:30)
 O usuario retirou o celular. Estado deixado: app.briks.mobile (build 3b167d1, arm64) instalado, fechado, logado, modo de rede P2P, tema Becine. Sem adb daqui em diante ate o usuario avisar.
 Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assistir tela (mobile-stream), chat/voz avancados, overlay, presenca com icone de celular (mobile-presenca; migration 0015 NAO aplicada no Supabase), DM e presenca de terceiros com amigo online, Mutar/Sair no PiP, sala com 2 clientes, 32 bits, login nativo no build final, sync entre dispositivos.
+
+## Pendente no aparelho — Grupos (mobile-grupos)
+- [ ] Abrir a cópia local do desktop uma vez e conferir que os grupos aparecem na aba Grupos do celular (conta @becine).
+- [ ] Escrever no grupo pelo celular e ver no PC (e o contrário), em P2P e em SFU.
+- [ ] Entrar com convite (código `briks-grp1.…`), copiar convite, sair do grupo (some no PC também?).
+- [ ] Fechar/reabrir o app: grupos e mensagens continuam (cópia em `groups.json`).
+- [ ] Teclado fecha ao chegar mensagem? (a tela de conversa se refaz a cada mensagem)

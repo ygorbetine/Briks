@@ -25,7 +25,7 @@ class GroupsScreen(private val host: UiHost) {
     private val detail = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     private var openId: String? = null
     private var channelId: String? = null
-    private var tab = "chat"   // chat | members
+    var tab = "chat"   // chat | members
     private val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
     private var draft = ""
     val isOpen get() = openId != null

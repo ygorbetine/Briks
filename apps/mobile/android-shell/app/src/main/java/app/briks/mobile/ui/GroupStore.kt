@@ -25,6 +25,10 @@ object GroupStore {
         val voiceChannels get() = channels.filter { it.optString("kind") == "voice" }
     }
 
+    /** Envio ao core; os testes no PC trocam por um que não faz nada. */
+    @Volatile var sender: (String, JSONObject) -> Unit = { c, j -> Core.send(c, j) }
+    private fun send(cmd: String, j: JSONObject) = sender(cmd, j)
+
     private val groups = LinkedHashMap<String, Group>()
     private val msgs = HashMap<String, MutableList<GMsg>>()
     private var dir: File? = null
@@ -50,11 +54,11 @@ object GroupStore {
     @Synchronized private fun saveMsgs() { try { val o = JSONObject(); for ((k, v) in msgs) o.put(k, JSONArray(v.takeLast(300).map { JSONObject().put("id", it.id).put("fp", it.fp).put("author", it.author).put("text", it.text).put("at", it.at) })); File(dir ?: return, "groups-msgs.json").writeText(o.toString()) } catch (_: Exception) {} }
 
     /** Conta trocada ou saiu: nada de grupo do usuário anterior. */
-    @Synchronized fun clear() { for (g in groups.values) Core.send("group.chat.unwatch", JSONObject().put("group", g.id)); groups.clear(); msgs.clear(); watching = false; saveGroups(); saveMsgs() }
+    @Synchronized fun clear() { for (g in groups.values) send("group.chat.unwatch", JSONObject().put("group", g.id)); groups.clear(); msgs.clear(); watching = false; saveGroups(); saveMsgs() }
 
     fun watch(g: Group) {
         if (myFp.isEmpty()) return
-        Core.send("group.chat.watch", JSONObject().put("group", g.id).put("members", JSONArray(g.members.map { it.optString("fp") })))
+        send("group.chat.watch", JSONObject().put("group", g.id).put("members", JSONArray(g.members.map { it.optString("fp") })))
     }
     fun watchAll() { if (myFp.isEmpty()) return; watching = true; all().take(8).forEach { watch(it) } }
 
@@ -67,19 +71,19 @@ object GroupStore {
     fun sendText(g: Group, channel: String, text: String) {
         val id = java.util.UUID.randomUUID().toString()
         addMessage(channel, GMsg(id, myFp, "", text, System.currentTimeMillis()))
-        Core.send("group.chat.send", JSONObject().put("group", g.id).put("channel", channel).put("id", id).put("text", text))
+        send("group.chat.send", JSONObject().put("group", g.id).put("channel", channel).put("id", id).put("text", text))
         onChange()
     }
 
     fun leave(g: Group) {
-        Core.send("sync.group.delete", JSONObject().put("group_id", g.id)); Core.send("group.chat.unwatch", JSONObject().put("group", g.id))
+        send("sync.group.delete", JSONObject().put("group_id", g.id)); send("group.chat.unwatch", JSONObject().put("group", g.id))
         synchronized(this) { groups.remove(g.id); g.channels.forEach { msgs.remove(it.optString("id")) }; saveGroups(); saveMsgs() }
         onChange()
     }
 
     /** Entrar com o código de convite (`briks-grp1.…`): o core confere assinatura e se o convite é para este aparelho. */
-    fun join(code: String) { Core.send("group.verify", JSONObject().put("code", code.trim()).put("tag", "join")) }
-    fun requestCode(g: Group) { Core.send("group.code", JSONObject().put("snapshot", g.snap)) }
+    fun join(code: String) { send("group.verify", JSONObject().put("code", code.trim()).put("tag", "join")) }
+    fun requestCode(g: Group) { send("group.code", JSONObject().put("snapshot", g.snap)) }
     @Volatile var onCode: (String, String) -> Unit = { _, _ -> }
 
     private fun accept(snap: JSONObject, announce: Boolean) {
@@ -96,7 +100,7 @@ object GroupStore {
             "session.ready" -> { myFp = e.optString("fingerprint"); watchAll(); onChange(); return true }
             "sync.apply" -> when (e.optString("kind")) {
                 "group" -> { e.optJSONObject("snapshot")?.let { accept(it, false) }; return true }
-                "group_removed" -> { val id = e.optString("group_id"); synchronized(this) { groups.remove(id); saveGroups() }; Core.send("group.chat.unwatch", JSONObject().put("group", id)); onChange(); return true }
+                "group_removed" -> { val id = e.optString("group_id"); synchronized(this) { groups.remove(id); saveGroups() }; send("group.chat.unwatch", JSONObject().put("group", id)); onChange(); return true }
                 "message" -> {
                     if (!e.optString("peer_fp").startsWith("g:")) return false
                     val m = e.optJSONObject("message") ?: return true
@@ -112,7 +116,7 @@ object GroupStore {
                         if (!e.optBoolean("ok")) { onNotice(e.optString("message").ifEmpty { "Convite inválido." }); return true }
                         val sn = e.optJSONObject("snapshot") ?: return true
                         if (e.optString("decision") == "removed") { onNotice("Esse convite remove você do grupo."); return true }
-                        accept(sn, true); Core.send("sync.group.put", JSONObject().put("snapshot", sn)); return true
+                        accept(sn, true); send("sync.group.put", JSONObject().put("snapshot", sn)); return true
                     }
                     "code" -> { if (e.optBoolean("ok")) onCode(e.optString("group_id"), e.optString("code")) else onNotice(e.optString("message").ifEmpty { "Não foi possível gerar o convite." }); return true }
                 }
