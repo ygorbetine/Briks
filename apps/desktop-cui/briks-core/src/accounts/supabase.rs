@@ -20,12 +20,21 @@ fn now() -> u64 {
 
 impl SupabaseProvider {
     pub fn new(url: &str, anon_key: &str) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(20)).redirects(0).build();
+        let b = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(20)).redirects(0);
+        // Android: o app passa a maior parte do tempo em segundo plano (o login sai para o navegador) e o sistema derruba as conexões
+        // ociosas ("Software caused connection abort", os error 103). Sem reaproveitar conexão, cada chamada abre a sua.
+        #[cfg(target_os = "android")]
+        let b = b.max_idle_connections(0).max_idle_connections_per_host(0);
+        let agent = b.build();
         SupabaseProvider { base: url.trim().trim_end_matches('/').to_string(), key: anon_key.trim().to_string(), agent }
     }
 
     fn call(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
-        if crate::netmode::deny_url(&self.base).is_some() { return Err(AccountError::network()); }
+        if crate::netmode::deny_url(&self.base).is_some() {
+            #[cfg(target_os = "android")]
+            log::error!("supabase: bloqueado por netmode::deny_url");
+            return Err(AccountError::network());
+        }
         let req = self.agent.request(method, &format!("{}{}", self.base, path))
             .set("apikey", &self.key)
             .set("Authorization", &format!("Bearer {}", bearer.unwrap_or(&self.key)))
@@ -44,6 +53,8 @@ impl SupabaseProvider {
                 Err(map_error(status, &serde_json::from_str::<Value>(&text).unwrap_or(Value::Null)))
             }
             Err(ureq::Error::Transport(t)) => {
+                #[cfg(target_os = "android")]
+                log::error!("supabase: falha de transporte em {} {}: {}", method, path.split('?').next().unwrap_or(""), t);
                 // sem o texto técnico (pode conter o endereço): só a diferença entre "demorou" e "sem conexão"
                 let slow = t.to_string().to_lowercase().contains("timed out") || t.to_string().to_lowercase().contains("timeout");
                 Err(if slow { AccountError::new("timeout", "O servidor de contas demorou demais para responder. Tente de novo em instantes.") } else { AccountError::network() })

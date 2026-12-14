@@ -16,6 +16,7 @@ static RUNNING: OnceLock<Running> = OnceLock::new();
 fn start_core(data_dir: String, token: String, url: Option<String>, key: Option<String>) -> Result<u16, String> {
     if let Some(r) = RUNNING.get() { return Ok(r.port); }
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("briks-core"));
+    std::panic::set_hook(Box::new(|i| log::error!("PANIC no core: {i}")));
     std::env::set_var("BRIKS_CORE_DATA", &data_dir);
     std::env::set_var("BRIKS_CORE_TOKEN", &token);
     std::env::set_var("HOME", &data_dir);

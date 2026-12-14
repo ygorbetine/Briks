@@ -53,11 +53,13 @@ class LoginScreen(
     private val msgView: TextView
     private lateinit var column: LinearLayout
     private lateinit var scroll: ScrollView
+    private lateinit var logo: ImageView
+    private lateinit var backdrop: Backdrop
 
     init {
         a.window.statusBarColor = NIGHT; a.window.navigationBarColor = DUSK
         val root = FrameLayout(a)
-        root.addView(Backdrop(a), FrameLayout.LayoutParams(-1, -1))
+        backdrop = Backdrop(a); root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
         scroll = ScrollView(a).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = false }
         column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), dp(16), dp(24), dp(16)) }
         scroll.addView(column, ViewGroup.LayoutParams(-1, -2))
@@ -102,6 +104,15 @@ class LoginScreen(
         statusView = TextView(a).apply { text = status; textSize = 11f; setTextColor(0x77A4ABD6); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) }
         column.addView(statusView)
         view = root
+        // O halo do logo é desenhado no fundo da tela inteira (não numa caixa), seguindo a posição real do logo:
+        // assim nada o recorta, nem rolagem, teclado ou barra de status.
+        val loc = IntArray(2); val rloc = IntArray(2)
+        val follow = {
+            logo.getLocationInWindow(loc); root.getLocationInWindow(rloc)
+            backdrop.setGlow(loc[0] - rloc[0] + logo.width / 2f, loc[1] - rloc[1] + logo.height / 2f, dpf(190f))
+        }
+        root.viewTreeObserver.addOnGlobalLayoutListener { follow() }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> follow() }
         // Limita a largura em telas largas/tablets sem perder o centro
         column.post { if (column.width > maxW + dp(48)) column.setPadding((column.width - maxW) / 2, dp(16), (column.width - maxW) / 2, dp(16)) }
     }
@@ -114,11 +125,8 @@ class LoginScreen(
 
     private fun brand(): View {
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val stage = FrameLayout(a)
-        stage.addView(Glow(a), FrameLayout.LayoutParams(dp(340), dp(260), Gravity.CENTER))
-        stage.addView(ImageView(a).apply { setImageResource(R.drawable.briks_logo); contentDescription = "Briks"; scaleType = ImageView.ScaleType.FIT_CENTER },
-            FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
-        box.addView(stage, LinearLayout.LayoutParams(dp(340), dp(260)).apply { topMargin = -dp(40); bottomMargin = -dp(62) })
+        logo = ImageView(a).apply { setImageResource(R.drawable.briks_logo); contentDescription = "Briks"; scaleType = ImageView.ScaleType.FIT_CENTER }
+        box.addView(logo, LinearLayout.LayoutParams(dp(132), dp(132)).apply { bottomMargin = dp(14) })
         box.addView(TextView(a).apply {
             text = "Briks"; textSize = 38f; setTextColor(INK); typeface = Typeface.create("sans-serif-black", Typeface.NORMAL); letterSpacing = 0.01f; gravity = Gravity.CENTER
             setShadowLayer(dpf(18f), 0f, 0f, 0x883B82F6.toInt())
@@ -199,9 +207,11 @@ class LoginScreen(
     }
 
     // ------------------------------------------------------------ fundo
-    /** Fundo: gradiente vertical noite→índigo→crepúsculo com brilho azul no alto e roxo embaixo à direita. */
+    /** Fundo: gradiente noite→índigo→crepúsculo, brilho azul no alto, roxo embaixo à direita e o halo do logo (que desvanece até 0 antes de qualquer borda). */
     private class Backdrop(c: Context) : View(c) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var gx = 0f; private var gy = 0f; private var gr = 0f
+        fun setGlow(x: Float, y: Float, r: Float) { if (x != gx || y != gy || r != gr) { gx = x; gy = y; gr = r; invalidate() } }
         override fun onDraw(cv: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(NIGHT, INDIGO, DUSK), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
@@ -210,16 +220,12 @@ class LoginScreen(
             cv.drawRect(0f, 0f, w, h, p)
             p.shader = RadialGradient(w * 0.95f, h * 0.95f, w * 1.1f, intArrayOf(0x668B5CF6, 0x00000000), null, Shader.TileMode.CLAMP)
             cv.drawRect(0f, 0f, w, h, p)
-        }
-    }
-
-    /** Brilho suave atrás do logo; termina em transparente antes da borda, então não há contorno quadrado. */
-    private class Glow(c: Context) : View(c) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(cv: Canvas) {
-            val r = minOf(width, height) / 2f
-            p.shader = RadialGradient(width / 2f, height / 2f, r, intArrayOf(0x883B82F6.toInt(), 0x448B5CF6, 0x00000000), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-            cv.drawCircle(width / 2f, height / 2f, r, p)
+            if (gr > 0f) {
+                // raio limitado à distância até as bordas do alto/laterais: o halo chega a transparente antes de tocá-las
+                val r = minOf(gr, gy.coerceAtLeast(1f), gx.coerceAtLeast(1f), (w - gx).coerceAtLeast(1f))
+                p.shader = RadialGradient(gx, gy, r, intArrayOf(0x883B82F6.toInt(), 0x448B5CF6, 0x00000000), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+                cv.drawCircle(gx, gy, r, p)
+            }
         }
     }
 }
