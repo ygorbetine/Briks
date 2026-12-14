@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private fun note(s: String) { log.addLast(s); while (log.size > 40) log.removeFirst() }
 
     private fun handle(e: JSONObject) {
+        android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
         when (e.optString("ev")) {
             "account.state" -> {
                 val st = e.optString("state")

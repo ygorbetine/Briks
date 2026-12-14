@@ -58,12 +58,15 @@ object Core {
         return null
     }
 
-    @Synchronized
+    // O socket nunca pode ser escrito na thread principal (NetworkOnMainThreadException, engolida em silêncio): todo envio passa por uma thread só.
+    private val sender = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "briks-ipc-out") }
+
     fun send(cmd: String, extra: JSONObject = JSONObject()) {
-        val w = out ?: return
-        try {
-            extra.put("cmd", cmd)
-            w.write(extra.toString()); w.write("\n"); w.flush()
-        } catch (_: Exception) {}
+        val line = try { extra.put("cmd", cmd); extra.toString() + "\n" } catch (_: Exception) { return }
+        android.util.Log.i("briks", "comando ao core: $cmd")
+        sender.execute {
+            val w = out ?: return@execute
+            try { w.write(line); w.flush() } catch (e: Exception) { android.util.Log.e("briks", "falha ao enviar $cmd", e) }
+        }
     }
 }

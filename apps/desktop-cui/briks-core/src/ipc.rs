@@ -297,12 +297,16 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
     let mut fp_ident: std::collections::HashMap<String, String> = Default::default();
     let mut owner_me = false;
     let (kick_tx, mut kick_rx) = mpsc::channel::<Value>(8);
+    #[cfg(target_os = "android")]
+    log::info!("ipc: sessão pronta, aguardando comandos");
 
     loop {
         tokio::select! {
             l = lines.next() => {
                 let Some(l) = l? else { break };
                 let Ok(v) = serde_json::from_str::<Value>(&l) else { continue };
+                #[cfg(target_os = "android")]
+                log::info!("ipc: comando {}", v["cmd"]);
                 match v["cmd"].as_str().unwrap_or("") {
                     "session.start" => {
                         name = v["display_name"].as_str().unwrap_or("Usuário").chars().take(64).collect();
