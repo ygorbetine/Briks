@@ -26,6 +26,9 @@ pub struct FakeUser {
 #[derive(Clone, Debug)]
 pub struct FakeKey { pub user: String, pub peer_id: String, pub name: String, pub created: u64, pub last_used: u64, pub revoked: bool }
 
+#[derive(Clone, Debug)]
+pub struct SyncRow { pub rev: u64, pub deleted: bool, pub blob: Value, pub seq: u64 }
+
 #[derive(Default)]
 pub struct FakeState {
     pub users: Vec<FakeUser>,
@@ -58,6 +61,11 @@ pub struct FakeState {
     /// computadores ligados às contas (profile_keys + 0009): usuário, peerId, nome, criado, último uso, revogado
     pub keys: Vec<FakeKey>,
     pub no_keys_rpc: bool,
+    /// sincronização de conta (0014): (conta, tipo, id cego) -> linha; contador `seq`; servidor sem a migração; teto de itens por tipo (0 = o do SQL)
+    pub sync: std::collections::BTreeMap<(String, String, String), SyncRow>,
+    pub sync_seq: u64,
+    pub no_sync_rpc: bool,
+    pub sync_limit: usize,
     /// segundos "passados" para os testes envelhecerem os batimentos sem esperar
     pub clock_skew: u64,
     /// validade do access token em segundos (testes de renovação usam valores baixos)
@@ -608,6 +616,52 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
                 json!({ "user_id": x.1, "nick": p["nick"], "display_name": p["display_name"], "blocked_at": "2026-01-01T00:00:00Z" })
             }).collect();
             ok(json!(v))
+        }
+        "account_sync_push" | "account_sync_pull" | "account_sync_wipe" if st.no_sync_rpc => {
+            ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
+        }
+        "account_sync_push" => {
+            let Some(items) = b["p_items"].as_array() else { return pg("invalid_sync") };
+            if items.len() > 50 { return pg("invalid_sync"); }
+            let is_hex32 = |s: &str| s.len() == 32 && s.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c));
+            let (mut accepted, mut stale) = (vec![], vec![]);
+            for it in items {
+                let (kind, id) = (it["kind"].as_str().unwrap_or(""), it["id"].as_str().unwrap_or(""));
+                let blob = &it["blob"];
+                let n_ok = blob["n"].as_str().is_some_and(|n| n.len() == 32 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+                let c_ok = blob["c"].as_str().is_some_and(|c| (22..=90000).contains(&c.len()));
+                if !["group", "message", "state"].contains(&kind) || !is_hex32(id) || !n_ok || !c_ok || blob.as_object().map(|o| o.len()) != Some(2) { return pg("invalid_sync"); }
+                let rev = match it["rev"].as_u64() { Some(r) if r >= 1 => r, _ => return pg("invalid_sync") };
+                let deleted = it["deleted"].as_bool().unwrap_or(false);
+                let k = (me.to_string(), kind.to_string(), id.to_string());
+                if let Some(cur) = st.sync.get(&k) {
+                    if rev <= cur.rev { stale.push(json!(id)); continue; }
+                } else {
+                    let cap = if st.sync_limit > 0 { st.sync_limit } else { match kind { "group" => 300, "message" => 50000, _ => 2000 } };
+                    if st.sync.iter().filter(|(kk, r)| kk.0 == me && kk.1 == kind && !r.deleted).count() >= cap { return pg("sync_quota"); }
+                }
+                st.sync_seq += 1;
+                let seq = st.sync_seq;
+                st.sync.insert(k, SyncRow { rev, deleted, blob: blob.clone(), seq });
+                accepted.push(json!(id));
+            }
+            let cursor = st.sync.iter().filter(|(k, _)| k.0 == me).map(|(_, r)| r.seq).max().unwrap_or(0);
+            ok(json!({ "accepted": accepted, "stale": stale, "cursor": cursor }))
+        }
+        "account_sync_pull" => {
+            let after = b["p_after"].as_u64().unwrap_or(0);
+            let lim = (b["p_limit"].as_u64().unwrap_or(200).clamp(1, 200)) as usize;
+            let mut rows: Vec<(&(String, String, String), &SyncRow)> = st.sync.iter().filter(|(k, r)| k.0 == me && r.seq > after).collect();
+            rows.sort_by_key(|(_, r)| r.seq);
+            let more = rows.len() > lim;
+            rows.truncate(lim);
+            let cursor = rows.last().map(|(_, r)| r.seq).unwrap_or(after);
+            let items: Vec<Value> = rows.iter().map(|(k, r)| json!({ "kind": k.1, "id": k.2, "rev": r.rev, "deleted": r.deleted, "blob": r.blob, "seq": r.seq })).collect();
+            ok(json!({ "items": items, "cursor": cursor, "more": more }))
+        }
+        "account_sync_wipe" => {
+            st.sync.retain(|k, _| k.0 != me);
+            ok(Value::Null)
         }
         "account_keys_list" | "account_key_register" | "revoke_key" if st.no_keys_rpc => {
             ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))

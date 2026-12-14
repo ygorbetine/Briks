@@ -16,6 +16,10 @@
 //!   report.submit {fp, name, reason, room, frame?} -> report.result {ok, evidence, message|error_code}   (0013: denúncia com quadro da transmissão; `frame` = arquivo de quadros)
 //!   account.devices -> account.devices {remote, current, devices:[{peer_id,device_name,created_at,last_used_at}]}   (0009: computadores ligados à conta)
 //!   account.device_revoke {peer_id} -> account.device_result {ok, peer_id, message|error_code} + account.devices
+//!   sync.* (sincronização de conta entre aparelhos, migração 0014; docs/plans/sincronizacao-conta.md):
+//!     sync.group.put {snapshot} | sync.group.delete {group_id} | sync.message.put {message} | sync.state.put {key, value, rev?}   -> registram no espelho local (sobem no próximo sync.run)
+//!     sync.run   -> eventos sync.apply {kind: group|group_removed|message|state, ...} (o app grava na base local) e, por fim, sync.result {ok, pushed, pulled, applied, rejected, undecryptable | error_code, message}
+//!     sync.status -> sync.state {pending:{groups,messages,states}, cursor}      sync.wipe -> sync.result {op:"wipe"} (apaga tudo do servidor)
 //!   local.credentials {email, password, name}      ponte com o banco local (nunca a senha da conta)
 //!   import.result   {state, friends, groups, messages, message}
 use std::path::PathBuf;
@@ -76,10 +80,85 @@ impl Runtime {
     }
 }
 
+type SyncSlot = Arc<std::sync::Mutex<Option<(String, String, crate::acctsync::SharedMirror)>>>;
+
+/// Espelho da conta logada com a identidade deste aparelho (reabre se a conta ou a identidade mudaram).
+fn sync_mirror(acc: &Accounts, slot: &SyncSlot, data_dir: &std::path::Path) -> Result<(crate::identity::Identity, crate::acctsync::SharedMirror), AccountError> {
+    let u = acc.user().ok_or_else(AccountError::session_expired)?;
+    let id = crate::ipc::load_or_create_identity(data_dir).map_err(|_| AccountError::new("sync", "Identidade deste aparelho indisponível."))?;
+    let mut g = slot.lock().unwrap();
+    if let Some((uid, fp, m)) = g.as_ref() {
+        if *uid == u.id && *fp == id.fingerprint() { return Ok((id, m.clone())); }
+    }
+    let m = crate::acctsync::shared(Some(data_dir.join("account-sync")), &id, &u.id);
+    *g = Some((u.id.clone(), id.fingerprint(), m.clone()));
+    Ok((id, m))
+}
+
+/// Registros no espelho (rápidos, sem rede): feitos na hora, na ordem em que chegam, antes de qualquer `sync.run` que venha depois.
+fn sync_put(cmd: &str, v: &Value, acc: &Accounts, slot: &SyncSlot, data_dir: &std::path::Path) -> Result<(), AccountError> {
+    let (_, mirror) = sync_mirror(acc, slot, data_dir)?;
+    let bad = |m: &str| AccountError::new("sync", m);
+    match cmd {
+        "sync.group.put" => {
+            let s: crate::group_sync::Snapshot = serde_json::from_value(v["snapshot"].clone()).map_err(|_| bad("grupo inválido"))?;
+            crate::group_sync::verify_signature(&s).map_err(|e| bad(&e.to_string()))?;   // só sobe o que está assinado e íntegro
+            let mut m = mirror.lock().unwrap();
+            m.put_group(&s);
+            m.save();
+        }
+        "sync.group.delete" => {
+            let g = v["group_id"].as_str().filter(|g| !g.is_empty()).ok_or_else(|| bad("grupo inválido"))?;
+            let mut m = mirror.lock().unwrap();
+            m.delete_group(g);
+            m.save();
+        }
+        "sync.message.put" => {
+            let w: crate::identity::ChatWire = serde_json::from_value(v["message"].clone()).map_err(|_| bad("mensagem inválida"))?;
+            let mut m = mirror.lock().unwrap();
+            m.put_message(&w);
+            m.save();
+        }
+        "sync.state.put" => {
+            let k = v["key"].as_str().filter(|k| !k.is_empty()).ok_or_else(|| bad("chave inválida"))?;
+            let rev = v["rev"].as_u64().unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1));
+            let mut m = mirror.lock().unwrap();
+            m.put_state(k, v["value"].clone(), rev);
+            m.save();
+        }
+        _ => return Err(bad("comando de sincronização desconhecido")),
+    }
+    Ok(())
+}
+
+async fn sync_command(cmd: &str, acc: &Arc<Accounts>, slot: &SyncSlot, data_dir: &std::path::Path, tx: &mpsc::Sender<Value>) -> Result<(), AccountError> {
+    let (id, mirror) = sync_mirror(acc, slot, data_dir)?;
+    match cmd {
+        "sync.status" => {
+            let ev = { let m = mirror.lock().unwrap(); json!({ "ev": "sync.state", "pending": m.pending(), "cursor": m.cursor() }) };
+            let _ = tx.send(ev).await;
+        }
+        "sync.wipe" => {
+            acc.sync_wipe().await?;
+            let _ = tx.send(json!({ "ev": "sync.result", "ok": true, "op": "wipe" })).await;
+        }
+        "sync.run" => {
+            let rep = acc.sync_run(&id, mirror).await?;
+            for a in &rep.applies { let _ = tx.send(a.to_json()).await; }
+            let _ = tx.send(rep.to_json()).await;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Um por conexão de UI.
 pub struct Service {
     /// frase recém-gerada, esperando o "anotei" da pessoa; só existe na memória e some ao confirmar ou cancelar
     pending_phrase: Arc<std::sync::Mutex<Option<String>>>,
+    /// espelho da sincronização de conta (aberto sob demanda; troca quando a conta ou a identidade mudam)
+    sync: Arc<std::sync::Mutex<Option<(String, String, crate::acctsync::SharedMirror)>>>,
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
     rt: Arc<Runtime>,
     tx: mpsc::Sender<Value>,
     flow: Option<JoinHandle<()>>,
@@ -265,7 +344,7 @@ impl Service {
                 }
             })
         });
-        Service { pending_phrase: Default::default(), rt, tx, flow: None, refresher }
+        Service { pending_phrase: Default::default(), sync: Default::default(), sync_lock: Default::default(), rt, tx, flow: None, refresher }
     }
 
     fn start_flow<F>(&mut self, what: Value, f: F)
@@ -284,7 +363,7 @@ impl Service {
 
     /// Devolve true se o comando era deste módulo.
     pub fn command(&mut self, cmd: &str, v: &Value) -> bool {
-        if !(cmd.starts_with("account.") || cmd.starts_with("backup.") || cmd.starts_with("friends.") || cmd.starts_with("report.") || cmd.starts_with("group.invite.") || cmd.starts_with("import.") || cmd == "local.credentials") {
+        if !(cmd.starts_with("account.") || cmd.starts_with("backup.") || cmd.starts_with("friends.") || cmd.starts_with("report.") || cmd.starts_with("group.invite.") || cmd.starts_with("import.") || cmd.starts_with("sync.") || cmd == "local.credentials") {
             return false;
         }
         let (rt, tx) = (self.rt.clone(), self.tx.clone());
@@ -480,6 +559,23 @@ impl Service {
                         }
                     }
                 });
+            }
+            c if c.starts_with("sync.") => {
+                let (slot, data_dir, lock) = (self.sync.clone(), rt.data_dir.clone(), self.sync_lock.clone());
+                let cmd = c.to_string();
+                let fail = move |e: AccountError, tx: mpsc::Sender<Value>, rt: Arc<Runtime>| async move {
+                    let _ = tx.send(json!({ "ev": "sync.result", "ok": false, "error_code": e.code, "message": e.message })).await;
+                    if e.is_auth() { let _ = tx.send(failed(&rt, &AccountError::session_expired())).await; }
+                };
+                if cmd.contains(".put") || cmd == "sync.group.delete" {
+                    // registro imediato (mantém a ordem dos comandos); só a falha vira evento
+                    if let Err(e) = sync_put(&cmd, v, &acc, &slot, &data_dir) { tokio::spawn(fail(e, tx, rt)); }
+                } else {
+                    tokio::spawn(async move {
+                        let _g = lock.lock().await;   // uma sincronização por vez
+                        if let Err(e) = sync_command(&cmd, &acc, &slot, &data_dir, &tx).await { fail(e, tx.clone(), rt.clone()).await; }
+                    });
+                }
             }
             "backup.status" => {
                 tokio::spawn(async move {

@@ -76,6 +76,8 @@ pub fn map_error(status: u16, v: &Value) -> AccountError {
         "already_requested" => return e("already_requested", "Já existe um pedido de amizade pendente com essa pessoa."),
         "too_many_requests" => return e("rate_limited", "Você tem pedidos de amizade demais em aberto. Aguarde as respostas."),
         "invalid_public_key" | "invalid_fingerprint" => return e("server", "O servidor recusou a chave pública deste aparelho."),
+        "invalid_sync" => return e("sync", "O servidor recusou os dados de sincronização."),
+        "sync_quota" => return e("sync_quota", "A sincronização de conta atingiu o limite de espaço do servidor."),
         "invalid_backup" => return e("invalid_backup", "O servidor recusou a cópia de segurança."),
         "invalid_avatar" => return e("avatar", "O servidor recusou o endereço da foto."),
         "invalid_display_name" => return e("invalid_name", "O nome deve ter de 1 a 64 caracteres."),
@@ -340,6 +342,15 @@ impl AuthProvider for SupabaseProvider {
     }
     fn friend_unblock(&self, access_token: &str, user_id: &str) -> AResult<()> {
         self.rpc(access_token, "friend_unblock", json!({ "p_user": user_id })).map(|_| ())
+    }
+    fn sync_push(&self, access_token: &str, items: &Value) -> AResult<Value> {
+        self.rpc(access_token, "account_sync_push", json!({ "p_items": items }))
+    }
+    fn sync_pull(&self, access_token: &str, after: u64, limit: u32) -> AResult<Value> {
+        self.rpc(access_token, "account_sync_pull", json!({ "p_after": after, "p_limit": limit }))
+    }
+    fn sync_wipe(&self, access_token: &str) -> AResult<()> {
+        self.rpc(access_token, "account_sync_wipe", json!({})).map(|_| ())
     }
     fn keys_list(&self, access_token: &str) -> AResult<Vec<DeviceKey>> {
         let v = self.rpc(access_token, "account_keys_list", json!({}))?;
