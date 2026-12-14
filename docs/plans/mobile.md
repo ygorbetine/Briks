@@ -304,6 +304,25 @@ Estimativas em **semanas de trabalho de um desenvolvedor** (com assistência de 
 
 Ordem recomendada e porquê: spike antes de qualquer tela (para descobrir cedo se `webrtc-rs`, `opus` e o áudio funcionam no Android); chamada **antes** de push (o produto vive de chamada, e push depende do serviço e do ciclo de vida já resolvidos); assistir por último no MVP porque envolve decodificação de vídeo, a parte mais cara de energia.
 
+## Visão do usuário (registrada em 2026-12-14, ainda NÃO implementada)
+
+> A mesma conta no PC e no celular deve ficar conectada como no WhatsApp: conversas e grupos iguais nos dois aparelhos, sincronizando entre eles, e funcionalidades o mais parecidas possível com o desktop.
+
+**Ponto de partida (código atual).** Grupos e mensagens são só locais: `p2p_groups` fica no SQLite local (`%APPDATA%\Briks-CUI`), com snapshot assinado pelo dono; não há dados de grupo nem histórico no Supabase (só `friends`, presença, perfil, chaves públicas e o backup cifrado das chaves). Por isso um segundo aparelho começa vazio, mesmo na mesma conta (o grupo UFFCraft sumindo ao trocar de PC já mostrou isso).
+
+**Opções**
+
+| | A. Tabela `account_groups` + histórico cifrado na nuvem | B. Sincronização entre aparelhos online, cifrada ponta a ponta | C. Híbrida (recomendada) |
+|---|---|---|---|
+| Como | Nova migração: grupos da conta (snapshot assinado) e blobs de mensagens cifrados com uma chave da conta guardada no backup existente. Qualquer aparelho baixa ao entrar. | Os aparelhos da mesma conta (`profile_keys`) trocam grupos e histórico direto, por P2P/relay, só quando ambos estão online. | A para grupos/membros/configurações (pequeno, muda pouco, precisa existir mesmo com os aparelhos desligados); B (ou A com TTL curto) para histórico de mensagens. |
+| Prós | Aparelho novo já abre com tudo; funciona com o outro aparelho desligado; implementação previsível; também resolve o caso "grupo sumiu". | Nenhum dado de conversa no servidor; coerente com o desenho "sem servidor" e com a privacidade já prometida. | Resolve o caso real (grupos sempre aparecem) sem pôr conversas no servidor. |
+| Contras | Passa a haver dados de grupo no servidor (mesmo cifrados, há metadados: tamanho, horários); muda a promessa de privacidade; custo de armazenamento e migração; gestão de chave por aparelho. | O aparelho novo só recebe histórico quando o antigo estiver ligado e na rede; mais lógica de reconciliação (conflitos, ordem, apagados); P2P entre celular e PC precisa de NAT/relay. | Duas camadas para manter; ainda é preciso decidir o que é "grupo" na nuvem. |
+| Esforço | Médio (migração + RPC + cliente), risco baixo. | Alto (protocolo de sync, merge, testes de rede). | Médio-alto, entregável em duas fases. |
+
+**Recomendação.** Fase 1: `account_groups` (apenas grupos e membros, snapshot assinado pelo dono, mais lista de mensagens fixadas se existir), usando a chave de conta que o backup já cifra. Fase 2: histórico de mensagens por sincronização entre aparelhos (B), com cifra ponta a ponta e janela limitada (ex.: últimos 30 dias), e só depois, se fizer falta, histórico cifrado na nuvem. Funcionalidades do mobile devem seguir a paridade do desktop (`docs/plans/paridade-electron-cui.md`), começando por chat, grupos e chamadas de voz; transmissão fica depois.
+
+**Decisão necessária do dono do projeto:** aceitar dados de grupo (cifrados) no servidor (opção A/C) ou manter tudo só entre aparelhos (opção B); e a janela de histórico que deve sincronizar. Nada disso será implementado sem esse ok.
+
 ## 7. Itens abertos para outras sessões e arquivos
 
 - **Sessão "Mobile: core Rust no Android"** (em andamento): implementa a fase 0/1. Contrato desejado: fachada UniFFI `Core.start/command/events/stop`, `SecretStore` por callback, `data_dir()` único, mesma superfície de `cmd`/`ev` do `ipc.rs`. Alinhar com o porte Linux (`linux-port-levantamento.md`) para uma refatoração única.
