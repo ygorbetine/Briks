@@ -6,7 +6,7 @@
  Saída: apps\mobile\android-shell\app\build\outputs\apk\debug\app-debug.apk
  Parâmetros: -Abis arm64-v8a,x86_64 (padrão ambos); -Supabase <caminho do supabase.json> (padrão %APPDATA%\Briks-CUI\supabase.json).
 #>
-param([string[]]$Abis = @('arm64-v8a','x86_64'), [string]$Supabase = "$env:APPDATA\Briks-CUI\supabase.json", [string]$TargetDir = 'A:\t\bd-android')
+param([string[]]$Abis = @('arm64-v8a','x86_64'), [string]$Supabase = "$env:APPDATA\Briks-CUI\supabase.json", [string]$TargetDir = 'A:\t\bd-android', [string]$LiveKit = "$env:LOCALAPPDATA\Programs\@briksdesktop\livekit.json")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = 'A:\android-sdk' }
@@ -28,6 +28,9 @@ foreach ($a in $Abis) { Copy-Item "$env:ANDROID_NDK_HOME\toolchains\llvm\prebuil
 # 2) supabase.json (URL + chave pública anon; NÃO vai para o git): copiado para os assets do APK de desenvolvimento
 $assets = "$root\android-shell\app\src\main\assets"; New-Item -ItemType Directory -Force $assets | Out-Null
 if (Test-Path $Supabase) { Copy-Item $Supabase "$assets\supabase.json" -Force } else { Write-Warning "supabase.json não encontrado em ${Supabase}: o app abrirá sem servidor (informe -Supabase)." }
+
+# 2b) livekit.json (URLs públicas do SFU; sem segredo; fora do git): o do desktop instalado ou -LiveKit
+if (Test-Path $LiveKit) { Copy-Item $LiveKit "$assets\livekit.json" -Force } else { Write-Warning "livekit.json não encontrado em ${LiveKit}: o modo Servidor (SFU) ficará indisponível no app (cai para P2P)." }
 
 # 3) APK
 Push-Location "$root\android-shell"

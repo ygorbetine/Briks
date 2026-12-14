@@ -39,6 +39,12 @@ class MainActivity : Activity() {
     private var screen = "login"
     private var loginMsg = ""
     private var sessionSent = false
+    // Modo de rede da chamada: "p2p" (Direto) ou "sfu" (Servidor). Padrão P2P; o core guarda a escolha em net-mode.json.
+    private var netMode = "p2p"
+    private var sfuConfigured = true
+    private var joinRoomName: String? = null
+    private var joinRetried = false
+    private var activeMode = ""
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -51,7 +57,7 @@ class MainActivity : Activity() {
         Thread {
             val err = Core.start(this)
             runOnUiThread {
-                if (err != null) { status = err; refreshStatus() } else { status = "Core ${Core.nativeVersion()} pronto"; refreshStatus(); Core.send("account.status") }
+                if (err != null) { status = err; refreshStatus() } else { status = "Core ${Core.nativeVersion()} pronto"; refreshStatus(); Core.send("account.status"); Core.send("net.status") }
             }
         }.start()
     }
@@ -93,11 +99,42 @@ class MainActivity : Activity() {
                 if (screen == "chat" && chatWith?.optString("fingerprint") == fp) fillChat()
             }
             "dm.state" -> note("DM ${e.optString("fp").take(6)}: ${e.optString("state")}")
+            "net.config" -> {
+                netMode = if (e.optString("mode") == "sfu") "sfu" else "p2p"   // "auto" do core vira o padrão P2P do app
+                sfuConfigured = e.optBoolean("configured", false)
+                if (e.optString("error").isNotEmpty()) note("rede: ${e.optString("error")}")
+                if (screen == "home") show("home")
+            }
+            "net.auto" -> {
+                val to = if (e.optString("to") == "sfu") "Servidor" else "Direto (P2P)"
+                note("a sala já estava no modo $to: entrando nele"); status = "A sala já usa o modo $to; entrando nele…"; refreshStatus()
+            }
+            "net.mode" -> {
+                val m = e.optString("mode")
+                if (m == "sfu") { activeMode = "sfu"; status = "Em chamada pelo servidor (SFU): ${joinRoomName ?: ""}" }
+                else if (m == "p2p") {
+                    activeMode = "p2p"
+                    status = if (e.optBoolean("fallback", false)) "Servidor de chamadas indisponível: em chamada no modo Direto (P2P)" else "Em chamada no modo Direto (P2P): ${joinRoomName ?: ""}"
+                } else activeMode = ""
+                note("modo de rede: $m — ${e.optString("reason")}${e.optString("error").let { if (it.isEmpty()) "" else " ($it)" }}")
+                refreshStatus()
+            }
             "room.joining" -> { status = "Entrando na sala…"; refreshStatus() }
             "peer", "peer.state" -> note("par: ${e.optString("name", e.optString("display_name"))} ${e.optString("state")}")
             "speaking" -> {}
             "signaling.status" -> note("sinalização: ${e.optString("state", e.toString().take(60))}")
-            "error" -> { note("erro ${e.optString("where")}: ${e.optString("message")}"); status = "Erro: ${e.optString("message")}"; refreshStatus() }
+            "error" -> {
+                note("erro ${e.optString("where")}: ${e.optString("message")}"); status = "Erro: ${e.optString("message")}"
+                val r = joinRoomName
+                if (e.optString("where") == "room.join" && inRoom && netMode == "sfu" && !joinRetried && r != null) {
+                    // SFU indisponível (não configurado, token recusado, servidor fora do ar): cai para P2P e diz o motivo, em vez de ficar mudo
+                    joinRetried = true
+                    val why = if (!sfuConfigured) "o servidor de chamadas não está configurado neste app" else e.optString("message").removePrefix("Não foi possível entrar pelo servidor de chamadas: ")
+                    status = "Servidor de chamadas indisponível ($why). Entrando no modo Direto (P2P)…"
+                    Core.send("room.join", JSONObject().put("namespace", "room").put("room", r).put("net", "p2p").put("keep", true).put("pref", 0))
+                } else if (e.optString("where") == "room.join") { inRoom = false }
+                refreshStatus(); if (screen == "home") show("home")
+            }
             "core.closed" -> { status = "Core desconectado"; refreshStatus() }
             "hello.ok", "pong" -> {}
             else -> {}
@@ -149,15 +186,26 @@ class MainActivity : Activity() {
         statusView = text(status, 12f, dim); c.addView(statusView); c.addView(gap(10))
 
         c.addView(text("Sala de voz", 16f, ink, true))
+        // Modo de rede: Direto (P2P) ou Servidor (SFU). Vale para a próxima entrada; a escolha fica gravada no core.
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun modeBtn(label: String, m: String) = button(label, if (netMode == m) accent else panel) {
+            if (inRoom) { status = "Saia da sala para trocar o modo de rede"; refreshStatus(); return@button }
+            netMode = m; Core.send("net.mode.set", JSONObject().put("mode", m))
+            status = if (m == "sfu" && !sfuConfigured) "Servidor de chamadas não configurado neste app: a chamada cairá para o modo Direto (P2P)" else "Modo de rede: $label"
+            show("home")
+        }
+        modeRow.addView(modeBtn("Direto (P2P)", "p2p"), LinearLayout.LayoutParams(0, -2, 1f)); modeRow.addView(modeBtn("Servidor (SFU)", "sfu"), LinearLayout.LayoutParams(0, -2, 1f))
+        c.addView(modeRow, LinearLayout.LayoutParams(-1, -2)); c.addView(gap(4))
         val room = field("Nome da sala (ex.: sala-teste)"); room.setText("sala-teste")
         c.addView(room, LinearLayout.LayoutParams(-1, -2)); c.addView(gap(6))
         val callBtn = button(if (inRoom) "Sair da sala" else "Entrar na sala de voz") {}
         callBtn.setOnClickListener {
             if (!inRoom) {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return@setOnClickListener }
-                Core.send("room.join", JSONObject().put("namespace", "room").put("room", room.text.toString().trim()).put("net", "p2p").put("pref", 0))
-                inRoom = true; status = "Em chamada: ${room.text}"
-            } else { Core.send("room.leave"); inRoom = false; status = "Fora da chamada" }
+                joinRoomName = room.text.toString().trim(); joinRetried = false
+                Core.send("room.join", JSONObject().put("namespace", "room").put("room", joinRoomName).put("net", netMode).put("pref", 0))
+                inRoom = true; status = "Entrando na sala ${joinRoomName} (${if (netMode == "sfu") "Servidor" else "Direto"})…"
+            } else { Core.send("room.leave"); inRoom = false; activeMode = ""; status = "Fora da chamada" }
             callBtn.text = if (inRoom) "Sair da sala" else "Entrar na sala de voz"; refreshStatus()
         }
         c.addView(callBtn, LinearLayout.LayoutParams(-1, -2))

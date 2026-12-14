@@ -33,6 +33,10 @@ object Core {
             val j = JSONObject(txt.trimStart('﻿'))
             url = j.optString("url"); key = j.optString("anon_key").ifEmpty { j.optString("key") }
         } catch (_: Exception) {}
+        // livekit.json (URL pública do servidor LiveKit + serviço de tokens; sem segredo) vem dos assets e vai para a pasta de dados, onde o core o lê (sfu_cfg.rs)
+        try { ctx.assets.open("livekit.json").use { i -> java.io.File(dir, "livekit.json").outputStream().use { o -> i.copyTo(o) } } } catch (_: Exception) {}
+        // padrão do app mobile por enquanto: P2P (o usuário troca em "Modo de rede"); só grava se ainda não houver escolha
+        try { val nm = java.io.File(dir, "net-mode.json"); if (!nm.exists()) nm.writeText("{\"mode\":\"p2p\"}") } catch (_: Exception) {}
         val token = UUID.randomUUID().toString()
         val port = nativeStart(dir, token, url, key)
         if (port <= 0) return "o core não iniciou"
