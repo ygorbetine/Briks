@@ -44,7 +44,7 @@ Revisão estática das APIs usadas:
 ## Telas
 - Manifest: `resizeableActivity="true"`, `configChanges` (orientação, tamanho, densidade, fonte, UI mode, teclado), então girar/dobrar/redimensionar não reinicia a sala. `MainActivity.onConfigurationChanged` só remonta a tela para recalcular a largura.
 - Tela inicial dentro de `ScrollView` (320dp de largura e paisagem baixa não cortam botões); coluna centralizada com máx. 640dp em tablets/dobráveis.
-- Recortes/notch: sem edge-to-edge (targetSdk 34), o sistema já reserva as barras e o recorte; nenhum conteúdo é desenhado sob eles. No Android 15+ com targetSdk 35 será preciso tratar `WindowInsets` (anotado).
+- Recortes/notch/barras/teclado: `MainActivity.applyInsets` (usado por `col()`, ou seja, telas inicial e de conversa) soma barras do sistema, `displayCutout` e IME ao padding. Com targetSdk 34 os insets chegam zerados (o sistema já reserva as barras); com targetSdk 35+ (edge-to-edge obrigatório) o conteúdo já fica fora das barras. Compila; não visto em aparelho. O login (`LoginScreen.kt`) precisa de tratamento equivalente pela sessão dona dele antes de subir o targetSdk para 35.
 - A tela de login é da outra sessão (`LoginScreen.kt`): não foi alterada nem validada aqui.
 **Validação com `wm size`/`wm density`: NÃO feita** (o aparelho estava em uso pela sessão Briks Mobile). Roteiro:
 ```powershell
@@ -81,3 +81,5 @@ O app não depende do Play Services: não há `gms`/`firebase` no Gradle, nem FC
 
 ## Testes do core no host
 Alteração no core desktop: só `audio.rs` (bitrate/complexidade do Opus sob `BRIKS_LOW_END=1`; sem a variável nada muda). Rodei `cargo test --release audio:: -- --test-threads=1` (com `CMAKE_POLICY_VERSION_MINIMUM=3.5`, necessário com o CMake atual): **28 passaram, 0 falharam, 1 ignorado**. A suíte completa **não** foi rodada: neste branch ainda não existe `scripts/testes-core.ps1`/o modo seguro de `cfg!(test)` (ver `docs/plans/bsod-analise.md`), e o `cargo test` completo abre codificadores de GPU. Rodar a suíte completa depois de mesclar com a linha principal, usando o script seguro.
+
+Atualização: suíte segura parcial. Com as variáveis do modo seguro (`BRIKS_ENCODER=mf-soft BRIKS_DECODER=openh264 BRIKS_CONVERT=cpu BRIKS_PROBE_NOHW=1`, `--test-threads=2`, prazo 900 s) rodei os filtros `tests_dm tests_netmodes tests_sons tests_hybrid tests_rede`: **9 passaram, 0 falharam, 4 ignorados**. O `scripts/testes-core.ps1` do briks-dev depende de `lib\seguranca.ps1` e de `cfg!(test)` em `video.rs`, ausentes neste branch, então não foi copiado.

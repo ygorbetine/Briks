@@ -165,7 +165,25 @@ class MainActivity : Activity() {
         inputType = if (pw) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; setSingleLine()
     }
     private fun button(s: String, bgc: Int = accent, onClick: () -> Unit) = Button(this).apply { text = s; setTextColor(Color.WHITE); setBackgroundColor(bgc); isAllCaps = false; setOnClickListener { onClick() } }
-    private fun col(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(24), dp(18), dp(18)) }
+    private fun col(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(24), dp(18), dp(18)); applyInsets(this) }
+
+    /** Soma barras do sistema, recorte (notch) e teclado ao padding original: funciona com targetSdk 34 (insets vêm zerados) e 35+ (edge-to-edge obrigatório). */
+    private fun applyInsets(v: View) {
+        val l = v.paddingLeft; val t = v.paddingTop; val r = v.paddingRight; val b = v.paddingBottom
+        v.setOnApplyWindowInsetsListener { view, ins ->
+            var il: Int; var it: Int; var ir: Int; var ib: Int
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val bars = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                val ime = ins.getInsets(android.view.WindowInsets.Type.ime())
+                il = bars.left; it = bars.top; ir = bars.right; ib = maxOf(bars.bottom, ime.bottom)
+            } else {
+                @Suppress("DEPRECATION") run { il = ins.systemWindowInsetLeft; it = ins.systemWindowInsetTop; ir = ins.systemWindowInsetRight; ib = ins.systemWindowInsetBottom }
+            }
+            view.setPadding(l + il, t + it, r + ir, b + ib)
+            ins
+        }
+        v.requestApplyInsets()
+    }
     private fun gap(h: Int = 10) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(h)) }
 
     private fun show(name: String) {
