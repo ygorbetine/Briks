@@ -161,19 +161,58 @@ class MainActivity : Activity() {
     private fun refreshStatus() { statusView?.text = status }
     private fun refreshLog() { (root.findViewWithTag<TextView>("log"))?.text = log.joinToString("\n") }
 
+    private var emailOpen = false
+    private var signupMode = false
+
+    private fun validEmail(e: String): Boolean {
+        val t = e.trim(); val at = t.indexOf('@')
+        return at > 0 && t.indexOf('.', at) > at + 1 && !t.endsWith(".") && !t.contains(' ') && t.length <= 254
+    }
+
     private fun loginScreen() {
         val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
-        c.addView(text("Briks", 34f, accent, true)); c.addView(text("chamadas, chat e transmissão", 14f, dim)); c.addView(gap(24))
+        c.addView(text("Briks", 34f, accent, true)); c.addView(text("chamadas, chat e transmissão", 14f, dim)); c.addView(gap(28))
+        c.addView(button("Continuar com Google", Color.parseColor("#3b4cca")) { startOAuth("google") }, LinearLayout.LayoutParams(-1, dp(54)))
+        c.addView(gap(8))
+        c.addView(button("Continuar com Discord", Color.parseColor("#5865f2")) { startOAuth("discord") }, LinearLayout.LayoutParams(-1, dp(54)))
+        c.addView(gap(18))
+        val toggle = TextView(this).apply { text = if (emailOpen) "Ocultar e-mail e senha" else "Entrar com e-mail e senha"; textSize = 13f; setTextColor(dim); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        c.addView(toggle, LinearLayout.LayoutParams(-1, -2))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (emailOpen) View.VISIBLE else View.GONE }
+        val name = field("Seu nome"); name.visibility = if (signupMode) View.VISIBLE else View.GONE
         val email = field("E-mail"); email.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         val pw = field("Senha", true)
-        c.addView(email, LinearLayout.LayoutParams(-1, -2)); c.addView(gap(8)); c.addView(pw, LinearLayout.LayoutParams(-1, -2)); c.addView(gap(14))
-        c.addView(button("Entrar") { loginMsg = "Entrando…"; refreshLoginMsg(); Core.send("account.login", JSONObject().put("email", email.text.toString()).put("password", pw.text.toString())) }, LinearLayout.LayoutParams(-1, -2))
-        c.addView(gap(6))
-        c.addView(button("Criar conta", panel) { loginMsg = "Criando conta…"; refreshLoginMsg(); Core.send("account.signup", JSONObject().put("email", email.text.toString()).put("password", pw.text.toString()).put("name", email.text.toString().substringBefore('@'))) }, LinearLayout.LayoutParams(-1, -2))
+        box.addView(name, LinearLayout.LayoutParams(-1, -2)); box.addView(gap(8))
+        box.addView(email, LinearLayout.LayoutParams(-1, -2)); box.addView(gap(8)); box.addView(pw, LinearLayout.LayoutParams(-1, -2)); box.addView(gap(12))
+        val go = button(if (signupMode) "Criar conta" else "Entrar", panel) {}
+        go.setOnClickListener {
+            val em = email.text.toString().trim(); val p = pw.text.toString(); val nm = name.text.toString().trim()
+            val err = when {
+                !validEmail(em) -> "Digite um e-mail válido, como voce@exemplo.com."
+                signupMode && nm.isEmpty() -> "Diga como devemos chamar você."
+                signupMode && p.length < 8 -> "A senha precisa ter pelo menos 8 caracteres."
+                !signupMode && p.isEmpty() -> "Digite sua senha."
+                else -> null
+            }
+            if (err != null) { loginMsg = err; refreshLoginMsg(); return@setOnClickListener }
+            if (signupMode) { loginMsg = "Criando conta…"; refreshLoginMsg(); Core.send("account.signup", JSONObject().put("email", em).put("password", p).put("name", nm)) }
+            else { loginMsg = "Entrando…"; refreshLoginMsg(); Core.send("account.login", JSONObject().put("email", em).put("password", p)) }
+        }
+        box.addView(go, LinearLayout.LayoutParams(-1, -2))
+        val sw = TextView(this).apply { text = if (signupMode) "Já tenho conta" else "Criar conta com e-mail"; textSize = 13f; setTextColor(accent); gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4)) }
+        sw.setOnClickListener { signupMode = !signupMode; loginMsg = ""; show("login") }
+        box.addView(sw, LinearLayout.LayoutParams(-1, -2))
+        c.addView(box, LinearLayout.LayoutParams(-1, -2))
+        toggle.setOnClickListener { emailOpen = !emailOpen; show("login") }
         c.addView(gap(12))
         val m = text(loginMsg, 13f, Color.parseColor("#ffb86b")); m.tag = "loginmsg"; c.addView(m)
         c.addView(gap(8)); statusView = text(status, 12f, dim); c.addView(statusView)
         root.addView(c, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun startOAuth(provider: String) {
+        loginMsg = "Abrindo o navegador… volte ao Briks depois de entrar."; refreshLoginMsg()
+        Core.send("account.oauth", JSONObject().put("provider", provider))
     }
     private fun refreshLoginMsg() { root.findViewWithTag<TextView>("loginmsg")?.text = loginMsg }
 
