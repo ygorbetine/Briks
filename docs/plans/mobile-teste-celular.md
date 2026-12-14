@@ -134,7 +134,7 @@ PENDENTE DE APARELHO (nada abaixo foi executado em celular):
 - Convivência com PiP (overlay ligado + permissão ⇒ não entra em PiP), rotação, tablets/dobráveis.
 ## Transmissão de tela (branch `mobile-stream`) — PENDENTE DE APARELHO
 Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; testes de host com dois cores (`tests.rs`, módulo
-`stream_ext`: fonte externa H.264 -> peer, gancho de AU, quadro-chave a pedido, parar; P2P e SFU com livekit local).
+`stream_ext`, 2/2 passam em `--release`: fonte externa H.264 -> peer, gancho de AU, quadro-chave a pedido, parar; P2P e SFU com livekit local); telas renderizadas em `pc-render\stream\`.
 **Não verificado (precisa do celular):**
 1. Compartilhar: diálogo do MediaProjection, serviço em primeiro plano (Android 10, 13, 14, 15), notificação e botão Parar, VirtualDisplay -> encoder H.264 por hardware (480p/720p), repetição de quadro com a tela parada, rotação da tela.
 2. Áudio do sistema (AudioPlaybackCapture): só apps que permitem captura; conferir no desktop que chega.
