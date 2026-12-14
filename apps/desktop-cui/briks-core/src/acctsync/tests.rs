@@ -217,7 +217,7 @@ async fn messages_sync_incrementally_in_both_directions_without_echo() {
     let cursor = pc.m().cursor();
     assert!(cursor > 0);
     let r = phone.sync().await;
-    let got: Vec<String> = r.applies.iter().filter_map(|a| match a { Apply::Message(m) => Some(m.id.clone()), _ => None }).collect();
+    let got: Vec<String> = r.applies.iter().filter_map(|a| match a { Apply::Message(m, _) => Some(m.id.clone()), _ => None }).collect();
     assert_eq!(got.len(), 3);
     assert!(got.contains(&"m0".to_string()) && got.contains(&"m2".to_string()));
     // texto nunca aparece no servidor
@@ -457,7 +457,7 @@ async fn history_messages_are_captured_and_auto_synced_to_the_other_device() {
 
     set_enabled(true);
     let mut hist = crate::history::Store::open(None);
-    assert!(hist.add(&msg("auto-1", "dm-z", 1, "capturada")));   // o caminho real: histórico do mesh
+    assert!(hist.add_for(&msg("auto-1", "dm-z", 1, "capturada"), "fp-do-amigo"));   // o caminho real: histórico do mesh
     assert!(!hist.add(&msg("auto-1", "dm-z", 1, "capturada")));  // repetida não duplica
     let t0 = std::time::Instant::now();
     while !f.state.lock().unwrap().sync.keys().any(|k| k.1 == "message") {
@@ -469,6 +469,6 @@ async fn history_messages_are_captured_and_auto_synced_to_the_other_device() {
     // o outro aparelho recebe
     let other = device(&f, "sy-auto2", &ana, OAuthProvider::Google).await;
     let r = other.sync().await;
-    assert!(r.applies.iter().any(|a| matches!(a, Apply::Message(m) if m.id == "auto-1" && m.content == "capturada")));
+    assert!(r.applies.iter().any(|a| matches!(a, Apply::Message(m, peer) if m.id == "auto-1" && m.content == "capturada" && peer == "fp-do-amigo")));
     assert_eq!(tap_len(), 0);
 }

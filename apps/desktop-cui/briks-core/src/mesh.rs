@@ -691,7 +691,7 @@ impl Actor {
         let m = identity::sign_message(&self.identity, ChatWire {
             version: 2, kind: "chat.message".into(), channel_id: identity::dm_channel(&my_fp, &to_fp), id,
             author_peer_id: my_fp, author: self.cfg.display_name.clone(), content: text, timestamp: now_ms() as u64, signature: String::new(), package: package.filter(|p| p.len() <= identity::MAX_PACKAGE_BYTES) });
-        { let mut h = m.clone(); h.package = None; self.hist.add(&h); }   // o histórico sincronizado não carrega o pacote (fica na caixa de saída até a entrega)
+        { let mut h = m.clone(); h.package = None; self.hist.add_for(&h, &to_fp); }   // o histórico sincronizado não carrega o pacote (fica na caixa de saída até a entrega)
         crate::outbox::shared().lock().unwrap().add(&to_fp, &m);   // persistente: sobrevive a reinício e a canal fechado
         self.flush_outbox(&to_fp).await;
     }
@@ -1400,7 +1400,7 @@ impl Actor {
             let mine = m.author_peer_id == me;
             let key = if mine { &my_jwk } else if m.author_peer_id == fp { &jwk } else { continue };
             if identity::verify_message(key, &m, &ch).is_err() { continue; }
-            if self.hist.add(&m) {
+            if self.hist.add_for(&m, &fp) {
                 self.emit(MeshEvent::History { channel: m.channel_id, from_fp: m.author_peer_id, author: m.author, content: m.content, id: m.id, ts: m.timestamp, mine }).await;
             }
         }
@@ -1533,7 +1533,7 @@ impl Actor {
                 if m.author_peer_id != fp || identity::verify_message(&jwk, &m, &expected).is_err() { self.emit(MeshEvent::Error("mensagem rejeitada (assinatura/canal)".into())).await; return; }
                 self.dm_reconnect(&fp).await;   // a pessoa escreveu: o chat privado reconecta
                 self.dc_send(peer, json!({ "version": 2, "type": "chat.message.ack", "channelId": m.channel_id, "messageId": m.id })).await;
-                { let mut h = m.clone(); h.package = None; self.hist.add(&h); }
+                { let mut h = m.clone(); h.package = None; self.hist.add_for(&h, &fp); }
                 if self.seen_msgs.len() > 8192 { self.seen_msgs.clear(); }   // dedupe só precisa cobrir as reenvios recentes; sem teto crescia para sempre
                 if self.seen_msgs.insert(m.id.clone()) {
                     let inv = m.package.clone().filter(|p| p.len() <= identity::MAX_PACKAGE_BYTES).map(|p| (m.channel_id.clone(), fp.clone(), m.id.clone(), p));
