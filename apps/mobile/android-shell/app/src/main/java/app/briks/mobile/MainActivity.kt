@@ -209,6 +209,14 @@ class MainActivity : Activity() {
     }
 
     private fun startOAuth(provider: String) {
+        if (provider == "google" && GoogleSignIn.available()) {
+            loginMsg = "Escolha sua conta Google…"; refreshLoginMsg()
+            GoogleSignIn.start(this,
+                onToken = { tok, nonce -> loginMsg = "Entrando…"; refreshLoginMsg(); Core.send("account.signin_idtoken", JSONObject().put("provider", "google").put("id_token", tok).put("nonce", nonce)) },
+                onError = { msg -> loginMsg = msg; refreshLoginMsg() })
+            return
+        }
+        val provider = if (provider == "google-browser") "google" else provider
         loginMsg = "Abrindo o navegador… volte ao Briks depois de entrar."; refreshLoginMsg()
         Core.send("account.oauth", JSONObject().put("provider", provider))
     }

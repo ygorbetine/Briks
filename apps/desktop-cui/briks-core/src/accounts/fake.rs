@@ -289,6 +289,24 @@ fn route(st: &mut FakeState, method: &str, path: &str, q: &HashMap<String, Strin
                 Some(_) => err("400 Bad Request", "bad_code_verifier", "code challenge does not match previously saved code verifier"),
                 None => err("404 Not Found", "flow_state_not_found", "invalid flow state, no valid flow state found"),
             },
+            "id_token" => {
+                // token falso: "mock:<email>"; o nonce precisa vir (o real exige o hash conferido pelo Google)
+                let (provider, tok) = (s("provider"), s("id_token"));
+                let Some(email) = tok.strip_prefix("mock:") else { return err("400 Bad Request", "bad_jwt", "Invalid ID token") };
+                if provider != "google" || s("nonce").is_empty() || email.is_empty() {
+                    return err("400 Bad Request", "validation_failed", "Bad ID token request");
+                }
+                let email = email.to_lowercase();
+                let id = match st.users.iter().find(|u| u.email == email) {
+                    Some(u) => u.id.clone(),
+                    None => {
+                        let id = uid();
+                        st.users.push(FakeUser { id: id.clone(), email, password: None, confirmed: true, name: "Conta Google".into(), provider });
+                        id
+                    }
+                };
+                ok(issue(st, &id))
+            }
             "password" => {
                 let email = s("email").to_lowercase();
                 match st.users.iter().find(|u| u.email == email && u.password.as_deref() == Some(&s("password"))).cloned() {

@@ -451,6 +451,16 @@ impl Service {
                     }
                 })
             }
+            "account.signin_idtoken" => {
+                let Some(p) = OAuthProvider::parse(&s("provider")) else { return true };
+                let (tok, nonce) = (s("id_token"), s("nonce"));
+                self.start_flow(json!({ "what": "oauth", "provider": p.as_str() }), async move {
+                    match acc.sign_in_id_token(p, &tok, &nonce).await {
+                        Ok(_) => signed_in(&rt, &acc, &tx, false).await,
+                        Err(e) => { let _ = tx.send(failed(&rt, &e)).await; }
+                    }
+                })
+            }
             "account.login" => {
                 let (email, pw) = (s("email"), s("password"));
                 self.start_flow(json!({ "what": "login" }), async move {

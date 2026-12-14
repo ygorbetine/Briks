@@ -194,6 +194,11 @@ impl AuthProvider for SupabaseProvider {
     fn exchange_code(&self, code: &str, verifier: &str) -> AResult<Session> {
         session_of(&self.call("POST", "/auth/v1/token?grant_type=pkce", None, Some(json!({ "auth_code": code, "code_verifier": verifier })))?)
     }
+    fn sign_in_id_token(&self, provider: OAuthProvider, id_token: &str, nonce: &str) -> AResult<Session> {
+        let mut b = json!({ "provider": provider.as_str(), "id_token": id_token });
+        if !nonce.is_empty() { b["nonce"] = json!(nonce); }
+        session_of(&self.call("POST", "/auth/v1/token?grant_type=id_token", None, Some(b))?)
+    }
     fn sign_in_password(&self, email: &str, password: &str) -> AResult<Session> {
         session_of(&self.call("POST", "/auth/v1/token?grant_type=password", None, Some(json!({ "email": email, "password": password })))?)
     }
