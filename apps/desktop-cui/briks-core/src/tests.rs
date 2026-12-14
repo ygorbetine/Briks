@@ -1884,6 +1884,8 @@ mod stream_ext {
         a.cmd.send(MeshCmd::ShareStop).await.unwrap();
         wait_share(&mut b, |v| v["ev"] == "share.remote" && v["state"] == "off", 15).await.expect("B não soube que parou");
         stop.store(true, Relaxed); f.join().unwrap();
+        let t0 = std::time::Instant::now();
+        while crate::extshare::push(vec![1], W, H) && t0.elapsed() < Duration::from_secs(3) { tokio::time::sleep(Duration::from_millis(100)).await; }   // o laço da fonte percebe o `stop` a cada 100 ms
         assert!(!crate::extshare::push(vec![1], W, H), "a fonte externa devia ter sido encerrada");
     }
 
@@ -1895,9 +1897,10 @@ mod stream_ext {
         if std::env::var("BRIKS_LIVEKIT_SERVER_BIN").is_err() && std::path::Path::new(bin).exists() { std::env::set_var("BRIKS_LIVEKIT_SERVER_BIN", bin); }
         let Some(srv) = crate::tests_sfu::start_server() else { eprintln!("PULADO: livekit-server indisponível"); return };
         std::env::set_var("BRIKS_ENCODER", "openh264"); std::env::set_var("BRIKS_DECODER", "openh264");
+        std::env::set_var("BRIKS_NET_LOOPBACK_ONLY", "0");   // o livekit-server de teste não anuncia candidato loopback (ver tests_sfu.rs)
         let room = format!("room:{}", uuid::Uuid::new_v4().simple());
-        let (mut a, _x) = crate::tests_sfu::client(srv.port, &room, crate::tests_sfu::A, true).await;
-        let (mut b, _y) = crate::tests_sfu::client(srv.port, &room, crate::tests_sfu::B, true).await;
+        let (mut a, _x) = crate::tests_sfu::client(srv.port, &room, crate::tests_sfu::A, false).await;
+        let (mut b, _y) = crate::tests_sfu::client(srv.port, &room, crate::tests_sfu::B, false).await;
         crate::tests_sfu::wait_ev(&mut b, |e| matches!(e, MeshEvent::PeerInfo { peer_id, .. } if peer_id == crate::tests_sfu::A), 15).await.expect("B não viu o A");
         let stop = Arc::new(AtomicBool::new(false)); let idrs = Arc::new(AtomicU64::new(0));
         let f = feeder(stop.clone(), idrs.clone());
