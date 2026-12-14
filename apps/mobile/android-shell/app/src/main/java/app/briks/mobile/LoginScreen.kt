@@ -32,14 +32,15 @@ class LoginScreen(
 ) {
     companion object {
         // Paleta (derivada do gradiente "Violeta noite"/Oceano do desktop e do logo)
-        const val NIGHT = 0xFF070A1C.toInt()      // topo e barra de status
-        const val INDIGO = 0xFF141052.toInt()     // meio
-        const val DUSK = 0xFF1F1160.toInt()       // base e barra de navegação
-        const val BLUE = 0xFF3B82F6.toInt()
-        const val VIOLET = 0xFF8B5CF6.toInt()
+        // Os tokens vêm do tema escolhido em Aparência (ui/Themes.kt); no tema padrão são exatamente os valores aprovados.
+        val NIGHT: Int get() = app.briks.mobile.ui.Brand.NIGHT      // topo e barra de status
+        val INDIGO: Int get() = app.briks.mobile.ui.Brand.INDIGO    // meio
+        val DUSK: Int get() = app.briks.mobile.ui.Brand.DUSK        // base e barra de navegação
+        val BLUE: Int get() = app.briks.mobile.ui.Brand.BLUE
+        val VIOLET: Int get() = app.briks.mobile.ui.Brand.VIOLET
         const val BLURPLE = 0xFF5865F2.toInt()
-        const val INK = 0xFFF2F4FF.toInt()
-        const val DIM = 0xFFA4ABD6.toInt()
+        val INK: Int get() = app.briks.mobile.ui.Brand.INK
+        val DIM: Int get() = app.briks.mobile.ui.Brand.DIM
         const val WARN = 0xFFFFC46B.toInt()
     }
 
@@ -117,7 +118,7 @@ class LoginScreen(
         box.addView(stage, LinearLayout.LayoutParams(dp(340), dp(260)).apply { topMargin = -dp(40); bottomMargin = -dp(62) })
         box.addView(TextView(a).apply {
             text = "Briks"; textSize = 38f; setTextColor(INK); typeface = Typeface.create("sans-serif-black", Typeface.NORMAL); letterSpacing = 0.01f; gravity = Gravity.CENTER
-            setShadowLayer(dpf(18f), 0f, 0f, 0x883B82F6.toInt())
+            setShadowLayer(dpf(18f), 0f, 0f, app.briks.mobile.ui.Brand.GLOW_TOP)
         })
         box.addView(TextView(a).apply { text = "Chamadas, chat e transmissão\ncom seus amigos."; textSize = 15f; setTextColor(DIM); gravity = Gravity.CENTER; setLineSpacing(0f, 1.15f); setPadding(0, dp(8), 0, 0) })
         return box
@@ -214,7 +215,7 @@ class LoginScreen(
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(cv: Canvas) {
             val r = minOf(width, height) / 2f
-            p.shader = RadialGradient(width / 2f, height / 2f, r, intArrayOf(0x883B82F6.toInt(), 0x448B5CF6, 0x00000000), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            p.shader = RadialGradient(width / 2f, height / 2f, r, intArrayOf(app.briks.mobile.ui.Brand.GLOW_TOP, app.briks.mobile.ui.Brand.GLOW_BOTTOM, 0x00000000), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
             cv.drawCircle(width / 2f, height / 2f, r, p)
         }
     }

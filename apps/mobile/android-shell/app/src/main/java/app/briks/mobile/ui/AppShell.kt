@@ -11,7 +11,7 @@ import app.briks.mobile.R
  * faixa verde "Em chamada" quando você está numa sala fora da aba Chamada, e a barra de navegação flutuante em pílula.
  * As telas são criadas uma vez e só trocam de visibilidade: o que foi digitado e a rolagem ficam como estavam.
  */
-class AppShell(private val host: UiHost) {
+class AppShell(private val host: UiHost, restore: String? = null) {
     private val c = host.activity
     val view = FrameLayout(c)
     private val content = FrameLayout(c)
@@ -22,19 +22,20 @@ class AppShell(private val host: UiHost) {
     private var land = false
     private val friends = FriendsScreen(host) { f -> openChat(f) }
     private val call = CallScreen(host)
-    private val settings = SettingsScreen(host)
+    private val settings = SettingsScreen(host) { showAppearance() }
+    private val appearance: AppearanceScreen = AppearanceScreen(host) { leaveAppearance() }
+    var sub: String? = null; private set
     private val chat = ChatScreen(host) { closeChat() }
     private val banner = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
     private val bannerText = c.label("", 14f, Brand.INK, medium = true)
-    private val nav = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = c.rounded(0x33141052, 30f, Brand.GLASS_STROKE); setPadding(c.dp(6), c.dp(6), c.dp(6), c.dp(6)) }
+    private val nav = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = c.rounded(Brand.NAV_BG, 30f, Brand.GLASS_STROKE); setPadding(c.dp(6), c.dp(6), c.dp(6), c.dp(6)) }
     private val items = LinkedHashMap<String, LinearLayout>()
     var tab = "friends"; private set
     var chatFp: String? = null; private set
 
     init {
-        c.window.statusBarColor = Brand.NIGHT; c.window.navigationBarColor = Brand.DUSK
-        view.addView(Backdrop(c), FrameLayout.LayoutParams(-1, -1))
-        for (v in listOf(friends.view, call.view, settings.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
+                view.addView(Backdrop(c), FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(friends.view, call.view, settings.view, appearance.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
         column.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
         banner.background = c.ripple(c.rounded(0x3357D28B, 22f, 0x8857D28B.toInt()), 22f); banner.setPadding(c.dp(16), 0, c.dp(16), 0)
@@ -53,8 +54,11 @@ class AppShell(private val host: UiHost) {
         // paisagem: a barra vira um trilho à esquerda (sobra altura para o conteúdo); tablets/paisagem: largura máxima centralizada
         view.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> val nl = (r - l) > (b - t); if (nl != land) view.post { applyLandscape(nl) } }
         applyLandscape(c.resources.displayMetrics.widthPixels > c.resources.displayMetrics.heightPixels)
-        showTab("friends")
+        if (restore == "appearance") { showTab("settings"); showAppearance() } else showTab(restore ?: "friends")
     }
+
+    private fun leaveAppearance() { appearance.saveScroll(); showTab("settings") }
+    fun showAppearance() { showTab("settings"); sub = "appearance"; settings.view.visibility = View.GONE; appearance.view.visibility = View.VISIBLE }
 
     private fun addItem(id: String, text: String, icon: Int) {
         val it = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; tap { showTab(id) } }
@@ -82,13 +86,13 @@ class AppShell(private val host: UiHost) {
         for ((id, it) in items) {
             val sel = id == tab
             it.background = c.ripple(if (sel) c.gradientFill(24f) else c.rounded(0, 24f), 24f)
-            (it.getChildAt(0) as ImageView).setColorFilter(if (sel) 0xFFFFFFFF.toInt() else Brand.DIM)
-            (it.getChildAt(1) as TextView).apply { setTextColor(if (sel) 0xFFFFFFFF.toInt() else Brand.DIM); visibility = if (sel && !land) View.VISIBLE else View.GONE }
+            (it.getChildAt(0) as ImageView).setColorFilter(if (sel) Brand.ON_ACCENT else Brand.DIM)
+            (it.getChildAt(1) as TextView).apply { setTextColor(if (sel) Brand.ON_ACCENT else Brand.DIM); visibility = if (sel && !land) View.VISIBLE else View.GONE }
         }
     }
 
     fun showTab(t: String) {
-        tab = t; chatFp = null
+        tab = t; chatFp = null; sub = null; appearance.view.visibility = View.GONE
         friends.view.visibility = if (t == "friends") View.VISIBLE else View.GONE
         call.view.visibility = if (t == "call") View.VISIBLE else View.GONE
         settings.view.visibility = if (t == "settings") View.VISIBLE else View.GONE
@@ -108,7 +112,7 @@ class AppShell(private val host: UiHost) {
     fun closeChat() { if (chatFp == null) return; host.closeChat(); showTab("friends") }
 
     /** Botão Voltar do sistema: fecha a conversa; nas abas Chamada/Ajustes volta para Amigos. Devolve false para sair do app. */
-    fun back(): Boolean { if (chatFp != null) { closeChat(); return true }; if (tab != "friends") { showTab("friends"); return true }; return false }
+    fun back(): Boolean { if (sub != null) { appearance.saveScroll(); showTab("settings"); return true }; if (chatFp != null) { closeChat(); return true }; if (tab != "friends") { showTab("friends"); return true }; return false }
 
     private fun syncBanner() {
         val show = host.inRoom && tab != "call" && chatFp == null

@@ -48,8 +48,8 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
         // barra de entrada
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(10)) }
         input.apply {
-            hint = "Mensagem"; setHintTextColor(0x88A4ABD6.toInt()); setTextColor(Brand.INK); textSize = 16f
-            background = c.rounded(Brand.FIELD, 24f, 0x26FFFFFF); setPadding(c.dp(18), c.dp(12), c.dp(18), c.dp(12))
+            hint = "Mensagem"; setHintTextColor(Brand.FAINT); setTextColor(Brand.INK); textSize = sp(16f)
+            background = c.rounded(Brand.FIELD, 24f, Brand.FIELD_STROKE); setPadding(c.dp(18), c.dp(12), c.dp(18), c.dp(12))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 4; imeOptions = EditorInfo.IME_ACTION_SEND
             addTextChangedListener(object : TextWatcher {
@@ -57,7 +57,7 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
             })
-            setOnFocusChangeListener { _, f -> background = c.rounded(Brand.FIELD, 24f, if (f) 0xCC3B82F6.toInt() else 0x26FFFFFF) ; if (f) scrollDown() }
+            setOnFocusChangeListener { _, f -> background = c.rounded(Brand.FIELD, 24f, if (f) Brand.ACCENT_LINE else Brand.FIELD_STROKE) ; if (f) scrollDown() }
         }
         row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         send.contentDescription = "Enviar"; send.onTap { doSend() }
@@ -69,7 +69,7 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
 
     private fun syncSend() {
         val ok = input.text.toString().trim().isNotEmpty()
-        if (ok) send.set(0, tint = Color.WHITE).also { send.background = c.ripple(c.gradientFill(24f).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }, 0f, oval = true) }
+        if (ok) send.set(0, tint = Brand.ON_ACCENT).also { send.background = c.ripple(c.gradientFill(24f).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }, 0f, oval = true) }
         else send.set(Brand.GLASS_STRONG, tint = Brand.FAINT)
         send.isEnabled = ok
     }
@@ -110,11 +110,11 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
     private fun bubble(m: Msg, joined: Boolean): View {
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = if (m.mine) Gravity.END else Gravity.START }
         val tv = TextView(c).apply {
-            text = m.text; textSize = 16f; setTextColor(Color.WHITE); setLineSpacing(0f, 1.1f); setTextIsSelectable(false)
+            text = m.text; textSize = sp(16f); setTextColor(if (m.mine) Brand.ON_ACCENT else Brand.INK); setLineSpacing(0f, 1.1f); setTextIsSelectable(false)
             setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtMost(c.dp(420))
             background = if (m.mine)
                 android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Brand.BLUE, Brand.VIOLET)).apply {
-                    cornerRadii = floatArrayOf(20f, 20f, 20f, 20f, 6f, 6f, 20f, 20f).map { it * resources.displayMetrics.density }.toFloatArray() }
+                    cornerRadii = floatArrayOf(20f, 20f, 20f, 20f, 6f, 6f, 20f, 20f).map { it * Brand.radiusK * resources.displayMetrics.density }.toFloatArray() }
             else c.roundedCorners(Brand.GLASS_STRONG, 20f, 20f, 20f, 6f, Brand.GLASS_STROKE)
         }
         box.addView(tv, LinearLayout.LayoutParams(-2, -2))

@@ -16,7 +16,7 @@ import java.net.URL
 // ------------------------------------------------------------------ texto
 fun Context.label(text: String, size: Float = 15f, color: Int = Brand.INK, medium: Boolean = false, black: Boolean = false): TextView =
     TextView(this).apply {
-        this.text = text; textSize = size; setTextColor(color)
+        this.text = text; textSize = sp(size); setTextColor(color)
         typeface = Typeface.create(if (black) "sans-serif-black" else if (medium) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
         includeFontPadding = false
     }
@@ -31,10 +31,10 @@ fun Context.icon(res: Int, color: Int = Brand.INK, sizeDp: Int = 24) = ImageView
 
 /** Campo de texto em vidro, com realce azul no foco. */
 fun Context.textField(hint: String, type: Int = InputType.TYPE_CLASS_TEXT, radius: Float = 16f): EditText {
-    val normal = rounded(Brand.FIELD, radius, 0x26FFFFFF)
-    val focus = rounded(Brand.FIELD, radius, 0xCC3B82F6.toInt())
+    val normal = rounded(Brand.FIELD, radius, Brand.FIELD_STROKE)
+    val focus = rounded(Brand.FIELD, radius, Brand.ACCENT_LINE)
     return EditText(this).apply {
-        this.hint = hint; setHintTextColor(0x88A4ABD6.toInt()); setTextColor(Brand.INK); textSize = 16f
+        this.hint = hint; setHintTextColor(Brand.FAINT); setTextColor(Brand.INK); textSize = sp(16f)
         setPadding(dp(16), dp(13), dp(16), dp(13)); background = normal; inputType = type; setSingleLine()
         setOnFocusChangeListener { _, f -> background = if (f) focus else normal }
     }
@@ -44,12 +44,12 @@ fun Context.textField(hint: String, type: Int = InputType.TYPE_CLASS_TEXT, radiu
 /** Botão principal: gradiente azul → violeta (ou cor lisa), ondulação recortada pelo raio. */
 fun Context.primaryButton(text: String, color: IntArray? = null, iconRes: Int = 0, radius: Float = 18f, onClick: () -> Unit): TextView =
     TextView(this).apply {
-        this.text = text; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        this.text = text; textSize = sp(16f); setTextColor(Brand.ON_ACCENT); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         minHeight = dp(52); setPadding(dp(18), 0, dp(18), 0)
         val fill = if (color == null) gradientFill(radius) else gradientFill(radius, color)
         background = ripple(fill, radius, color = 0x44FFFFFF)
         if (iconRes != 0) {
-            val d = resources.getDrawable(iconRes, theme).mutate(); d.setTint(Color.WHITE); d.setBounds(0, 0, dp(22), dp(22))
+            val d = resources.getDrawable(iconRes, theme).mutate(); d.setTint(Brand.ON_ACCENT); d.setBounds(0, 0, dp(22), dp(22))
             setCompoundDrawables(d, null, null, null); compoundDrawablePadding = dp(10)
         }
         tap(onClick)
@@ -58,7 +58,7 @@ fun Context.primaryButton(text: String, color: IntArray? = null, iconRes: Int = 
 /** Botão secundário de vidro (contorno translúcido). */
 fun Context.glassButton(text: String, textColor: Int = Brand.INK, radius: Float = 18f, onClick: () -> Unit): TextView =
     TextView(this).apply {
-        this.text = text; textSize = 15f; setTextColor(textColor); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        this.text = text; textSize = sp(15f); setTextColor(textColor); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         minHeight = dp(48); setPadding(dp(18), 0, dp(18), 0)
         background = ripple(glass(radius), radius); tap(onClick)
     }
@@ -82,9 +82,9 @@ class CircleButton(c: Context, private val sizeDp: Int, private val iconRes: Int
 /** Chip selecionável (modo de rede Direto/Servidor): preenchido com gradiente quando ativo, vidro quando não. */
 fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
     TextView(this).apply {
-        this.text = text; textSize = 14f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        this.text = text; textSize = sp(14f); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         minHeight = dp(44); setPadding(dp(14), 0, dp(14), 0)
-        setTextColor(if (selected) Color.WHITE else Brand.DIM)
+        setTextColor(if (selected) Brand.ON_ACCENT else Brand.DIM)
         background = ripple(if (selected) gradientFill(22f) else glass(22f), 22f)
         tap(onClick)
     }

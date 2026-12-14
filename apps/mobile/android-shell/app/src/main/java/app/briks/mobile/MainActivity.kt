@@ -92,11 +92,30 @@ class MainActivity : Activity(), UiHost {
     override fun leaveRoom() { Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
     override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)) }
     override fun setDeaf(on: Boolean) { deafV = on; Core.send("deafen.set", JSONObject().put("on", on)) }
+    override fun themeChanged() {
+        Themes.save(this); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT)
+        if (signedIn) Core.send("sync.state.put", JSONObject().put("key", "theme").put("value", Themes.toJson()).put("rev", Themes.prefs.rev))
+        val restore = shell?.let { if (it.sub != null) "appearance" else it.tab }
+        if (screen != "login") rebuildShell(restore) else show("login")
+    }
+
+    private fun rebuildShell(restore: String?) {
+        val keepChat = shell?.chatFp
+        root.removeAllViews()
+        val sh = AppShell(this, restore); shell = sh; root.addView(sh.view, FrameLayout.LayoutParams(-1, -1))
+        if (keepChat != null) friendList.firstOrNull { it.fp == keepChat }?.let { sh.openChat(it) }
+    }
+
+    override fun onConfigurationChanged(n: android.content.res.Configuration) {
+        super.onConfigurationChanged(n)
+        if (Themes.prefs.mode == "auto") { Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { if (it.sub != null) "appearance" else it.tab }) else show("login") }
+    }
+
     override fun logout() { Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        window.statusBarColor = Brand.NIGHT; window.navigationBarColor = Brand.DUSK
+        Themes.load(this); Themes.apply(this)
         root = FrameLayout(this).apply { setBackgroundColor(Brand.NIGHT) }
         setContentView(root)
         show("login")
@@ -134,7 +153,7 @@ class MainActivity : Activity(), UiHost {
                         myNameV = u?.optString("display_name")?.ifEmpty { null } ?: myNameV
                         u?.let { if (!it.isNull("avatar_url")) myAvatar = it.optString("avatar_url") }
                         loginMsg = ""
-                        Core.send("friends.list")
+                        Core.send("friends.list"); Core.send("sync.run")
                         if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)) }
                         if (screen == "login") show("home")
                     }
@@ -223,6 +242,10 @@ class MainActivity : Activity(), UiHost {
                 shell?.onLevels()
             }
             "room.muted" -> { micV = !e.optBoolean("muted"); shell?.onCall() }
+            "sync.apply" -> if (e.optString("kind") == "state" && e.optString("key") == "theme") {
+                val v = e.optJSONObject("value")
+                if (v != null && Themes.fromJson(v, requireNewer = true)) { Themes.save(this, touch = false); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { if (it.sub != null) "appearance" else it.tab }) else show("login") }
+            }
             "signaling.status" -> note("sinalização: ${e.optString("state", e.toString().take(60))}")
             "error" -> {
                 note("erro ${e.optString("where")}: ${e.optString("message")}"); statusV = "Erro: ${e.optString("message")}"

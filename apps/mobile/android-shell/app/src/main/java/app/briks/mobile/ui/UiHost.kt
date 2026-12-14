@@ -55,4 +55,6 @@ interface UiHost {
     fun setMic(on: Boolean)
     fun setDeaf(on: Boolean)
     fun logout()
+    /** Aparência mudou (Themes.prefs já atualizado): salvar, sincronizar e remontar as telas. */
+    fun themeChanged()
 }
