@@ -277,7 +277,10 @@ impl Audio {
 
     async fn capture_loop(self: Arc<Self>) {
         let mut enc = match Encoder::new(RATE, Channels::Mono, Application::Voip) { Ok(e) => e, Err(e) => { let _ = self.ev.send(AudioEvent::Error(format!("opus: {e}"))).await; return; } };
-        let _ = enc.set_bitrate(Bitrate::Bits(32_000));
+        // BRIKS_LOW_END=1 (app mobile em aparelho de entrada): menos bitrate e menos CPU no codificador
+        let low = std::env::var_os("BRIKS_LOW_END").is_some_and(|v| v == "1");
+        let _ = enc.set_bitrate(Bitrate::Bits(if low { 20_000 } else { 32_000 }));
+        if low { let _ = enc.set_complexity(4); }
         let _ = enc.set_inband_fec(true);
         let _ = enc.set_packet_loss_perc(10);
         let _ = enc.set_dtx(true);
