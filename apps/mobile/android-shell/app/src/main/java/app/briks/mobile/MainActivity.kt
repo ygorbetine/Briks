@@ -294,5 +294,12 @@ class MainActivity : Activity() {
         root.findViewWithTag<ScrollView>("sv")?.post { root.findViewWithTag<ScrollView>("sv")?.fullScroll(View.FOCUS_DOWN) }
     }
 
+    /** Retorno do navegador (app.briks.mobile://oauth-done): singleTask só traz a Activity à frente; a tela segue o estado do core. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        android.util.Log.i("briks", "voltou do navegador: ${intent.data}")
+        if (screen == "login") refreshLoginMsg()
+    }
+
     override fun onBackPressed() { if (screen == "chat") { chatWith?.let { Core.send("dm.close", JSONObject().put("fp", it.optString("fingerprint"))) }; show("home") } else super.onBackPressed() }
 }
