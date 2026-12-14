@@ -101,7 +101,7 @@ object AudioSettings {
         build(a, host, col); Sheets.show(a, "Áudio e voz", col, full = true)
     }
 
-    private fun build(a: Activity, host: UiHost, col: android.widget.LinearLayout) {
+    internal fun build(a: Activity, host: UiHost, col: android.widget.LinearLayout) {
         col.removeAllViews(); col.orientation = android.widget.LinearLayout.VERTICAL
         fun slider(title: String, get: () -> Int, set: (Int) -> Unit) {
             val lab = a.label("$title: ${get()}%", 14f, Brand.INK, medium = true)
@@ -120,7 +120,7 @@ object AudioSettings {
         val nz = android.widget.LinearLayout(a)
         VoiceLogic.noiseNames.forEachIndexed { i, n -> nz.addView(a.chip(n, VoiceCtl.noise == i) { VoiceCtl.noise = i; build(a, host, col) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = a.dp(6) }) }
         col.addView(nz)
-        col.addView(a.label(when (VoiceCtl.noise) { 2 -> "Rede neural (RNNoise): tira ventilador, teclado e ruído de fundo mantendo a voz. Usa um pouco mais de bateria."; 1 -> "Sem filtro: a voz sai como o microfone captou."; else -> "Filtro leve: corta ronco grave e abaixa chiado constante." }, 12f, Brand.DIM).apply { setPadding(0, a.dp(8), 0, 0) })
+        col.addView(a.label(when (VoiceCtl.noise) { 2 -> "Alta qualidade (RNNoise, rede neural): tira ventilador, teclado e ruído de fundo mantendo a voz. Usa um pouco mais de bateria."; 1 -> "Sem filtro: a voz sai como o microfone captou."; else -> "Leve (filtro): corta ronco grave e abaixa chiado constante." }, 12f, Brand.DIM).apply { setPadding(0, a.dp(8), 0, 0) })
         col.addView(a.sectionTitle("Eco"))
         col.addView(a.chip(if (VoiceCtl.echo) "Cancelamento de eco ligado" else "Cancelamento de eco desligado", VoiceCtl.echo) { VoiceCtl.echo = !VoiceCtl.echo; build(a, host, col) })
         col.addView(a.sectionTitle("Saída de áudio"))
@@ -132,7 +132,9 @@ object AudioSettings {
 
 /** Folha de uma pessoa da sala: volume dela só para você (0–200%) e silenciar só para você. */
 object PersonSheet {
-    fun show(a: Activity, host: UiHost, p: Peer, onChange: () -> Unit) {
+    fun show(a: Activity, host: UiHost, p: Peer, onChange: () -> Unit) { Sheets.show(a, "Controles de voz", content(a, host, p, onChange)) }
+
+    internal fun content(a: Activity, host: UiHost, p: Peer, onChange: () -> Unit): android.view.View {
         VoiceCtl.init(a)
         val key = VoiceLogic.peerKey(p.fp, p.id)
         val friend = host.friends.firstOrNull { p.fp.isNotEmpty() && it.fp == p.fp }
@@ -161,6 +163,6 @@ object PersonSheet {
             row.addView(a.chip("Voltar a 100%", false) { VoiceCtl.setVolume(key, 100); sb.progress = 100; onChange() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = a.dp(8) })
         }
         paint(); col.addView(row)
-        Sheets.show(a, "Controles de voz", col)
+        return col
     }
 }

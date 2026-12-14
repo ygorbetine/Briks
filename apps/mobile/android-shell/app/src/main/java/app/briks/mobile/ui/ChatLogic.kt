@@ -92,7 +92,7 @@ object VoiceLogic {
     fun gain(pct: Int): Double = (pct.coerceIn(0, 200) / 100.0)
     fun pct(gain: Double): Int = Math.round(gain.coerceIn(0.0, 2.0) * 100).toInt()
     /** Supressão de ruído no audio.cfg: 0 filtro leve, 1 desligada, 2 alta qualidade (RNNoise) — a mesma numeração do desktop. */
-    val noiseNames = listOf("Filtro leve", "Desligada", "Alta qualidade")
+    val noiseNames = listOf("Leve", "Desligada", "RNNoise")
     fun noiseValid(n: Int) = n in 0..2
     /** Chave do participante para o core: a impressão digital (estável entre reconexões) ou, sem ela, o id da conexão. */
     fun peerKey(fp: String, id: String) = fp.ifEmpty { id }

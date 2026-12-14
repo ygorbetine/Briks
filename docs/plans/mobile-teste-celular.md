@@ -90,3 +90,20 @@ NADA abaixo foi testado em aparelho (considerar NÃO testado, mesmo que sessões
 - SFU e áudio com 2 clientes; mudo/ensurdecer; DM real; presença própria.
 - Sincronização entre dispositivos (conta, grupos, tema).
 - Cliente Android do Google com SHA-1 da chave de release; serviço em primeiro plano; transmissão de tela.
+
+## Chat e voz (`mobile-chat-voz`): emoji, anexos e controles de voz
+
+**Verificado no PC (sem celular)**
+- Testes JVM de lógica pura (`ChatLogicTest`): catálogo de emoji igual ao do desktop, busca sem acento, recentes, inserir no cursor, tamanhos/tipos/limites de anexo (2 GB na DM, fila de 20), conversões de volume (0–200%) e chave do participante.
+- `RenderTest` (Robolectric, `A:\BRiskCall\downloads-samsung\pc-render\chat-voz\`): painel de emoji (categoria, busca, recentes), cartões de anexo (oferta/baixando/recebido com prévia/na fila/enviado/falhou), "Áudio e voz" e controles de uma pessoa; `Transfers` seguindo a sequência de eventos `file` do core (fila → oferta → progresso → pronto, recusa, falha → volta à fila). Obs.: a fonte do Robolectric não tem alguns emoji novos (aparece um quadrado); no aparelho vale a fonte do sistema.
+- Core: correção do `audio.cfg` (aceitava `noise` só até 1; o RNNoise = 2 nunca chegava ao áudio). Teste de anexo na DM com dois cores no host: `dm_attachment_waits_in_the_local_queue_then_transfers_after_the_friend_accepts`.
+
+**PENDENTE DE APARELHO**
+- Câmera (tirar foto e enviar) e seletores do sistema (fotos, arquivos): abrir, escolher vários, cancelar sem escolher.
+- Enviar do celular para o PC e do PC para o celular (imagem e arquivo ≥ 100 MB); Baixar/Recusar/Cancelar; **Abrir** e **Salvar** de recebidos (FileProvider; `recebidos/` dentro do app).
+- Toque na imagem: zoom por pinça e arrasto; botão Salvar.
+- Painel de emoji com teclado real (alternar teclado/painel, cursor no meio do texto), emoji colorido nas bolhas e emoji grande quando só há emoji.
+- Controles de voz com áudio real: volume por pessoa (0–200%), silenciar só uma pessoa, valores lembrados ao reentrar, ganho do microfone, volume geral, supressão (Leve/Desligada/RNNoise), eco — em P2P **e** em Servidor.
+- Saída de áudio (alto-falante, fone com fio, Bluetooth): usa `MODE_IN_COMMUNICATION` + `setCommunicationDevice`; não foi ouvido. Conferir se "Automático" mantém o comportamento anterior e se sair da sala devolve o modo normal.
+- Painel de sons (soundboard): **não implementado** (no desktop a interface toca o som; no Android precisa de player próprio).
+- Reações a mensagens: não implementadas.

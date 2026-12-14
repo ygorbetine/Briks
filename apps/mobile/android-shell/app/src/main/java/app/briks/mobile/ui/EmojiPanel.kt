@@ -39,6 +39,9 @@ class EmojiPanel(private val c: Context, private val onPick: (String) -> Unit) :
         buildTabs(); fill()
     }
 
+    internal fun showCategory(i: Int) { cat = i; search.setText(""); buildTabs(); fill() }
+    internal fun searchFor(q: String) { search.setText(q) }
+
     private fun recents() = EmojiLogic.parse(prefs.getString("emoji_recent", "") ?: "")
 
     private fun buildTabs() {
