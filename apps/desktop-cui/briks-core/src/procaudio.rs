@@ -45,6 +45,8 @@ pub enum AudioMode {
     Tree(u32),
     Pids(Vec<u32>),
     AllExcept,
+    /// Android: o Kotlin entrega o PCM do sistema (AudioPlaybackCapture) por `extshare::push_audio`
+    External,
     /// Só testes: bipe sintético de 1 kHz por 100 ms no início de cada segundo do relógio, só no canal esquerdo (prova de estéreo
     /// e de sincronia A/V, sem depender de placa de som nem de outro processo).
     TestBeep,
@@ -241,6 +243,7 @@ struct Src { ring: Ring, stop: Arc<AtomicBool>, dead: Arc<AtomicBool> }
 fn wanted(mode: &AudioMode) -> Vec<u32> {
     match mode {
         AudioMode::None | AudioMode::TestBeep => vec![],
+        AudioMode::External => vec![0],
         // "Da fonte" numa janela: a árvore do processo da janela e também as sessões de áudio do MESMO executável que vivem fora
         // dela (apps que tocam por um processo irmão)
         AudioMode::Tree(p) => { let exe = exe_of(*p).to_lowercase(); let mut v = vec![*p];
@@ -436,4 +439,4 @@ pub fn comm_default_name(_input: bool) -> Option<String> { None }
 #[cfg(not(windows))]
 pub fn list_apps() -> Vec<Value> { vec![] }
 #[cfg(not(windows))]
-fn capture_pid(_pid: u32, _ring: Ring, _stop: Arc<AtomicBool>) -> Result<(), String> { Err("captura de áudio por processo indisponível nesta plataforma".into()) }
+fn capture_pid(pid: u32, ring: Ring, stop: Arc<AtomicBool>) -> Result<(), String> { if pid == 0 { crate::extshare::run_audio_source(ring, stop); return Ok(()); } Err("captura de áudio por processo indisponível nesta plataforma".into()) }

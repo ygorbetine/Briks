@@ -16,6 +16,13 @@ object Core {
     @JvmStatic external fun nativeSetDataKey(key: ByteArray): Boolean
     @JvmStatic external fun nativeStart(dataDir: String, token: String, url: String?, key: String?): Int
     @JvmStatic external fun nativeVersion(): String
+    // transmissão de tela (docs/plans/mobile-transmissao.md)
+    @JvmStatic external fun nativeSetVideoTap(on: Boolean)
+    @JvmStatic external fun nativePushVideo(au: ByteArray, w: Int, h: Int): Boolean
+    @JvmStatic external fun nativePollIdr(): Boolean
+    @JvmStatic external fun nativePushAudio(pcm: ShortArray, n: Int)
+    /** Chamado pelo core (thread de decodificação) com cada unidade de vídeo recebida: 0 = H.264, 1 = VP8, 2 = VP9. */
+    @JvmStatic fun onVideoAu(peer: String, codec: Int, au: ByteArray) { app.briks.mobile.stream.StreamPlayer.onAu(peer, codec, au) }
 
     @Volatile var lowEnd = false
     private var socket: Socket? = null

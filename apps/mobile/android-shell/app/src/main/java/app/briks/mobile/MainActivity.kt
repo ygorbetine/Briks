@@ -114,9 +114,10 @@ class MainActivity : Activity(), UiHost {
         Core.send("room.join", JSONObject().put("namespace", "room").put("room", room).put("net", netModeV).put("pref", 0))
         if (!micV) Core.send("mic.set", JSONObject().put("on", false))
         if (deafV) Core.send("deafen.set", JSONObject().put("on", true))
+        app.briks.mobile.stream.StreamHub.onRoom(true)
         inRoomV = true; statusV = "Entrando na sala $room (${if (netModeV == "sfu") "Servidor" else "Direto"})…"
     }
-    override fun leaveRoom() { Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
+    override fun leaveRoom() { app.briks.mobile.stream.ScreenShareService.stop(this); app.briks.mobile.stream.StreamHub.onRoom(false); Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
     override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)); updatePip() }
     override fun setDeaf(on: Boolean) { deafV = on; Core.send("deafen.set", JSONObject().put("on", on)) }
     override fun themeChanged() {
@@ -254,6 +255,7 @@ class MainActivity : Activity(), UiHost {
     private fun handle(e: JSONObject) {
         if (demo && e.optString("ev") in setOf("account.state", "account.profile", "friends.list", "presence.list", "net.config", "chat.message")) return   // demonstração: dados de exemplo não são trocados
         android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
+        app.briks.mobile.stream.StreamHub.onEvent(e)
         when (e.optString("ev")) {
             "account.state" -> {
                 val st = e.optString("state")

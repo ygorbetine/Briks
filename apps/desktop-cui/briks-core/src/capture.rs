@@ -42,6 +42,8 @@ pub enum SourceKind {
     TestResize,      // padrão sintético que muda de 1280x720 para 960x540 depois de ~2 s (janela redimensionada)
     /// webcam (id do dispositivo; vazio = a primeira); com `BRIKS_FAKE_CAMERA` é uma câmera sintética (ver camera.rs)
     Camera(String),
+    /// vídeo vindo de fora do core (Android: MediaProjection + MediaCodec entregam as unidades H.264 por JNI; ver extshare.rs)
+    External,
 }
 
 /// Último quadro capturado, já convertido para I420 no tamanho de envio (a conversão sai direto do buffer da captura:
@@ -413,6 +415,7 @@ impl Capture {
                 });
                 Handle::Thread
             }
+            SourceKind::External => return Err(anyhow!("fonte externa não usa a captura do core")),
             SourceKind::Camera(id) => {
                 let (sh, st) = (shared.clone(), stop.clone());
                 let (otx, orx) = std::sync::mpsc::channel::<Result<(), crate::camera::CamError>>();

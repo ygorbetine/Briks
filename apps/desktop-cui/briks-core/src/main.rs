@@ -52,6 +52,7 @@ mod annot;
 mod sons;
 mod sonsnet;
 mod share;
+mod extshare;
 mod clock;
 mod signaling;
 

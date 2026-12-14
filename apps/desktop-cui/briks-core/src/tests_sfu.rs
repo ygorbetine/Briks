@@ -26,12 +26,12 @@ pub fn lk_args() -> Vec<String> {
     vec!["--dev".into(), "--bind".into(), "127.0.0.1".into(), "--node-ip".into(), "127.0.0.1".into()]
 }
 
-struct Server { child: Child, port: u16 }
+pub(crate) struct Server { child: Child, pub(crate) port: u16 }
 impl Drop for Server { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
 
 pub fn lk_ws() -> String { format!("ws://127.0.0.1:{}", lk_port()) }
 
-fn start_server() -> Option<Server> {
+pub(crate) fn start_server() -> Option<Server> {
     let bin = std::env::var("BRIKS_LIVEKIT_SERVER_BIN").ok()?;
     if !std::path::Path::new(&bin).exists() { return None; }
     let child = Command::new(bin).args(crate::tests_sfu::lk_args()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
@@ -62,14 +62,14 @@ pub fn dev_token_owner(identity: &str, room: &str, ttl: u64, owner: bool) -> Str
     format!("{head}.{body}.{}", B64.encode(m.finalize().into_bytes()))
 }
 
-async fn client(port: u16, room: &str, ident: &str, muted: bool) -> (SfuHandle, Arc<Audio>) {
+pub(crate) async fn client(port: u16, room: &str, ident: &str, muted: bool) -> (SfuHandle, Arc<Audio>) {
     let (au, au_rx) = Audio::new(true);
     au.set_mic_muted(muted);
     let h = sfu::connect(SfuJoin { url: format!("ws://127.0.0.1:{port}"), token: dev_token(ident, room), audio: Some((au.clone(), au_rx)), data: None, renew: None }).await.expect("entrar no SFU");
     (h, au)
 }
 
-async fn wait_ev(h: &mut SfuHandle, mut pred: impl FnMut(&MeshEvent) -> bool, secs: u64) -> Option<MeshEvent> {
+pub(crate) async fn wait_ev(h: &mut SfuHandle, mut pred: impl FnMut(&MeshEvent) -> bool, secs: u64) -> Option<MeshEvent> {
     let end = Instant::now() + Duration::from_secs(secs);
     loop {
         let left = end.saturating_duration_since(Instant::now());
@@ -77,8 +77,8 @@ async fn wait_ev(h: &mut SfuHandle, mut pred: impl FnMut(&MeshEvent) -> bool, se
     }
 }
 
-const A: &str = "aaaaaaaa-1111-4111-8111-000000000001";
-const B: &str = "bbbbbbbb-2222-4222-8222-000000000002";
+pub(crate) const A: &str = "aaaaaaaa-1111-4111-8111-000000000001";
+pub(crate) const B: &str = "bbbbbbbb-2222-4222-8222-000000000002";
 
 /// Marco 1 e 2: entra com token, vê o outro participante, ouve áudio sintético (440 Hz), mede latência e CPU, estado de mudo.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
