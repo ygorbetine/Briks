@@ -14,16 +14,16 @@ use super::supabase::{map_error, SupabaseProvider};
 use super::{avatar, backup, legacy, loopback, service, valid_email, Accounts, SignUpOutcome};
 
 /// Os fluxos que abrem o loopback usam portas fixas: um de cada vez.
-static FLOW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static FLOW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn tmpdir(n: &str) -> PathBuf {
+pub(crate) fn tmpdir(n: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("briks-acc-{n}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p
 }
 
-fn accounts(f: &Fake, dir: &PathBuf) -> Accounts {
+pub(crate) fn accounts(f: &Fake, dir: &PathBuf) -> Accounts {
     let mut a = Accounts::new(Arc::new(SupabaseProvider::new(&f.url(), "chave-publica-de-teste")), dir, fake::auto_browser());
     a.oauth_timeout = Duration::from_secs(10);
     a.email_timeout = Duration::from_secs(10);

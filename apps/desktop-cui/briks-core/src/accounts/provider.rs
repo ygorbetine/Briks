@@ -218,6 +218,13 @@ pub trait AuthProvider: Send + Sync {
     /// Denúncia (migração 0013): grava a denúncia e, se vier, um quadro JPEG da transmissão como prova. Sem a RPC: `server_not_ready`.
     fn report_submit(&self, _access_token: &str, _user_id: &str, _report: &Report, _evidence: Option<&[u8]>) -> AResult<()> { Err(AccountError::new("server_not_ready", "Denúncias ainda não disponíveis no servidor.")) }
 
+    /// Sincronização de conta entre aparelhos (0014): sobe um lote de envelopes cifrados e devolve `{accepted, stale, cursor}`. Sem a RPC: `server_not_ready`.
+    fn sync_push(&self, _access_token: &str, _items: &Value) -> AResult<Value> { Err(AccountError::new("server_not_ready", "A sincronização de conta ainda não está disponível no servidor (migração 0014).")) }
+    /// Itens com `seq > after`: `{items, cursor, more}`.
+    fn sync_pull(&self, _access_token: &str, _after: u64, _limit: u32) -> AResult<Value> { Err(AccountError::new("server_not_ready", "A sincronização de conta ainda não está disponível no servidor (migração 0014).")) }
+    /// Apaga tudo o que a conta sincronizou (desligar a sincronização).
+    fn sync_wipe(&self, _access_token: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "A sincronização de conta ainda não está disponível no servidor (migração 0014).")) }
+
     /// Computadores ligados à conta (0009). Sem a RPC: `server_not_ready`.
     fn keys_list(&self, _access_token: &str) -> AResult<Vec<DeviceKey>> { Err(AccountError::new("server_not_ready", "A lista de computadores ainda não está disponível no servidor.")) }
     /// Liga (ou atualiza nome/último uso de) esta instalação à conta. Instalação já revogada: `key_revoked`.

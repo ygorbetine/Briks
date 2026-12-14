@@ -20,7 +20,7 @@ pub mod store;
 pub mod supabase;
 pub mod turn;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -483,6 +483,22 @@ impl Accounts {
         let tok = self.access_token().await?;
         let (p, u) = (self.provider.clone(), user_id.to_string());
         blk(move || p.friend_unblock(&tok, &u)).await
+    }
+    /// Um ciclo de sincronização de conta (sobe o sujo, desce o novo). O espelho fica com quem chama.
+    pub async fn sync_run(&self, id: &crate::identity::Identity, mirror: crate::acctsync::SharedMirror) -> AResult<crate::acctsync::Report> {
+        let u = self.user().ok_or_else(AccountError::session_expired)?;
+        let tok = self.access_token().await?;
+        let (p, secret) = (self.provider.clone(), id.secret_b64());
+        blk(move || {
+            let id = crate::identity::Identity::from_secret_b64(&secret).map_err(|_| AccountError::new("sync", "Identidade deste aparelho inválida."))?;
+            let mut m = mirror.lock().unwrap();
+            crate::acctsync::sync_once(&*p, &tok, &id, &u.id, &mut m)
+        }).await
+    }
+    pub async fn sync_wipe(&self) -> AResult<()> {
+        let tok = self.access_token().await?;
+        let p = self.provider.clone();
+        blk(move || p.sync_wipe(&tok)).await
     }
     pub async fn keys_list(&self) -> AResult<Vec<DeviceKey>> {
         let tok = self.access_token().await?;
