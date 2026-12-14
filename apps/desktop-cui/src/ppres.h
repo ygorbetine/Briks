@@ -10,6 +10,7 @@
 /* estado */
 void ppres_event(app_state_t *s, const jval *j);   /* dm.signal de tipo hi/bye */
 void ppres_tick(app_state_t *s);                    /* chamar a cada quadro: anuncia, responde e expira */
+int ppres_state(const char *friend_id);              /* PRES_OFF/PRES_DESKTOP/PRES_MOBILE (o PC sobrepõe o celular) */
 bool ppres_online(const char *friend_id);           /* o amigo me avisou há pouco */
 void ppres_reset(void);                             /* sair da conta */
 #endif

@@ -125,7 +125,12 @@ pub struct Presence {
     pub online: bool,
     #[serde(default)]
     pub last_seen: Option<String>,
+    /// Onde a pessoa está online: "desktop" ou "mobile". O desktop vence: só vale "mobile" quando o celular é o único aparelho com batimento recente.
+    /// Servidor sem a 0015 não manda o campo: vira "desktop" (clientes antigos ignoram o campo).
+    #[serde(default = "default_device")]
+    pub device: String,
 }
+fn default_device() -> String { "desktop".to_string() }
 
 /// Uma instalação (computador) ligada à conta: linha de `profile_keys` (migração 0009 acrescenta nome e último uso).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -208,9 +213,9 @@ pub trait AuthProvider: Send + Sync {
     /// Status personalizado (texto até 64, emoji, validade em segundos; 0 = sem validade). Sem a 0012 só o texto sobe (função de 1 argumento da 0003).
     fn set_status(&self, _access_token: &str, _status: &str, _emoji: &str, _ttl_seconds: u32) -> AResult<()> { Err(AccountError::new("server_not_ready", "Status ainda não disponível no servidor.")) }
     /// Presença por batimento (migração 0007). Sem a RPC o erro é `server_not_ready` e a UI mantém só "na chamada".
-    fn presence_beat(&self, _access_token: &str, _invisible: bool) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
+    fn presence_beat(&self, _access_token: &str, _invisible: bool, _device: &str, _device_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
     fn presence_friends(&self, _access_token: &str) -> AResult<Vec<Presence>> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
-    fn presence_clear(&self, _access_token: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
+    fn presence_clear(&self, _access_token: &str, _device: &str, _device_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
     /// Bloqueio (migração 0006). Sem a RPC no servidor o erro é `server_not_ready` e quem chama cai para a lista local.
     fn friend_block(&self, _access_token: &str, _user_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Bloqueio ainda não disponível no servidor.")) }
     fn friend_unblock(&self, _access_token: &str, _user_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Bloqueio ainda não disponível no servidor.")) }
