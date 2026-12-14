@@ -82,7 +82,9 @@ class CallScreen(private val host: UiHost) {
         body.removeAllViews(); dock.removeAllViews()
         body.orientation = if (l) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         dock.orientation = if (l) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        for (b in listOf(micBtn, deafBtn, audioBtn, leaveBtn)) dock.addView(b, LinearLayout.LayoutParams(c.dp(58), c.dp(58)).apply { if (l) margin(c, 0, 6) else margin(c, 6, 0) })
+        // retrato: o tamanho acompanha a largura da tela (em 320dp quatro botões de 58dp saíam cortados)
+        val sz = if (l) 58 else minOf(58, (c.resources.configuration.screenWidthDp - 72) / 4 - 12)
+        for (b in listOf(micBtn, deafBtn, audioBtn, leaveBtn)) dock.addView(b, LinearLayout.LayoutParams(c.dp(sz), c.dp(sz)).apply { if (l) margin(c, 0, 6) else margin(c, 6, 0) })
         if (l) {
             body.addView(gsv, LinearLayout.LayoutParams(0, -1, 1f))
             body.addView(dock, LinearLayout.LayoutParams(-2, -2, 0f).apply { gravity = Gravity.CENTER_VERTICAL; marginEnd = c.dp(14); marginStart = c.dp(4) })

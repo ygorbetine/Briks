@@ -150,3 +150,11 @@ Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; 
 - [ ] Entrar com convite (código `briks-grp1.…`), copiar convite, sair do grupo (some no PC também?).
 - [ ] Fechar/reabrir o app: grupos e mensagens continuam (cópia em `groups.json`).
 - [ ] Teclado fecha ao chegar mensagem? (a tela de conversa se refaz a cada mensagem)
+
+### Conjunto mesclado 4ebd86b + correções (2026-12-14, só PC)
+- Core no host (accounts::, sync, groupchat, presence, stream_ext, history, tests_dm): 104 passam; 1 falha = tests_sfuapps, que exige LiveKit real rodando (não é regressão; só o filtro "history" a pegou).
+- gradle testDebugUnitTest: 35 testes passam, 0 PNGs com erro. A mescla tinha quebrado todo render do AppShell (CallScreen chama Core.send no construtor e a lib nativa não existe na JVM): Core.kt agora tolera a ausência da lib.
+- Regressões de mescla corrigidas: rótulo "Chamada" da barra inferior quebrava em 2 linhas com 4 abas (aba ativa ganha mais largura); botões de voz cortados e chip "Transmissão (2)" cortado em 320dp.
+- Grupos: a conversa não se refaz mais a cada mensagem nova (só as bolhas), mantendo o teclado aberto. Só verificado em PC; ver com mensagem real no aparelho.
+- "busy" cru no login: já tratado (MainActivity ignora busy/working/pending).
+- Ainda pendente de aparelho: tudo da lista anterior.

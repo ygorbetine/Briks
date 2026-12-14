@@ -10,7 +10,8 @@ import java.util.UUID
 
 /** Ponte JNI para o briks-core (Rust) + cliente do IPC local (TCP 127.0.0.1, uma linha JSON por mensagem — o mesmo protocolo do desktop). */
 object Core {
-    init { System.loadLibrary("briks_core") }
+    /** Em testes JVM (render no PC) não existe a biblioteca nativa: as telas só precisam de send() inofensivo. */
+    init { try { System.loadLibrary("briks_core") } catch (_: UnsatisfiedLinkError) { android.util.Log.w("briks", "libbriks_core ausente (teste JVM)") } }
 
     @JvmStatic external fun nativeInit(context: Context)
     @JvmStatic external fun nativeSetDataKey(key: ByteArray): Boolean
