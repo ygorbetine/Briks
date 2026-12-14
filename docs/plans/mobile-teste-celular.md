@@ -96,3 +96,7 @@ NADA abaixo foi testado em aparelho (considerar NÃO testado, mesmo que sessões
 - Tema Becine (azul + roxo + quase preto) aplicado ao app inteiro; "Magenta solar" separado.
 - PiP da chamada: entrar na sala P2P e apertar Home vira janelinha "sala-teste / Conectado · Direto" com botão. (Mutar/Sair dentro do PiP e voltar tocando na janelinha NÃO foram testados.)
 - Modo de rede voltou para P2P (padrão).
+
+### Rodada no aparelho com o build 3b167d1 (2026-12-14, 19:18)
+Passou: instala por cima (pacote unico app.briks.mobile; uidemo removido), restaura a sessao, presenca propria (ponto verde) e consulta de presenca (presence.friends), lista de 8 amigos com fotos, tela de conversa (dm.open sem enviar), Ajustes, temas.
+Nao exercitado: DM de ida e volta, presenca de terceiros, emoji/anexos (todos os 8 amigos offline na hora e nao enviei mensagens a contatos reais sem autorizacao); grupos (nao ha tela de grupos no Android ainda).
