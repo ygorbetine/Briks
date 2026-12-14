@@ -74,7 +74,11 @@ class LoginScreen(
         column.addView(providerButton("Continuar com Google", R.drawable.ic_google, Color.WHITE, 0x3Affffff, 0x2Affffff) { onOAuth("google") }, lp(dp(56)))
         column.addView(gap(12))
         column.addView(providerButton("Continuar com Discord", R.drawable.ic_discord, BLURPLE, 0x58000000 or (BLURPLE and 0xFFFFFF), 0x2Affffff) { onOAuth("discord") }, lp(dp(56)))
-        column.addView(gap(10))
+        column.addView(gap(4))
+        column.addView(TextView(a).apply {
+            text = "Entrar pelo navegador"; textSize = 13f; setTextColor(DIM); gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(6)); minHeight = dp(44)
+            setOnClickListener { onOAuth("google-browser") }
+        }, LinearLayout.LayoutParams(-2, -2))
 
         val toggle = TextView(a).apply {
             textSize = 14f; setTextColor(DIM); gravity = Gravity.CENTER; setPadding(dp(16), dp(12), dp(16), dp(12)); minHeight = dp(48)
