@@ -55,7 +55,7 @@ class ScreenShareService : Service() {
 
         /** Quadro alvo: orçamento de pixels do nível pedido (720p ou 480p), proporção da tela, múltiplos de 16. */
         fun target(wPx: Int, hPx: Int, quality: String): Triple<Int, Int, Int> {
-            val low = Core.lowEnd
+            val low = StreamHub.lowEnd
             val q = when (quality) { "480" -> 480; "720" -> if (low) 480 else 720; else -> if (low) 480 else 720 }
             val budget = if (q == 480) 854.0 * 480 else 1280.0 * 720
             val s = min(1.0, sqrt(budget / (wPx.toDouble() * hPx)))
@@ -107,7 +107,7 @@ class ScreenShareService : Service() {
         val dm = DisplayMetrics(); @Suppress("DEPRECATION") (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(dm)
         val (tw, tht, kbps) = target(dm.widthPixels, dm.heightPixels, quality)
         w = tw; h = tht
-        val fps = if (Core.lowEnd) 15 else 30
+        val fps = if (StreamHub.lowEnd) 15 else 30
         val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000); setInteger(MediaFormat.KEY_FRAME_RATE, fps)

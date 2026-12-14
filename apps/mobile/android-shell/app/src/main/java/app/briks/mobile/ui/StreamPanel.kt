@@ -69,7 +69,7 @@ class StreamPanel(private val host: UiHost) {
             val q = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
             fun add(label: String, v: String) = q.addView(c.chip(label, quality == v) { quality = v; refresh() }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (v != "auto") marginStart = c.dp(6) })
             add("Auto", "auto"); add("720p", "720"); add("480p", "480")
-            box.addView(c.label("Qualidade da sua transmissão" + if (app.briks.mobile.Core.lowEnd) " (aparelho econômico: até 480p)" else "", 12f, Brand.DIM)); box.addView(c.space(6)); box.addView(q, LinearLayout.LayoutParams(-1, -2))
+            box.addView(c.label("Qualidade da sua transmissão" + if (StreamHub.lowEnd) " (aparelho econômico: até 480p)" else "", 12f, Brand.DIM)); box.addView(c.space(6)); box.addView(q, LinearLayout.LayoutParams(-1, -2))
             if (android.os.Build.VERSION.SDK_INT >= 29) { box.addView(c.space(8)); box.addView(c.chip(if (sysAudio) "Áudio do sistema: ligado" else "Áudio do sistema: desligado", sysAudio) { sysAudio = !sysAudio; refresh() }, LinearLayout.LayoutParams(-1, -2)) }
             box.addView(c.space(10))
             box.addView(c.primaryButton("Compartilhar minha tela") { StreamHub.sharingPending = true; StreamHub.localError = ""; refresh(); ShareRequestActivity.launch(c, quality, sysAudio && android.os.Build.VERSION.SDK_INT >= 29) }, LinearLayout.LayoutParams(-1, c.dp(48)))

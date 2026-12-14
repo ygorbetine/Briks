@@ -121,4 +121,6 @@ object StreamHub {
     fun report(msg: String) { main.post { sharingPending = false; localError = msg; changed(); try { android.widget.Toast.makeText(appCtx, msg, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} } }
     @Volatile var watchStats: (() -> Unit)? = null
     lateinit var appCtx: Context
+    /** aparelho econômico? (tolera a biblioteca nativa ausente: testes de render no PC) */
+    val lowEnd: Boolean get() = try { Core.lowEnd } catch (_: Throwable) { false }
 }
