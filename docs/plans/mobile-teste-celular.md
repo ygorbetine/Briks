@@ -120,3 +120,15 @@ Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assisti
 - Saída de áudio (alto-falante, fone com fio, Bluetooth): usa `MODE_IN_COMMUNICATION` + `setCommunicationDevice`; não foi ouvido. Conferir se "Automático" mantém o comportamento anterior e se sair da sala devolve o modo normal.
 - Painel de sons (soundboard): **não implementado** (no desktop a interface toca o som; no Android precisa de player próprio).
 - Reações a mensagens: não implementadas.
+### Overlay do Briks (branch `mobile-overlay`) — feito só no PC
+Verificado no PC: contas de posição/tamanho/pinça/opacidade (`OverlayGeometryTest`), preferências lembradas e fluxo "pediu permissão → voltou → liga só se concedida" (`OverlayPrefsTest`, Robolectric), e PNGs do visual (bolha, controles abertos, transmissão flutuante, Configurações > Overlay) em `A:\BRiskCall\downloads-samsung\pc-render\overlay\` (`OverlayRenderTest`).
+
+PENDENTE DE APARELHO (nada abaixo foi executado em celular):
+- `SYSTEM_ALERT_WINDOW` real: tela "Exibir sobre outros apps" abre na linha do Briks; ao voltar o overlay liga sozinho; negar mantém o PiP.
+- Janelas aparecem por cima de outro app/jogo só com o Briks em segundo plano e somem ao voltar; bolha recolhe/expande; arrastar; posição lembrada após fechar/abrir.
+- Pinça redimensiona a transmissão; transparência e tamanho nos ajustes mudam a janela ao vivo.
+- "Atravessar toque": toque realmente chega ao app de baixo (opacidade limitada a 80%); desligado, toque na janela volta ao app.
+- Serviço em primeiro plano (tipo microfone, Android 14) inicia sem ser barrado; notificação "Chamada ativa"; permissão de notificações (Android 13+).
+- Mutar/ensurdecer/sair pela bolha refletem no app e nos outros participantes; anel de fala; SFU e P2P.
+- Transmissão real no overlay (depende da `mobile-stream` entregar uma `StreamSource` com o decodificador desenhando no Surface); TextureView sobre overlay em Samsung/One UI.
+- Convivência com PiP (overlay ligado + permissão ⇒ não entra em PiP), rotação, tablets/dobráveis.
