@@ -29,9 +29,9 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         head.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         view.addView(head)
 
-        val search = FrameLayout(c).apply { background = c.rounded(Brand.FIELD, 16f, 0x26FFFFFF) }
+        val search = FrameLayout(c).apply { background = c.rounded(Brand.FIELD, 16f, Brand.FIELD_STROKE) }
         val et = EditText(c).apply {
-            hint = "Buscar amigos"; setHintTextColor(0x88A4ABD6.toInt()); setTextColor(Brand.INK); textSize = 15f; setSingleLine(); background = null
+            hint = "Buscar amigos"; setHintTextColor(Brand.FAINT); setTextColor(Brand.INK); textSize = sp(15f); setSingleLine(); background = null
             setPadding(c.dp(48), c.dp(12), c.dp(16), c.dp(12))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) { query = norm(s?.toString() ?: ""); fill() }
