@@ -40,7 +40,10 @@ object Themes {
         Preset("grafite", "Grafite", 135f, intArrayOf(0x4a4a4a, 0x6e6e6e, 0xd4d4d4)),
         Preset("unreal5", "Unreal 5", 135f, intArrayOf(0x14406e, 0x0a6cd6, 0x58a6ff)),
         Preset("unity", "Unity", 135f, intArrayOf(0x3b4a5c, 0x2f73b5, 0x7fb2e5)),
-        Preset("becine", "Becine", 135f, intArrayOf(0x2a1260, 0x7e217a, 0xf6ff54)),
+        // Becine do app: azul + roxo + preto (o "becine" do desktop é magenta + amarelo; ver docs/plans/mobile-paridade.md)
+        Preset("becine", "Becine", 135f, intArrayOf(0x0b0b1a, 0x3b2bd9, 0x8b5cf6)),
+        // o gradiente magenta/amarelo que antes se chamava Becine, com nome próprio
+        Preset("magenta-solar", "Magenta solar", 135f, intArrayOf(0x2a1260, 0x7e217a, 0xf6ff54)),
         // novos, de cor intensa: destaque saturado de ponta a ponta
         Preset("neon", "Neon", 135f, intArrayOf(0xff1fd1, 0x7b2cff, 0x00e5ff), vivid = true),
         Preset("supernova", "Supernova", 150f, intArrayOf(0xff2d55, 0xff7a00, 0xffd60a), vivid = true),
@@ -76,8 +79,10 @@ object Themes {
         }
         var accA: Int; var accB: Int
         val violet = p.id == "violeta"
+        val becine = p.id == "becine"
         when {
             violet -> { accA = 0xFF3B82F6.toInt(); accB = 0xFF8B5CF6.toInt() }
+            becine -> { accA = 0xFF3B5BFF.toInt(); accB = 0xFF8B5CF6.toInt() }
             p.vivid -> { accA = c1; accB = c3 }
             lum(c3) > 0.45 -> { accA = scale(c3, 0.8f); accB = c3 }
             else -> { accA = mix(c2, c3, 0.35f); accB = c3 }
@@ -103,6 +108,9 @@ object Themes {
         if (violet) {
             night = 0xFF070A1C.toInt(); indigo = 0xFF141052.toInt(); dusk = 0xFF1F1160.toInt()
             glowTop = 0x443B82F6; glowBottom = 0x558B5CF6
+        } else if (becine) {   // quase preto, com azul e roxo só nos brilhos
+            night = 0xFF040409.toInt(); indigo = 0xFF0C0C26.toInt(); dusk = 0xFF170F3D.toInt()
+            glowTop = 0x443B5BFF; glowBottom = 0x558B5CF6
         } else {
             val sat = if (p.vivid) 1.35f else 1f
             night = scale(mid, 0.06f * sat); indigo = scale(mid, 0.25f * sat)
@@ -112,7 +120,7 @@ object Themes {
             dim = mix(dim, c3, 0.10f)
         }
         return Palette(false, night, indigo, dusk, accA, accB, onAcc, ink, dim, 0x14FFFFFF, 0x24FFFFFF, 0x1FFFFFFF,
-            alpha(scale(mid, 0.05f), 0x59).let { if (violet) 0x59060A1E else it }, 0x26FFFFFF, link, glowTop, glowBottom, alpha(night, 0xAA))
+            alpha(scale(mid, 0.05f), 0x59).let { if (violet) 0x59060A1E else if (becine) 0x59050510 else it }, 0x26FFFFFF, link, glowTop, glowBottom, alpha(night, 0xAA))
     }
 
     // ------------------------------------------------------------------ aplicar
