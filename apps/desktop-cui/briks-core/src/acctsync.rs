@@ -89,6 +89,9 @@ pub struct GroupEnt {
 pub struct MsgEnt {
     pub m: ChatWire,
     pub pushed: bool,
+    /// impressão digital da outra ponta da DM (vazio = desconhecida); o app precisa dela para achar o amigo
+    #[serde(default)]
+    pub peer: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StateEnt {
@@ -164,9 +167,10 @@ impl Mirror {
         self.d.tombs.insert(group_id.to_string());
     }
     /// Mensagem (já assinada) escrita ou recebida neste aparelho.
-    pub fn put_message(&mut self, m: &ChatWire) {
-        if m.id.is_empty() || m.id.len() > 128 { return; }
-        self.d.msgs.entry(m.id.clone()).or_insert(MsgEnt { m: m.clone(), pushed: false });
+    pub fn put_message(&mut self, m: &ChatWire) { self.put_message_for(m, ""); }
+    pub fn put_message_for(&mut self, m: &ChatWire, peer: &str) {
+        if m.id.is_empty() || m.id.len() > 128 || peer.len() > 80 { return; }
+        self.d.msgs.entry(m.id.clone()).or_insert(MsgEnt { m: m.clone(), pushed: false, peer: peer.to_string() });
     }
     /// Marcador por conversa ("leu até", "entregue", fixar/silenciar...). O mais recente (`rev`, milissegundos) vence em todos os aparelhos.
     pub fn put_state(&mut self, key: &str, value: Value, rev: u64) {
@@ -213,7 +217,7 @@ pub enum Apply {
     /// grupo novo neste aparelho (`invite`) ou atualizado (`update`)
     Group { decision: &'static str, snapshot: Box<Snapshot>, role: &'static str },
     GroupRemoved { group_id: String },
-    Message(Box<ChatWire>),
+    Message(Box<ChatWire>, String),
     State { key: String, value: Value },
 }
 
@@ -222,7 +226,7 @@ impl Apply {
         match self {
             Apply::Group { decision, snapshot, role } => json!({ "ev": "sync.apply", "kind": "group", "decision": decision, "role": role, "group_id": snapshot.group_id, "snapshot": snapshot }),
             Apply::GroupRemoved { group_id } => json!({ "ev": "sync.apply", "kind": "group_removed", "group_id": group_id }),
-            Apply::Message(m) => json!({ "ev": "sync.apply", "kind": "message", "channel_id": m.channel_id, "message": m }),
+            Apply::Message(m, peer) => json!({ "ev": "sync.apply", "kind": "message", "channel_id": m.channel_id, "peer_fp": peer, "from_fp": m.author_peer_id, "message": m }),
             Apply::State { key, value } => json!({ "ev": "sync.apply", "kind": "state", "key": key, "value": value }),
         }
     }
@@ -287,7 +291,7 @@ fn push(p: &dyn AuthProvider, token: &str, key: &SyncKey, user_id: &str, m: &mut
         outs.push(Out { kind: "group", id: gid.clone(), bid: key.blind_id("group", gid), rev, deleted: true, body: json!({ "group_id": gid }) });
     }
     for (mid, e) in m.d.msgs.iter().filter(|(_, e)| !e.pushed) {
-        outs.push(Out { kind: "message", id: mid.clone(), bid: key.blind_id("message", mid), rev: 1, deleted: false, body: json!({ "m": e.m }) });
+        outs.push(Out { kind: "message", id: mid.clone(), bid: key.blind_id("message", mid), rev: 1, deleted: false, body: json!({ "m": e.m, "peer": e.peer }) });
     }
     for (k, s) in m.d.states.iter().filter(|(_, s)| s.dirty) {
         let rev = s.rev.max(m.rev_of("state", k) + 1);
@@ -346,9 +350,10 @@ fn pull(p: &dyn AuthProvider, token: &str, key: &SyncKey, user_id: &str, my_fp: 
                     let Some(w) = serde_json::from_value::<ChatWire>(body["m"].clone()).ok().filter(|w| !w.id.is_empty() && w.id.len() <= 128) else { rep.rejected += 1; continue };
                     if key.blind_id("message", &w.id) != bid { rep.rejected += 1; continue; }   // envelope de outro item
                     m.note_rev("message", &w.id, rev);
+                    let peer = body["peer"].as_str().filter(|p| p.len() <= 80).unwrap_or("").to_string();
                     if !m.d.msgs.contains_key(&w.id) {
-                        m.d.msgs.insert(w.id.clone(), MsgEnt { m: w.clone(), pushed: true });
-                        rep.applies.push(Apply::Message(Box::new(w)));
+                        m.d.msgs.insert(w.id.clone(), MsgEnt { m: w.clone(), pushed: true, peer: peer.clone() });
+                        rep.applies.push(Apply::Message(Box::new(w), peer));
                     } else if let Some(e) = m.d.msgs.get_mut(&w.id) { e.pushed = true; }
                 }
                 _ => {
@@ -425,15 +430,15 @@ fn apply_group(m: &mut Mirror, key: &SyncKey, bid: &str, rev: u64, deleted: bool
 // ---------- captura automática das mensagens do histórico ----------
 
 static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static TAP: std::sync::Mutex<Vec<ChatWire>> = std::sync::Mutex::new(Vec::new());
+static TAP: std::sync::Mutex<Vec<(ChatWire, String)>> = std::sync::Mutex::new(Vec::new());
 const TAP_MAX: usize = 5000;
 
 /// Chamada por `history::Store::add` para cada mensagem NOVA do histórico (enviada, recebida ou vinda de peer). Só guarda enquanto a
 /// sincronização está ligada (conta logada); `Mirror::drain_tap` recolhe na próxima sincronização.
-pub fn tap(m: &ChatWire) {
+pub fn tap(m: &ChatWire, peer: &str) {
     if !ENABLED.load(std::sync::atomic::Ordering::Relaxed) { return; }
     let mut g = TAP.lock().unwrap();
-    if g.len() < TAP_MAX { let mut c = m.clone(); c.package = None; g.push(c); }
+    if g.len() < TAP_MAX { let mut c = m.clone(); c.package = None; g.push((c, peer.to_string())); }
 }
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -444,8 +449,8 @@ pub fn tap_len() -> usize { TAP.lock().unwrap().len() }
 impl Mirror {
     /// Move as mensagens capturadas do histórico para o espelho (sobem no próximo ciclo).
     pub fn drain_tap(&mut self) {
-        let msgs: Vec<ChatWire> = std::mem::take(&mut *TAP.lock().unwrap());
-        for m in &msgs { self.put_message(m); }
+        let msgs: Vec<(ChatWire, String)> = std::mem::take(&mut *TAP.lock().unwrap());
+        for (m, peer) in &msgs { self.put_message_for(m, peer); }
     }
 }
 

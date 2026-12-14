@@ -78,9 +78,12 @@ impl Store {
     }
 
     /// Guarda uma mensagem já verificada. false = já existia.
-    pub fn add(&mut self, m: &ChatWire) -> bool {
+    pub fn add(&mut self, m: &ChatWire) -> bool { self.add_for(m, "") }
+
+    /// Igual a `add`, informando a impressão digital da outra ponta da DM (a sincronização de conta leva isso junto).
+    pub fn add_for(&mut self, m: &ChatWire, peer_fp: &str) -> bool {
         if !self.insert_mem(m.clone()) { return false; }
-        crate::acctsync::tap(m);   // sincronização de conta (no-op enquanto desligada)
+        crate::acctsync::tap(m, peer_fp);   // sincronização de conta (no-op enquanto desligada)
         if let Some(d) = &self.dir {
             if let (Ok(line), Ok(mut f)) = (serde_json::to_string(m), std::fs::OpenOptions::new().create(true).append(true).open(file_for(d, &m.channel_id))) {
                 if let Some(sealed) = crate::atrest::seal_line(&line) { let _ = writeln!(f, "{sealed}"); }

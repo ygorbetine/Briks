@@ -132,6 +132,7 @@ void groups_load(app_state_t *s, const char *body) {
     json_free(j);
     s->active_group = -1;
     for (int i = 0; i < s->group_count; i++) if (keep[0] && !strcmp(s->groups[i].id, keep)) s->active_group = i;
+    groups_sync_put_all(s);
 }
 
 /* ---- escrita: relê o raw, troca só o que a interface edita ---- */
@@ -353,6 +354,42 @@ static void set_clip(const char *utf8) {
     if (OpenClipboard(NULL)) { EmptyClipboard(); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); CloseClipboard(); } else GlobalFree(h);
 }
 
+/* ---- sincronização de conta (PC <-> celular; core: acctsync.rs, docs/plans/sincronizacao-conta.md) ----
+ * O core guarda uma cópia cifrada dos grupos na conta. Aqui só liga as pontas: (1) cada vez que a lista de grupos é lida do banco local
+ * (inclusive depois de qualquer gravação) o snapshot confiado de cada grupo vai ao core (idempotente: sem mudança não sobe nada), o que também
+ * "semeia" os grupos que já existiam; (2) sair/apagar um grupo avisa o core (lápide); (3) o que o core traz de outro aparelho entra pela mesma
+ * fila de gravação dos convites (pend_add 3 = grupo novo, 2 = atualização, 4 = sair). */
+void groups_sync_put_all(app_state_t *s) {
+    if (!s->acct_user_id[0]) return;   /* só com conta online (sem login o core não sincroniza) */
+    for (int i = 0; i < s->group_count; i++) {
+        char *sn = stored_snap(&s->groups[i], NULL); if (!sn) continue;
+        sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"sync.group.put\",\"snapshot\":"); sb_put(&b, sn); sb_put(&b, "}");
+        core_send(b.p); free(b.p); free(sn);
+    }
+}
+
+static void groups_sync_delete(const char *gid) {
+    sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"sync.group.delete\",\"group_id\":"); sb_str(&b, gid); sb_put(&b, "}");
+    core_send(b.p); free(b.p);
+}
+
+/* sync.apply do core: grupo vindo de outro aparelho da conta (o core já conferiu assinatura e autoridade) ou mensagem do histórico */
+void groups_sync_event(app_state_t *s, const jval *j, const char *ev) {
+    if (strcmp(ev, "sync.apply")) return;
+    const char *kind = json_str(j, "kind", "");
+    if (!strcmp(kind, "group")) {
+        const jval *sn = json_get(j, "snapshot"); if (!sn) return;
+        const char *gid = json_str(sn, "group_id", ""); sbuf b = { 0 }; dump(&b, sn);
+        pend_add(find_group(s, gid) >= 0 ? 2 : 3, gid, b.p);
+        free(b.p);
+    } else if (!strcmp(kind, "group_removed")) {
+        const char *gid = json_str(j, "group_id", "");
+        if (find_group(s, gid) >= 0) pend_add(4, gid, NULL);
+    } else if (!strcmp(kind, "message")) {
+        chat_sync_apply(s, j);
+    }
+}
+
 void groups_core_event(app_state_t *s, const jval *j, const char *ev) {
     if (!strcmp(ev, "group.snapshot")) {   /* chegou pelo DataChannel (já com assinatura conferida): o core decide se vale contra o que eu confio */
         const jval *sn = json_get(j, "snapshot"); if (!sn) return;
@@ -533,6 +570,7 @@ static void remove_member(app_state_t *s, int gi, int mi) {
 static void leave_or_delete(app_state_t *s, int gi) {
     if (s->busy || gi < 0 || gi >= s->group_count) return;
     char path[120]; snprintf(path, sizeof path, "/p2p/groups/%s/delete", s->groups[gi].id);
+    groups_sync_delete(s->groups[gi].id);
     s->active_group = -1; s->active_friend = -1; s->msg_count = 0; s->gleave_open = false;
     app_begin(s, OP_GROUP_SAVE, "POST", path, "{}");
 }

@@ -229,6 +229,22 @@ bool chat_in_message(app_state_t *s, const jval *j, bool history) {
     return false;
 }
 
+/* Mensagem do histórico vinda de outro aparelho da conta (sync.apply do core): vira o mesmo caminho do chat.history de um amigo.
+ * A outra ponta da DM é `peer_fp` (o core guarda quem era); sem ela ou sem amigo com essa impressão digital, não dá para saber a conversa. */
+void chat_sync_apply(app_state_t *s, const jval *j) {
+    const jval *m = json_get(j, "message"); if (!m) return;
+    const char *peer = json_str(j, "peer_fp", ""); if (!peer[0] || !friend_by_fp(s, peer)) return;
+    const bool mine = s->rtc_fp[0] && !strcmp(json_str(m, "authorPeerId", ""), s->rtc_fp);
+    const jval *tv = json_get(m, "timestamp"); char num[32]; snprintf(num, sizeof num, "%lld", tv && tv->type == J_NUM ? (long long)tv->num : 0LL);
+    const char *content = json_str(m, "content", ""); const size_t cap = strlen(content) * 6 + 1024;
+    char *buf = (char *)malloc(cap), *e_content = (char *)malloc(strlen(content) * 6 + 8); if (!buf || !e_content) { free(buf); free(e_content); return; }
+    char e_peer[200], e_id[300], e_author[300]; json_escape(peer, e_peer, sizeof e_peer); json_escape(json_str(m, "id", ""), e_id, sizeof e_id);
+    json_escape(json_str(m, "author", ""), e_author, sizeof e_author); json_escape(content, e_content, strlen(content) * 6 + 8);
+    snprintf(buf, cap, "{\"from_fp\":\"%s\",\"id\":\"%s\",\"author\":\"%s\",\"content\":\"%s\",\"ts\":%s,\"mine\":%s}", e_peer, e_id, e_author, e_content, num, mine ? "true" : "false");
+    jval *jv = json_parse(buf); if (jv) { chat_in_message(s, jv, true); json_free(jv); }
+    free(buf); free(e_content);
+}
+
 /* mensagens que a UI mesma escreve (convite de grupo): o core recebe na hora (fila local), o banco de mensagens quando estiver livre */
 typedef struct { char channel[160], id[72], shown[640], created[40]; } outmsg_t;
 static outmsg_t g_out[8]; static int g_out_n;

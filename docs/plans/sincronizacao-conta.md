@@ -1,6 +1,6 @@
 # Sincronização de conta entre aparelhos (PC e celular)
 
-Branch `mobile-sync`, 2026-12-14. Migração 0014 aplicada no Supabase de produção em 2026-12-14 (pelo dono, via SQL Editor). Código: `apps/desktop-cui/briks-core/src/acctsync.rs` (+ `accounts/` e `accounts/service.rs`); servidor: `supabase/migrations/0014_account_sync.sql` (NÃO aplicada).
+Branch `mobile-sync`, 2026-12-14. Migração 0014 aplicada no Supabase de produção em 2026-12-14 (pelo dono, via SQL Editor); nenhum teste foi feito contra o Supabase real. Código: `apps/desktop-cui/briks-core/src/acctsync.rs` (+ `accounts/` e `accounts/service.rs`); servidor: `supabase/migrations/0014_account_sync.sql` (NÃO aplicada).
 
 ## Problema
 Grupos (`p2p_groups`, SQLite local) e mensagens (histórico/caixa de saída locais, cifrados com DPAPI) existem só no aparelho. Um segundo aparelho da mesma conta começa vazio; o grupo "UFFCraft" já sumiu ao trocar de PC. O pedido: mesma conta no PC e no celular = conversas e grupos iguais, como no WhatsApp.
@@ -74,6 +74,14 @@ Comandos (exigem conta logada; o core usa a identidade do aparelho):
 
 ## Ciclo automático no core (mesmo caminho no desktop e no Android)
 `Service` (accounts/service.rs) roda `auto_sync` enquanto houver conta logada: ~5 s depois de entrar, a cada 5 min, e ~6 s depois de haver algo novo. As mensagens são capturadas sozinhas em `history::Store::add` (`acctsync::tap`, ligado só com conta logada), então o app **não precisa** chamar `sync.message.put` para o histórico do core; grupos e marcadores continuam por `sync.group.put/delete` e `sync.state.put` (o app é dono dessas bases). Falha de rede = nova tentativa em ~30 s; servidor sem a migração = silêncio por ~1 h; `wrong_identity` é avisado uma vez. O app ainda pode forçar com `sync.run`. Mensagens vindas de outro aparelho chegam como `sync.apply kind:message` e são gravadas pelo app (não entram no histórico P2P do mesh).
+
+## Ligação na CUI do desktop (C)
+Os grupos do desktop são gravados pelo C (`ui_groups.c` -> backend local `/p2p/groups`), não pelo core; por isso o gancho fica no C, mínimo:
+- `groups_load` termina chamando `groups_sync_put_all`: cada vez que a lista é lida do banco (inclusive depois de qualquer gravação) o `briksSnap` confiado de cada grupo vai em `sync.group.put`. É idempotente, então também **semeia** os grupos que já existiam (sem flag de "já semeou") e só sobe o que mudou. Só com conta online.
+- `leave_or_delete` envia `sync.group.delete` (lápide).
+- `sync.apply` (account.c -> `groups_sync_event`): grupo de outro aparelho entra na mesma fila de gravação dos convites (`pend_add` 3 = novo, 2 = atualização, 4 = sair); mensagem entra por `chat_sync_apply` -> `chat_in_message(history)` usando `peer_fp` (a outra ponta da DM, guardada pelo core) para achar o amigo.
+- Marcadores (não lidas etc.): ainda NÃO ligados (a UI tem outra sessão mexendo nisso); o core já aceita `sync.state.put`.
+- Limites: o documento do grupo recriado em outro aparelho sai do snapshot (como um convite aceito), então campos locais (`rendezvousSecret`, imagem) são do aparelho. O Android ainda não tem tela de grupos; o core sozinho já sincroniza o que a UI informar.
 
 ## Aplicar a migração (precisa do ok do dono)
 Puramente aditiva e idempotente. No SQL Editor do Supabase de produção, colar `supabase/migrations/0014_account_sync.sql` e executar; ou `supabase db push` com o projeto linkado. Depois registrar o checksum (`supabase/migrations/checksums.json`, já feito neste branch). Reversão: `drop table public.account_sync_items cascade; drop function public.account_sync_push(jsonb), public.account_sync_pull(bigint,int), public.account_sync_wipe(), public.account_sync_limit(text); drop sequence public.account_sync_seq;`.
