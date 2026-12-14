@@ -28,6 +28,7 @@ class CallScreen(private val host: UiHost) {
     private val deafBtn = CircleButton(c, 64, R.drawable.ic_headset)
     private val leaveBtn = CircleButton(c, 64, R.drawable.ic_call_end)
     private val tiles = HashMap<String, AvatarView>()
+    private val streams = StreamPanel(host)
     private var wasInRoom: Boolean? = null
     private val top = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(20), c.dp(20), c.dp(8)) }
     private val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -58,7 +59,7 @@ class CallScreen(private val host: UiHost) {
         modeBadge.setPadding(c.dp(12), c.dp(6), c.dp(12), c.dp(6)); modeBadge.background = c.rounded(0x2257D28B, 14f, 0x6657D28B)
         top.addView(modeBadge, LinearLayout.LayoutParams(-2, -2))
         live.addView(top)
-        gsv.addView(grid, android.view.ViewGroup.LayoutParams(-1, -2))
+        gsv.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(streams.view, LinearLayout.LayoutParams(-1, -2)); addView(grid, LinearLayout.LayoutParams(-1, -2)) }, android.view.ViewGroup.LayoutParams(-1, -2))
         live.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         micBtn.contentDescription = "Microfone"; deafBtn.contentDescription = "Ensurdecer"; leaveBtn.contentDescription = "Sair da sala"
         micBtn.onTap { host.setMic(!host.micOn); refreshControls() }
@@ -120,7 +121,7 @@ class CallScreen(private val host: UiHost) {
             modeBadge.text = when (m) { "sfu" -> "Conectado · Servidor"; "p2p" -> "Conectado · Direto"; else -> "Conectando…" }
             val col = if (m.isEmpty()) Brand.WARN else Brand.ONLINE
             modeBadge.setTextColor(col); modeBadge.background = c.rounded((col and 0xFFFFFF) or 0x22000000, 14f, (col and 0xFFFFFF) or 0x66000000)
-            refreshPeers(); refreshControls()
+            refreshPeers(); refreshControls(); streams.refresh()
         }
         wasInRoom = inRoom
     }

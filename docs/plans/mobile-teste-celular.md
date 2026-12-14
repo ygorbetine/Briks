@@ -90,3 +90,15 @@ NADA abaixo foi testado em aparelho (considerar NÃO testado, mesmo que sessões
 - SFU e áudio com 2 clientes; mudo/ensurdecer; DM real; presença própria.
 - Sincronização entre dispositivos (conta, grupos, tema).
 - Cliente Android do Google com SHA-1 da chave de release; serviço em primeiro plano; transmissão de tela.
+
+## Transmissão de tela (branch `mobile-stream`) — PENDENTE DE APARELHO
+Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; testes de host com dois cores (`tests.rs`, módulo
+`stream_ext`: fonte externa H.264 -> peer, gancho de AU, quadro-chave a pedido, parar; P2P e SFU com livekit local).
+**Não verificado (precisa do celular):**
+1. Compartilhar: diálogo do MediaProjection, serviço em primeiro plano (Android 10, 13, 14, 15), notificação e botão Parar, VirtualDisplay -> encoder H.264 por hardware (480p/720p), repetição de quadro com a tela parada, rotação da tela.
+2. Áudio do sistema (AudioPlaybackCapture): só apps que permitem captura; conferir no desktop que chega.
+3. Assistir: MediaCodec -> SurfaceView em paisagem (H.264 de desktop e de outro celular; VP8/VP9 se o aparelho decodifica), `setOutputSurface` ao sair/voltar da tela, queda para software (`.bin`) quando o codec não abre, reconexão ("Reconectando…").
+4. Volume da transmissão (0–200%) separado da voz; áudio da transmissão no oboe.
+5. Modo Chamada/Transmissão: chamada abre sem exibir transmissões; Assistir só no modo Transmissão; sair da sala para a transmissão e o serviço.
+6. Os dois modos de rede (P2P e Servidor) com celular real compartilhando para o desktop e assistindo o desktop.
+7. Aparelho econômico (`Core.lowEnd`): 480p/15 fps.

@@ -1808,3 +1808,119 @@ async fn remote_share_ends_when_the_sharer_leaves() {
     assert_eq!(off["peer_id"], PA);
     let _ = b.cmd.send(MeshCmd::Close).await;
 }
+
+/// Transmissão de tela do Android (docs/plans/mobile-transmissao.md): a fonte EXTERNA (o Kotlin entrega as unidades H.264 do MediaCodec;
+/// aqui um codificador de software faz esse papel) e o gancho de AU do receptor (o Kotlin recebe a unidade crua), em P2P e em SFU.
+#[cfg(test)]
+mod stream_ext {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    use crate::capture::SourceKind;
+    use crate::share::ShareCfg;
+    use crate::video::FrameSource;
+
+    /// os testes usam o estado global do extshare (fonte atual e gancho): um de cada vez
+    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    const W: usize = 640; const H: usize = 360;
+
+    /// Faz o papel do app Android: codifica quadros de teste e os entrega ao core como o `nativePushVideo`; atende o pedido de quadro-chave.
+    fn feeder(stop: Arc<AtomicBool>, idr_seen: Arc<AtomicU64>) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            let mut enc = crate::video::H264Enc::new_with(W, H, 15.0, 1_500_000, false).unwrap();
+            let mut t = 0usize;
+            while !stop.load(Relaxed) {
+                if crate::extshare::take_idr() { idr_seen.fetch_add(1, Relaxed); enc.force_idr(); }
+                let yuv = crate::video::bgra_to_i420(&crate::capture::test_pattern(W, H, t), W, H, W, H);
+                for au in enc.encode(&yuv).unwrap() { crate::extshare::push(au, W, H); }
+                t += 1; std::thread::sleep(Duration::from_millis(66));
+            }
+        })
+    }
+    fn cfg() -> ShareCfg { ShareCfg { kind: SourceKind::External, height: H, fps: 15, kbps: 1500, label: "Tela do celular".into(), audio: crate::procaudio::AudioMode::None, content: crate::adapt::Content::Detail, codec: crate::codec::Codec::H264, adaptive: false } }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+    async fn android_external_share_p2p_software_then_tap() {
+        let _g = SERIAL.lock().await;
+        std::env::set_var("BRIKS_DECODER", "openh264");
+        let port = crate::mock::start(0).await.unwrap();
+        let mut a = node(port, PA, "Ana", "ext1", Arc::new(Identity::generate()));
+        let mut b = node(port, PB, "Beto", "ext1", Arc::new(Identity::generate()));
+        assert!(authed(&mut a, 1, 20).await && authed(&mut b, 1, 20).await);
+        let stop = Arc::new(AtomicBool::new(false)); let idrs = Arc::new(AtomicU64::new(0));
+        let f = feeder(stop.clone(), idrs.clone());
+        a.cmd.send(MeshCmd::ShareStart { cfg: cfg(), preview: None, dump: None }).await.unwrap();
+        let on = wait_share(&mut a, |v| v["ev"] == "share.local" && v["state"] == "on", 20).await.expect("A não confirmou a transmissão externa");
+        assert_eq!((on["w"].as_u64(), on["h"].as_u64(), on["hardware"].as_bool()), (Some(W as u64), Some(H as u64), Some(true)));
+        let r = wait_share(&mut b, |v| v["ev"] == "share.remote" && v["state"] == "on", 20).await.expect("B não soube da transmissão");
+        assert_eq!(r["label"], "Tela do celular");
+        // 1) sem gancho: decodificação por software no arquivo mapeado (o caminho de reserva do app)
+        let dir = std::env::temp_dir().join(format!("briks-ext-{}", std::process::id())); std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b-ve-a.bin");
+        b.cmd.send(MeshCmd::ShareWatch { key: PA.into(), on: true, path: path.clone() }).await.unwrap();
+        let fr = wait_share(&mut b, |v| v["ev"] == "share.remote" && v["state"] == "frame", 25).await.expect("nenhum quadro chegou ao B");
+        assert_eq!((fr["w"].as_u64(), fr["h"].as_u64()), (Some(W as u64), Some(H as u64)));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let n = FrameSource::open(&path).unwrap().read().map(|r| r.2).unwrap_or(0);
+        assert!(n >= 8, "poucos quadros decodificados: {n}");
+        assert!(idrs.load(Relaxed) >= 1, "o pedido de quadro-chave (PLI/novo espectador) não chegou ao 'app'");
+        // 2) com o gancho (MediaCodec do app): a unidade crua chega, começa num quadro-chave e o decodificador de software não roda
+        let got = Arc::new(AtomicU64::new(0)); let first_key = Arc::new(AtomicBool::new(false)); let g2 = got.clone(); let fk = first_key.clone();
+        crate::extshare::set_tap(Some(Arc::new(move |peer: &str, c: crate::codec::Codec, au: &[u8]| {
+            if au.is_empty() { return; }
+            assert_eq!(c, crate::codec::Codec::H264); assert_eq!(peer, PA);
+            if g2.fetch_add(1, Relaxed) == 0 { fk.store(crate::mfenc::nals(au).iter().any(|n| n.0 == 5), Relaxed); }
+        })));
+        b.cmd.send(MeshCmd::ShareWatch { key: PA.into(), on: false, path: path.clone() }).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        b.cmd.send(MeshCmd::ShareWatch { key: PA.into(), on: true, path: path.clone() }).await.unwrap();
+        let fr = wait_share(&mut b, |v| v["ev"] == "share.remote" && v["state"] == "frame" && v["tap"] == true, 25).await.expect("com o gancho nenhum aviso de quadro chegou");
+        assert_eq!(fr["peer_id"], PA);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let c = got.load(Relaxed);
+        crate::extshare::set_tap(None);
+        assert!(c >= 8, "poucas unidades entregues ao gancho: {c}");
+        assert!(first_key.load(Relaxed), "a 1ª unidade entregue ao MediaCodec não é um quadro-chave");
+        // parar: B é avisado e a fonte externa some
+        a.cmd.send(MeshCmd::ShareStop).await.unwrap();
+        wait_share(&mut b, |v| v["ev"] == "share.remote" && v["state"] == "off", 15).await.expect("B não soube que parou");
+        stop.store(true, Relaxed); f.join().unwrap();
+        assert!(!crate::extshare::push(vec![1], W, H), "a fonte externa devia ter sido encerrada");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn android_external_share_sfu() {
+        use crate::mesh::MeshEvent;
+        let _g = SERIAL.lock().await;
+        let bin = "A:\\BRiskCall\\_tools\\livekit\\livekit-server.exe";
+        if std::env::var("BRIKS_LIVEKIT_SERVER_BIN").is_err() && std::path::Path::new(bin).exists() { std::env::set_var("BRIKS_LIVEKIT_SERVER_BIN", bin); }
+        let Some(srv) = crate::tests_sfu::start_server() else { eprintln!("PULADO: livekit-server indisponível"); return };
+        std::env::set_var("BRIKS_ENCODER", "openh264"); std::env::set_var("BRIKS_DECODER", "openh264");
+        let room = format!("room:{}", uuid::Uuid::new_v4().simple());
+        let (mut a, _x) = crate::tests_sfu::client(srv.port, &room, crate::tests_sfu::A, true).await;
+        let (mut b, _y) = crate::tests_sfu::client(srv.port, &room, crate::tests_sfu::B, true).await;
+        crate::tests_sfu::wait_ev(&mut b, |e| matches!(e, MeshEvent::PeerInfo { peer_id, .. } if peer_id == crate::tests_sfu::A), 15).await.expect("B não viu o A");
+        let stop = Arc::new(AtomicBool::new(false)); let idrs = Arc::new(AtomicU64::new(0));
+        let f = feeder(stop.clone(), idrs.clone());
+        a.cmd.send(MeshCmd::ShareStart { cfg: cfg(), preview: None, dump: None }).await.unwrap();
+        crate::tests_sfu::wait_ev(&mut a, |e| matches!(e, MeshEvent::Share(v) if v["ev"] == "share.local" && v["state"] == "on"), 20).await.expect("A não confirmou");
+        let on = crate::tests_sfu::wait_ev(&mut b, |e| matches!(e, MeshEvent::Share(v) if v["ev"] == "share.remote" && v["state"] == "on"), 20).await.expect("B não soube da transmissão (SFU)");
+        if let MeshEvent::Share(v) = on { assert_eq!(v["label"], "Tela do celular"); }
+        let dir = std::env::temp_dir().join(format!("briks-ext-sfu-{}", std::process::id())); std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b-ve-a.bin");
+        b.cmd.send(MeshCmd::ShareWatch { key: crate::tests_sfu::A.into(), on: true, path: path.clone() }).await.unwrap();
+        crate::tests_sfu::wait_ev(&mut b, |e| matches!(e, MeshEvent::Share(v) if v["ev"] == "share.remote" && v["state"] == "frame"), 25).await.expect("nenhum quadro chegou (SFU)");
+        let got = Arc::new(AtomicU64::new(0)); let g2 = got.clone();
+        crate::extshare::set_tap(Some(Arc::new(move |_p: &str, _c: crate::codec::Codec, au: &[u8]| { if !au.is_empty() { g2.fetch_add(1, Relaxed); } })));
+        b.cmd.send(MeshCmd::ShareWatch { key: crate::tests_sfu::A.into(), on: false, path: path.clone() }).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        b.cmd.send(MeshCmd::ShareWatch { key: crate::tests_sfu::A.into(), on: true, path }).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let c = got.load(Relaxed); crate::extshare::set_tap(None);
+        assert!(c >= 8, "poucas unidades entregues ao gancho no SFU: {c}");
+        assert!(idrs.load(Relaxed) >= 1, "PLI do SFU não chegou ao 'app'");
+        a.cmd.send(MeshCmd::ShareStop).await.unwrap();
+        crate::tests_sfu::wait_ev(&mut b, |e| matches!(e, MeshEvent::Share(v) if v["ev"] == "share.remote" && v["state"] == "off"), 15).await.expect("B não soube que parou (SFU)");
+        stop.store(true, Relaxed); f.join().unwrap();
+        a.cmd.send(MeshCmd::Close).await.unwrap(); b.cmd.send(MeshCmd::Close).await.unwrap();
+    }
+}

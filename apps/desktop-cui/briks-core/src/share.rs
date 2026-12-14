@@ -263,6 +263,8 @@ pub struct Sender {
     pub idr: Arc<AtomicBool>,
 }
 impl Sender {
+    /// Remetente sem laço de captura do core (fonte externa, ver extshare.rs).
+    pub fn external(stop: Arc<AtomicBool>, idr: Arc<AtomicBool>) -> Sender { Sender { stop, idr } }
     pub fn stop(&self) { self.stop.store(true, Ordering::Relaxed); }
     /// Pede um quadro-chave no próximo envio (PLI/FIR dos receptores, novo espectador).
     pub fn request_idr(&self) { self.idr.store(true, Ordering::Relaxed); }
@@ -545,6 +547,7 @@ pub const KEY_EVERY_S: u32 = 5;
 
 /// Inicia o emissor numa thread. `ev` recebe eventos JSON ("share.local"...); `preview` = arquivo de quadro compartilhado da prévia.
 pub fn start_sender(gen: u64, idr: Arc<AtomicBool>, net: Arc<Mutex<crate::adapt::NetShared>>, cfg: ShareCfg, out: VideoOut, ev: mpsc::Sender<Value>, preview: Option<PathBuf>, dump: Option<PathBuf>) -> Result<Sender, String> {
+    if cfg.kind == SourceKind::External { return crate::extshare::start(gen, idr, cfg, out, ev); }   // Android: o Kotlin captura e codifica
     let cap = Capture::start(cfg.kind.clone(), cfg.fps, cfg.height, preview.is_some(), dump.is_some()).map_err(|e| e.to_string())?;
     crate::netlog::write("transmissao: captura aberta, esperando o primeiro quadro");   // diagnóstico do "Iniciando…" que não termina: este é o 1º passo
     let stop = Arc::new(AtomicBool::new(false));
@@ -1118,7 +1121,14 @@ pub async fn run_remote_video_as(evp: &'static str, peer: String, track: Arc<Tra
         let mut dims = (0usize, 0usize);
         let mut dry = 0u32;
         while let Ok(m) = drx.recv() {
-            let Some((c, au)) = m else { dec = None; continue };   // reset (voltou a assistir)
+            let Some((c, au)) = m else { dec = None; if evp == "share" { if let Some(t) = crate::extshare::tap() { t(&peer2, Codec::H264, &[]); } } continue };   // reset (voltou a assistir)
+            // Android: com o gancho instalado a unidade crua vai para o MediaCodec (hardware) e o decodificador de software nem é criado
+            if evp == "share" { if let Some(t) = crate::extshare::tap() {
+                t(&peer2, c, &au);
+                let n = st2.fed.fetch_add(1, Ordering::Relaxed) + 1; st2.frames.fetch_add(1, Ordering::Relaxed);
+                if n == 1 || n % 30 == 0 { let (pid, slot) = split_key(&peer2); let _ = ev2.try_send(json!({ "ev": ev_remote2, "peer_id": pid, "slot": slot, "state": "frame", "w": 0, "h": 0, "tap": true })); }
+                continue;
+            } }
             if dec.is_some() && c != dec_codec { dec = None; }   // o emissor trocou de codec
             if dec.is_none() { dec = H264Dec::new_codec(c).ok(); dec_codec = c; }
             let Some(d) = dec.as_mut() else { continue };

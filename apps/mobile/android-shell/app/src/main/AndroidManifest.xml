@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Briks"
         android:icon="@mipmap/ic_launcher"
@@ -25,5 +28,10 @@
                 <data android:scheme="app.briks.mobile" android:host="oauth-done" />
             </intent-filter>
         </activity>
+        <activity android:name=".stream.WatchActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|uiMode" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity android:name=".stream.ShareRequestActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
+        <service android:name=".stream.ScreenShareService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <receiver android:name=".stream.StopReceiver" android:exported="false" />
     </application>
 </manifest>
