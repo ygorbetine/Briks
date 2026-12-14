@@ -217,9 +217,9 @@ class LoginScreen(
             val w = width.toFloat(); val h = height.toFloat()
             p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(NIGHT, INDIGO, DUSK), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             cv.drawRect(0f, 0f, w, h, p)
-            p.shader = RadialGradient(w * 0.15f, h * 0.12f, w * 1.0f, intArrayOf(0x553B82F6, 0x00000000), null, Shader.TileMode.CLAMP)
+            p.shader = RadialGradient(w * 0.15f, h * 0.12f, w * 1.0f, intArrayOf(app.briks.mobile.ui.Brand.GLOW_TOP, 0x00000000), null, Shader.TileMode.CLAMP)
             cv.drawRect(0f, 0f, w, h, p)
-            p.shader = RadialGradient(w * 0.95f, h * 0.95f, w * 1.1f, intArrayOf(0x668B5CF6, 0x00000000), null, Shader.TileMode.CLAMP)
+            p.shader = RadialGradient(w * 0.95f, h * 0.95f, w * 1.1f, intArrayOf(app.briks.mobile.ui.Brand.GLOW_BOTTOM, 0x00000000), null, Shader.TileMode.CLAMP)
             cv.drawRect(0f, 0f, w, h, p)
             if (gr > 0f) {
                 // raio limitado à distância até as bordas do alto/laterais: o halo chega a transparente antes de tocá-las

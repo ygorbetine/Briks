@@ -164,7 +164,8 @@ class MainActivity : Activity(), UiHost {
                     }
                     "signed_out" -> { signedIn = false; if (screen != "login") show("login") else refreshStatus() }
                     "email_sent" -> { loginMsg = "Confirme o e-mail enviado para continuar."; show("login") }
-                    else -> { loginMsg = e.optString("message").ifEmpty { st }; if (screen == "login") show("login") }
+                    "busy", "working", "pending" -> { /* estado transitório do core: não é mensagem para o usuário */ }
+                    else -> { loginMsg = e.optString("message"); if (screen == "login") show("login") }
                 }
                 if (e.has("message") && st != "signed_in" && e.optString("message").isNotEmpty()) { loginMsg = e.optString("message"); if (screen == "login") show("login") }
             }
