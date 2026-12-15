@@ -27,10 +27,13 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     private val friends = FriendsScreen(host) { f -> openChat(f) }
     private val groups = GroupsScreen(host)
     private val call = CallScreen(host)
+    private val space = app.briks.mobile.ui.dock.DockScreen(host) { f -> openChat(f) }
     private val settings = SettingsScreen(host, { showAppearance() }, { showProfile() })
     private val profile: ProfileScreen = ProfileScreen(host) { showTab("settings") }
     private val appearance: AppearanceScreen = AppearanceScreen(host) { leaveAppearance() }
     var sub: String? = null; private set
+    /** Aba Espaço (blocos): exposta para renders e testes. */
+    val dockScreen get() = space
     private val chat = ChatScreen(host) { closeChat() }
     private val banner = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
     private val bannerText = c.label("", 14f, Brand.INK, medium = true)
@@ -41,7 +44,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
 
     init {
                 view.addView(Backdrop(c), FrameLayout.LayoutParams(-1, -1))
-        for (v in listOf(friends.view, groups.view, call.view, settings.view, appearance.view, profile.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(friends.view, groups.view, call.view, space.view, settings.view, appearance.view, profile.view, chat.view)) content.addView(v, FrameLayout.LayoutParams(-1, -1))
         column.addView(content, FrameLayout.LayoutParams(-1, -1))
         column.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> content.invalidate() }
@@ -54,7 +57,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         banner.tap { showTab("call") }
         overlay.addView(banner, LinearLayout.LayoutParams(-1, c.dp(44)).apply { marginStart = c.dp(14); marginEnd = c.dp(14); bottomMargin = c.dp(8) })
 
-        addItem("friends", "Amigos", R.drawable.ic_people); addItem("groups", "Grupos", R.drawable.ic_groups); addItem("call", "Chamada", R.drawable.ic_headset); addItem("settings", "Ajustes", R.drawable.ic_tune)
+        addItem("friends", "Amigos", R.drawable.ic_people); addItem("groups", "Grupos", R.drawable.ic_groups); addItem("call", "Chamada", R.drawable.ic_headset); addItem("space", "Espaço", R.drawable.ic_grid); addItem("settings", "Ajustes", R.drawable.ic_tune)
         overlay.addView(nav, LinearLayout.LayoutParams(-1, c.dp(64)).apply { marginStart = c.dp(14); marginEnd = c.dp(14); bottomMargin = c.dp(10) })
         outer.addView(rail, LinearLayout.LayoutParams(-2, -1)); rail.visibility = View.GONE
         outer.addView(column, LinearLayout.LayoutParams(0, -1, 1f))
@@ -72,8 +75,8 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         inset = h
         val pad = if (h > 0) h + c.dp(32) else 0
         for (v in listOf(friends.view, settings.view, appearance.view, profile.view)) applyScrollPad(v, pad)
-        (call.view.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> val m = if (h > 0) h else 0; if (lp.bottomMargin != m) { lp.bottomMargin = m; call.view.layoutParams = lp } }
-        content.fadeOn = h > 0 && tab != "call"
+        for (cv in listOf(call.view, space.view)) (cv.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> val m = if (h > 0) h else 0; if (lp.bottomMargin != m) { lp.bottomMargin = m; cv.layoutParams = lp } }
+        content.fadeOn = h > 0 && tab != "call" && tab != "space"
         content.erasePx = if (h > 0) h - c.dp(4) else 0
         content.fadePx = c.dp(36)
         content.glass.clear(); content.glass.add(nav to c.dp(30).toFloat()); content.glass.add(banner to c.dp(22).toFloat())
@@ -133,10 +136,11 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         friends.view.visibility = if (t == "friends") View.VISIBLE else View.GONE
         groups.view.visibility = if (t == "groups") View.VISIBLE else View.GONE
         call.view.visibility = if (t == "call") View.VISIBLE else View.GONE
+        space.view.visibility = if (t == "space") View.VISIBLE else View.GONE
         settings.view.visibility = if (t == "settings") View.VISIBLE else View.GONE
         chat.view.visibility = View.GONE
         nav.visibility = View.VISIBLE
-        if (t == "call") call.refresh(); if (t == "settings") settings.refresh(); if (t == "friends") friends.refresh(); if (t == "groups") groups.refresh()
+        if (t == "call") call.refresh(); if (t == "settings") settings.refresh(); if (t == "friends") friends.refresh(); if (t == "groups") groups.refresh(); if (t == "space") space.refresh()
         paintNav(); syncBanner(); content.post { updateInsets() }
     }
 
@@ -160,9 +164,9 @@ class AppShell(private val host: UiHost, restore: String? = null) {
 
     // ----- avisos vindos do MainActivity
     fun onGroups() { groups.refresh() }
-    fun onFriends() { if (tab == "groups") groups.refresh(); friends.refresh(); if (chatFp != null) host.friends.firstOrNull { it.fp == chatFp }?.let { chat.open(it) } }
-    fun onMessages(fp: String) { if (chatFp == fp) chat.refreshMessages() }
-    fun onCall() { call.refresh(); syncBanner(); if (tab == "settings") settings.refresh() }
+    fun onFriends() { if (tab == "groups") groups.refresh(); friends.refresh(); space.refresh(); if (chatFp != null) host.friends.firstOrNull { it.fp == chatFp }?.let { chat.open(it) } }
+    fun onMessages(fp: String) { if (chatFp == fp) chat.refreshMessages(); space.onMessages(fp) }
+    fun onCall() { call.refresh(); space.refresh(); syncBanner(); if (tab == "settings") settings.refresh() }
     private var pip = false
     /** Janela flutuante (PiP): só a sala de voz, sem barra de navegação nem faixa "Voltar à chamada". */
     fun setPip(on: Boolean) {
@@ -170,7 +174,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         if (on) { showTab("call"); nav.visibility = View.GONE; banner.visibility = View.GONE; rail.visibility = View.GONE }
         else { nav.visibility = View.VISIBLE; applyLandscape(land); syncBanner() }
     }
-    fun onPeers() { if (host.inRoom) call.refreshPeers() }
+    fun onPeers() { if (host.inRoom) call.refreshPeers(); space.refresh() }
     fun onLevels() { if (tab == "call" && host.inRoom) call.refreshLevels() }
     fun onStatus() { friends.refresh(); if (tab == "call" && !host.inRoom) call.refresh(); if (tab == "settings") settings.refresh() }
     fun onNet() { call.refresh(); if (tab == "settings") settings.refresh() }
