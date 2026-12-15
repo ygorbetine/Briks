@@ -22,6 +22,9 @@ int briks_image_drop(cui_ctx *ui, const char *id, char *out, size_t cap) { (void
 cui_texture friend_photo(const char *user_id) { (void)user_id; return 0; }   /* fotos de perfil (account.c): sem foto no teste -> iniciais */
 cui_texture friend_photo_by_name(const app_state_t *s, const char *name) { (void)s; (void)name; return 0; }
 char g_tip[160]; void app_open_group(app_state_t *s, int i) { s->active_group = i; } bool friends_online(const app_state_t *s, const person_t *p) { (void)s; (void)p; return false; }
+int friends_state(const app_state_t *s, const person_t *p) { (void)s; (void)p; return 0; }   /* friends.c: 0 offline, 1 PC, 2 so celular */
+void chat_sync_apply(app_state_t *s, const jval *j) { (void)s; (void)j; }   /* chat.c: sync.apply de mensagem de outro aparelho */
+void chat_group_in(app_state_t *s, const jval *j) { (void)s; (void)j; }   /* chat.c: group.chat do core */
 static char core_sent[16384]; static int core_n;
 core_status_t core_state(void) { return CORE_STOPPED; }
 /* painel de sons (sons.c): aqui só os pontos de ligação, sem catálogo */

@@ -69,6 +69,13 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.20", {
+        "Ligar um celular: em Conta, o novo botão \"Ligar um celular\" mostra um QR para parear o app do celular com a sua conta.",
+        "Frase de recuperação automática: ao entrar na conta, o Briks cria a frase de 12 palavras e guarda um arquivo em Documentos\\Briks (você vê, abre ou apaga em Conta).",
+        "Grupos sincronizados entre aparelhos: seus grupos, mensagens e estado da conta acompanham você no PC e no celular.",
+        "O celular aparece na lista de aparelhos da conta, com o nome real de cada PC e sem duplicar quando você reinstala.",
+        "Temas: o tema Becine ganhou azul, roxo e quase preto; o antigo virou Magenta solar.",
+        NULL } },
     { "1.6.19", {
         "Selo de não lidas na barra de tarefas: não soma com o aviso de nova mensagem desligado e deixa de contar grupos e conversas que não existem mais.",
         "Ao arrastar a divisória entre painéis, só ela se move: as outras divisórias ficam onde estavam.",
