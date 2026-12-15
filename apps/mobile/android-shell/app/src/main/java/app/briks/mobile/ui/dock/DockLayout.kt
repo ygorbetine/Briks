@@ -39,6 +39,11 @@ class DockLayout(
     private var orient = ""
     private val cur = HashMap<String, Rc>()
     private val gap get() = c.dpf(10f)
+    private val stripPx get() = c.dpf(52f)
+    private val minW get() = c.dpf(112f)
+    private val minH get() = c.dpf(96f)
+    private var collapsed: Set<String> = emptySet()
+    val collapsedIds get() = collapsed
     private var dragId: String? = null
     private var dragTarget: Pair<String, Zone>? = null
     private var pendingZone: Pair<String, Zone>? = null
@@ -60,7 +65,7 @@ class DockLayout(
     }
 
     private fun areaR() = Rc(0f, 0f, width.toFloat(), height.toFloat())
-    private fun targets(): Map<String, Rc> = Dock.layout(preview ?: tree, areaR(), gap)
+    private fun targets(): Map<String, Rc> = Dock.layout(preview ?: tree, areaR(), gap, collapsed, stripPx)
 
     // ---------------------------------------------------------------- orientação e persistência
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -72,18 +77,34 @@ class DockLayout(
             orient = o
             val saved = prefs.getString("dock_${key}_$o", null)
             tree = (saved?.let { Dock.decode(it, known) }) ?: defaultTree(o == "p")
+            collapsed = (prefs.getString("dock_${key}_${o}_c", "") ?: "").split(',').filter { it in known && it in Dock.ids(tree) }.toSet()
             preview = null; snapNow(); syncVisibility(false)
         } else snapNow()
     }
 
-    private fun save() { if (orient.isNotEmpty()) prefs.edit().putString("dock_${key}_$orient", Dock.encode(tree)).apply() }
+    private fun save() { if (orient.isNotEmpty()) prefs.edit().putString("dock_${key}_$orient", Dock.encode(tree)).putString("dock_${key}_${orient}_c", collapsed.joinToString(",")).apply() }
 
     /** Aplica um layout em texto (ex.: V(0.4,L(amigos),L(chamada))); inválido é ignorado. */
-    fun setLayoutText(t: String) { val n = Dock.decode(t, known) ?: return; tree = n; preview = null; save(); syncVisibility(false); snapNow() }
+    fun setLayoutText(t: String) { val n = Dock.decode(t, known) ?: return; tree = n; collapsed = emptySet(); preview = null; save(); syncVisibility(false); snapNow() }
 
-    fun resetLayout() { tree = defaultTree(orient != "l"); preview = null; save(); syncVisibility(true); animateToTargets(); onChanged() }
+    /** Layout pronto: só um ponto de partida, o usuário muda tudo depois. Blocos fora dele saem da tela (a chamada segue viva). */
+    fun applyPreset(p: Preset) {
+        val (t, col) = p.build(orient != "l")
+        if (!Dock.ids(t).all { it in known }) return
+        tree = t; collapsed = col; preview = null; save(); syncVisibility(true); animateToTargets(); onChanged()
+    }
+    /** Recolhe o bloco numa faixa estreita (ou expande de volta). */
+    fun toggleCollapse(id: String) {
+        if (id !in Dock.ids(tree)) return
+        collapsed = if (id in collapsed) collapsed - id else collapsed + id
+        frames[id]?.setCollapsed(id in collapsed); save(); animateToTargets(); onChanged()
+    }
+    fun ratioOf(i: Int): Float { val d = Dock.dividers(tree, areaR(), gap, collapsed, stripPx)[i]; var n = tree; for (b in d.path) n = if (!b) (n as Split).a else (n as Split).b; return (n as Split).ratio }
+
+    fun resetLayout() { tree = defaultTree(orient != "l"); collapsed = emptySet(); preview = null; save(); syncVisibility(true); animateToTargets(); onChanged() }
 
     private fun syncVisibility(animate: Boolean) {
+        for ((id, f) in frames) f.setCollapsed(id in collapsed)
         val inTree = Dock.ids(tree).toSet()
         for ((id, f) in frames) {
             if (id in inTree) {
@@ -151,7 +172,8 @@ class DockLayout(
             canvas.drawRoundRect(android.graphics.RectF(r.x, r.y, r.r, r.b), c.rpx(20f), c.rpx(20f), paint)
             return
         }
-        for (d in Dock.dividers(tree, areaR(), gap)) {
+        for (d in Dock.dividers(tree, areaR(), gap, collapsed, stripPx)) {
+            if (d.locked) continue
             val active = resizing === d || (resizing != null && resizing!!.path == d.path)
             paint.color = if (active) Brand.VIOLET else (Brand.DIM and 0xFFFFFF) or (0x88 shl 24)
             val cx = d.strip.x + d.strip.w / 2; val cy = d.strip.y + d.strip.h / 2
@@ -161,9 +183,9 @@ class DockLayout(
         }
     }
 
-    private fun dividerAt(x: Float, y: Float): Divider? = Dock.dividers(tree, areaR(), gap).firstOrNull {
+    private fun dividerAt(x: Float, y: Float): Divider? = Dock.dividers(tree, areaR(), gap, collapsed, stripPx).firstOrNull {
         val s = it.strip
-        x >= s.x - (if (it.vertical) 0f else slop) && x < s.r + (if (it.vertical) 0f else slop) && y >= s.y - (if (it.vertical) slop else 0f) && y < s.b + (if (it.vertical) slop else 0f)
+        !it.locked && x >= s.x - (if (it.vertical) 0f else slop) && x < s.r + (if (it.vertical) 0f else slop) && y >= s.y - (if (it.vertical) slop else 0f) && y < s.b + (if (it.vertical) slop else 0f)
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -182,10 +204,12 @@ class DockLayout(
     private fun setRatio(d: Divider, x: Float, y: Float) {
         val p = d.parent
         val ratio = if (d.vertical) (y - p.y - gap / 2) / (p.h - gap) else (x - p.x - gap / 2) / (p.w - gap)
-        tree = Dock.resize(tree, d.path, ratio); snapNow()
+        val b = Dock.ratioBounds(tree, d.path, areaR(), gap, minW, minH, collapsed, stripPx)
+        tree = Dock.resize(tree, d.path, if (b != null) ratio.coerceIn(b.first, b.second) else ratio); snapNow()
     }
     /** Para testes/renders: arrasta a divisória de índice [i] para a proporção [ratio] (sem toque). */
-    fun debugResize(i: Int, ratio: Float) { val d = Dock.dividers(tree, areaR(), gap)[i]; resizing = d; tree = Dock.resize(tree, d.path, ratio); snapNow(); invalidate() }
+    fun debugResize(i: Int, ratio: Float) { val d = Dock.dividers(tree, areaR(), gap, collapsed, stripPx)[i]; resizing = d; setRatioValue(d, ratio); invalidate() }
+    private fun setRatioValue(d: Divider, ratio: Float) { val b = Dock.ratioBounds(tree, d.path, areaR(), gap, minW, minH, collapsed, stripPx); tree = Dock.resize(tree, d.path, if (b != null) ratio.coerceIn(b.first, b.second) else ratio); snapNow() }
     fun debugEndResize() { resizing = null; invalidate() }
 
     // ---------------------------------------------------------------- arrastar bloco (pressionar e segurar o título)
@@ -200,7 +224,7 @@ class DockLayout(
     fun dragMove(x: Float, y: Float) {
         val id = dragId ?: return
         // a zona é medida no layout ATUAL (estável: evita realimentação); a primeira vale na hora, uma nova só depois de 0,10 s
-        val z = Dock.zoneAt(Dock.layout(tree, areaR(), gap), x, y, exclude = id) ?: return
+        val z = Dock.zoneAt(Dock.layout(tree, areaR(), gap, collapsed, stripPx), x, y, exclude = id) ?: return
         if (dragTarget == null) { applyZone(id, z); return }
         if (z == dragTarget) { pendingZone = null; return }
         val now = System.currentTimeMillis()
@@ -208,7 +232,9 @@ class DockLayout(
         else if (now - pendingSince >= 100) { applyZone(id, z); pendingZone = null }
     }
     private fun applyZone(id: String, z: Pair<String, Zone>) {
-        dragTarget = z; preview = Dock.move(tree, id, z.first, z.second); animateToTargets()
+        val t = Dock.move(tree, id, z.first, z.second)
+        if (!Dock.fits(t, areaR(), gap, minW, minH, collapsed, stripPx)) return   // não cabe (tamanho mínimo): zona inválida
+        dragTarget = z; preview = t; animateToTargets()
     }
     fun endDrag(commit: Boolean) {
         val id = dragId ?: return
@@ -219,34 +245,55 @@ class DockLayout(
         animateToTargets(); invalidate()
     }
     /** Para testes/renders: levanta [id] e o leva até o ponto, com a prévia já aplicada. */
-    fun debugDrag(id: String, x: Float, y: Float) { beginDrag(id); val z = Dock.zoneAt(Dock.layout(tree, areaR(), gap), x, y, exclude = id); if (z != null) applyZone(id, z); finishAnimations() }
+    fun debugDrag(id: String, x: Float, y: Float) { beginDrag(id); val z = Dock.zoneAt(Dock.layout(tree, areaR(), gap, collapsed, stripPx), x, y, exclude = id); if (z != null) applyZone(id, z); finishAnimations() }
 
     // ---------------------------------------------------------------- adicionar / fechar
-    fun addPanel(id: String) {
-        if (id !in known || id in Dock.ids(tree)) return
-        tree = Dock.add(tree, areaR(), gap, id); save(); syncVisibility(true); animateToTargets(); onChanged()
+    /** false se já está na tela ou não cabe (tamanho mínimo). */
+    fun addPanel(id: String): Boolean {
+        if (id !in known || id in Dock.ids(tree)) return false
+        val t = Dock.add(tree, areaR(), gap, id)
+        if (!Dock.fits(t, areaR(), gap, minW, minH, collapsed, stripPx)) return false
+        tree = t; save(); syncVisibility(true); animateToTargets(); onChanged(); return true
     }
     fun closePanel(id: String) {
         val t = Dock.remove(tree, id) ?: return
-        tree = t; save(); syncVisibility(true); animateToTargets(); onChanged()
+        tree = t; collapsed = collapsed - id; save(); syncVisibility(true); animateToTargets(); onChanged()
     }
 
     // ---------------------------------------------------------------- moldura de cada bloco
     private inner class PanelFrame(val p: DockPanel) : LinearLayout(c) {
         private val radius = c.rpx(20f)
-        private val title = c.label(p.title, 14f, Brand.INK, medium = true)
+        private val title = c.label(p.title, 14f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         private val head = LinearLayout(c).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(12), 0, c.dp(4), 0) }
         private var lift = false
+        private var foldBtn: View? = null
+        private var closeBtn: View? = null
+        private val dragIcon = c.icon(R.drawable.ic_drag, Brand.FAINT, 14)
+        fun setCollapsed(on: Boolean) {
+            p.content.visibility = if (on) View.GONE else View.VISIBLE
+            title.visibility = if (on) View.GONE else View.VISIBLE
+            dragIcon.visibility = if (on) View.GONE else View.VISIBLE
+            closeBtn?.visibility = if (on) View.GONE else View.VISIBLE
+            foldBtn?.rotation = if (on) -90f else 0f
+            foldBtn?.contentDescription = (if (on) "Expandir bloco " else "Recolher bloco ") + p.title
+            head.setPadding(c.dp(if (on) 4 else 12), 0, c.dp(4), 0)
+            head.gravity = Gravity.CENTER_VERTICAL or (if (on) Gravity.CENTER_HORIZONTAL else Gravity.START)
+        }
         init {
             orientation = VERTICAL
             background = c.glass(20f)
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, radius) } }
-            head.addView(c.icon(R.drawable.ic_drag, Brand.FAINT, 14).apply { }, LayoutParams(c.dp(14), c.dp(14)))
+            head.addView(dragIcon, LayoutParams(c.dp(14), c.dp(14)))
             head.addView(c.icon(p.icon, Brand.DIM, 18).apply { }, LayoutParams(c.dp(18), c.dp(18)).apply { marginStart = c.dp(8) })
             head.addView(title, LayoutParams(0, -2, 1f).apply { marginStart = c.dp(8) })
+            val fold = c.icon(R.drawable.ic_collapse, Brand.DIM, 18).apply { setPadding(c.dp(11), c.dp(11), c.dp(11), c.dp(11)); contentDescription = "Recolher bloco ${p.title}"; background = c.ripple(c.rounded(0, 16f), 16f) }
+            fold.setOnClickListener { toggleCollapse(p.id) }
+            foldBtn = fold
+            head.addView(fold, LayoutParams(c.dp(40), c.dp(40)))
             val x = c.icon(R.drawable.ic_close, Brand.DIM, 16).apply { setPadding(c.dp(10), c.dp(10), c.dp(10), c.dp(10)); contentDescription = "Fechar bloco ${p.title}"; background = c.ripple(c.rounded(0, 16f), 16f, oval = true) }
             x.setOnClickListener { closePanel(p.id) }
+            closeBtn = x
             head.addView(x, LayoutParams(c.dp(40), c.dp(40)))
             addView(head, LayoutParams(-1, c.dp(40)))
             addView(p.content, LayoutParams(-1, 0, 1f))

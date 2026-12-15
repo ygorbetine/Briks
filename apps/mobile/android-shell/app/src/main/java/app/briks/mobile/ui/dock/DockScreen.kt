@@ -56,9 +56,16 @@ class DockScreen(private val host: UiHost, private val onOpenChat: (Friend) -> U
         val left = dock.absent()
         if (left.isEmpty()) card.addView(c.label("Todos os blocos já estão na tela.", 14f, Brand.DIM).apply { setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(12)) })
         for (p in left) {
-            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(12), 0, c.dp(12), 0); background = c.ripple(c.rounded(0, 16f), 16f); tap { dock.addPanel(p.id); hideMenu() } }
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(12), 0, c.dp(12), 0); background = c.ripple(c.rounded(0, 16f), 16f); tap { if (dock.addPanel(p.id)) hideMenu() else android.widget.Toast.makeText(c, "Não cabe: feche ou recolha um bloco primeiro.", android.widget.Toast.LENGTH_SHORT).show() } }
             row.addView(c.icon(p.icon, Brand.DIM, 22)); row.addView(c.label(p.title, 16f, Brand.INK, medium = true).apply { setPadding(c.dp(14), 0, 0, 0) })
             card.addView(row, LinearLayout.LayoutParams(-1, c.dp(52)))
+        }
+        card.addView(c.label("Layouts prontos", 16f, Brand.INK, medium = true).apply { setPadding(c.dp(12), c.dp(14), c.dp(12), c.dp(2)) })
+        card.addView(c.label("Pontos de partida: depois é só arrastar, fechar ou recolher.", 12f, Brand.DIM).apply { setPadding(c.dp(12), 0, c.dp(12), c.dp(6)) })
+        for (pr in Presets.ALL) {
+            val row = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(8)); background = c.ripple(c.rounded(0, 16f), 16f); tap { dock.applyPreset(pr); hideMenu() } }
+            row.addView(c.label(pr.title, 15f, Brand.INK, medium = true)); row.addView(c.label(pr.hint, 12f, Brand.DIM))
+            card.addView(row, LinearLayout.LayoutParams(-1, -2))
         }
         menu.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { marginStart = c.dp(28); marginEnd = c.dp(28) })
         menu.visibility = View.VISIBLE

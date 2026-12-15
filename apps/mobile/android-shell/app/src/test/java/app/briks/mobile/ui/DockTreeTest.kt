@@ -121,4 +121,49 @@ class DockTreeTest {
         assertEquals(2, d.size)
         assertTrue(d[0].vertical && d[0].path.isEmpty()); assertTrue(!d[1].vertical && d[1].path == listOf(true))
     }
+
+
+    @Test fun recolhidoOcupaSoAFaixa() {
+        val t = Split(false, 0.34f, Leaf("amigos"), Split(true, 0.5f, Leaf("chamada"), Leaf("conversa")))
+        val r = Dock.layout(t, area, 10f, setOf("amigos"), 52f)
+        assertEquals(52f, r["amigos"]!!.w, 0.01f)
+        assertEquals(400f - 52f - 10f, r["chamada"]!!.w, 0.01f)
+        val d = Dock.dividers(t, area, 10f, setOf("amigos"), 52f)
+        assertTrue("divisória da faixa fica travada", d.first { it.path.isEmpty() }.locked)
+        assertFalse(d.first { it.path == listOf(true) }.locked)
+    }
+
+    @Test fun limitesDaDivisoria() {
+        val t = Split(true, 0.5f, Leaf("a"), Leaf("b"))
+        val (lo, hi) = Dock.ratioBounds(t, emptyList(), area, 10f, 112f, 96f)!!
+        assertEquals(96f / 790f, lo, 0.001f); assertEquals(1f - 96f / 790f, hi, 0.001f)
+        // lado a lado: largura mínima
+        val h = Split(false, 0.5f, Leaf("a"), Leaf("b"))
+        val (l2, _) = Dock.ratioBounds(h, emptyList(), area, 10f, 112f, 96f)!!
+        assertEquals(112f / 390f, l2, 0.001f)
+    }
+
+    @Test fun naoCabeQuandoMuitosBlocos() {
+        var t: Node = Leaf("a")
+        val small = Rc(0f, 0f, 200f, 300f)
+        var n = 0
+        for (id in listOf("b", "c", "d", "e", "f", "g")) { val nt = Dock.add(t, small, 10f, id); if (Dock.fits(nt, small, 10f, 112f, 96f)) { t = nt; n++ } }
+        assertTrue("alguns cabem, mas não todos", n in 1..4)
+        assertTrue(Dock.fits(t, small, 10f, 112f, 96f))
+    }
+
+    @Test fun presetsSaoValidosEEditaveis() {
+        val known = setOf("amigos", "chamada", "conversa", "membros", "transmissao")
+        for (p in Presets.ALL) for (portrait in listOf(true, false)) {
+            val (t, col) = p.build(portrait)
+            assertTrue(p.id, Dock.ids(t).all { it in known })
+            assertTrue(col.all { it in Dock.ids(t) })
+            val box = if (portrait) Rc(0f, 0f, 411f, 700f) else Rc(0f, 0f, 891f, 330f)
+            assertEquals(Dock.ids(t).size, Dock.layout(t, box, 10f, col, 52f).size)
+            // continua editável: codifica, decodifica, move e remove
+            assertEquals(Dock.encode(t), Dock.encode(Dock.decode(Dock.encode(t), known)!!))
+            val id = Dock.ids(t).first()
+            if (Dock.ids(t).size > 1) { assertNotNull(Dock.remove(t, id)) }
+        }
+    }
 }
