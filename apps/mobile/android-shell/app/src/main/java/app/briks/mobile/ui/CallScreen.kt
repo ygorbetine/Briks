@@ -27,7 +27,9 @@ class CallScreen(private val host: UiHost) {
     private val micBtn = CircleButton(c, 64, R.drawable.ic_mic)
     private val deafBtn = CircleButton(c, 64, R.drawable.ic_headset)
     private val leaveBtn = CircleButton(c, 64, R.drawable.ic_call_end)
+    private val audioBtn = CircleButton(c, 64, R.drawable.ic_tune, Brand.INK)
     private val tiles = HashMap<String, AvatarView>()
+    private val streams = StreamPanel(host)
     private var wasInRoom: Boolean? = null
     private val top = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(20), c.dp(20), c.dp(8)) }
     private val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -58,13 +60,15 @@ class CallScreen(private val host: UiHost) {
         modeBadge.setPadding(c.dp(12), c.dp(6), c.dp(12), c.dp(6)); modeBadge.background = c.rounded(0x2257D28B, 14f, 0x6657D28B)
         top.addView(modeBadge, LinearLayout.LayoutParams(-2, -2))
         live.addView(top)
-        gsv.addView(grid, android.view.ViewGroup.LayoutParams(-1, -2))
+        gsv.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(streams.view, LinearLayout.LayoutParams(-1, -2)); addView(grid, LinearLayout.LayoutParams(-1, -2)) }, android.view.ViewGroup.LayoutParams(-1, -2))
         live.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        VoiceCtl.init(c); VoiceCtl.pushCfg()
+        audioBtn.set(Brand.GLASS, stroke = Brand.GLASS_STROKE); audioBtn.contentDescription = "Áudio e voz"; audioBtn.onTap { AudioSettings.show(c, host) }
         micBtn.contentDescription = "Microfone"; deafBtn.contentDescription = "Ensurdecer"; leaveBtn.contentDescription = "Sair da sala"
         micBtn.onTap { host.setMic(!host.micOn); refreshControls() }
         deafBtn.onTap { host.setDeaf(!host.deaf); refreshControls() }
         leaveBtn.onTap { host.leaveRoom(); refresh() }
-        for (b in listOf(micBtn, deafBtn, leaveBtn)) dock.addView(b, LinearLayout.LayoutParams(c.dp(64), c.dp(64)).apply { margin(c, 12, 12) })
+        for (b in listOf(micBtn, deafBtn, audioBtn, leaveBtn)) dock.addView(b, LinearLayout.LayoutParams(c.dp(64), c.dp(64)).apply { margin(c, 12, 12) })
         setLandscape(false)
         view.addView(lobby, FrameLayout.LayoutParams(-1, -1)); view.addView(live, FrameLayout.LayoutParams(-1, -1))
         refresh()
@@ -78,7 +82,9 @@ class CallScreen(private val host: UiHost) {
         body.removeAllViews(); dock.removeAllViews()
         body.orientation = if (l) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         dock.orientation = if (l) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        for (b in listOf(micBtn, deafBtn, leaveBtn)) dock.addView(b, LinearLayout.LayoutParams(c.dp(64), c.dp(64)).apply { if (l) margin(c, 0, 6) else margin(c, 12, 0) })
+        // retrato: o tamanho acompanha a largura da tela (em 320dp quatro botões de 58dp saíam cortados)
+        val sz = if (l) 58 else minOf(58, (c.resources.configuration.screenWidthDp - 72) / 4 - 12)
+        for (b in listOf(micBtn, deafBtn, audioBtn, leaveBtn)) dock.addView(b, LinearLayout.LayoutParams(c.dp(sz), c.dp(sz)).apply { if (l) margin(c, 0, 6) else margin(c, 6, 0) })
         if (l) {
             body.addView(gsv, LinearLayout.LayoutParams(0, -1, 1f))
             body.addView(dock, LinearLayout.LayoutParams(-2, -2, 0f).apply { gravity = Gravity.CENTER_VERTICAL; marginEnd = c.dp(14); marginStart = c.dp(4) })
@@ -120,8 +126,10 @@ class CallScreen(private val host: UiHost) {
             modeBadge.text = when (m) { "sfu" -> "Conectado · Servidor"; "p2p" -> "Conectado · Direto"; else -> "Conectando…" }
             val col = if (m.isEmpty()) Brand.WARN else Brand.ONLINE
             modeBadge.setTextColor(col); modeBadge.background = c.rounded((col and 0xFFFFFF) or 0x22000000, 14f, (col and 0xFFFFFF) or 0x66000000)
-            refreshPeers(); refreshControls()
+            refreshPeers(); refreshControls(); streams.refresh()
         }
+        if (inRoom && wasInRoom != true) { VoiceCtl.roomEntered(); if (VoiceCtl.route != "auto") AudioRoute.apply(c, VoiceCtl.route, true) }
+        if (!inRoom && wasInRoom == true) AudioRoute.release(c)
         wasInRoom = inRoom
     }
 
@@ -140,6 +148,7 @@ class CallScreen(private val host: UiHost) {
 
     fun refreshPeers() {
         grid.removeAllViews(); tiles.clear()
+        VoiceCtl.reapply(host.peers)
         val everyone = ArrayList<Triple<String, Peer?, Boolean>>()
         everyone.add(Triple("me", null, true)); host.peers.forEach { everyone.add(Triple(it.id, it, false)) }
         var row: LinearLayout? = null
@@ -171,7 +180,13 @@ class CallScreen(private val host: UiHost) {
             else -> st.addView(c.label("Conectado", 12f, Brand.ONLINE))
         }
         box.addView(st, LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(4) })
-        if (p != null) av.speaking = p.level > 0.06f
+        if (p != null) {
+            av.speaking = p.level > 0.06f
+            val key = VoiceLogic.peerKey(p.fp, p.id); val vol = VoiceCtl.volume(key)
+            if (VoiceCtl.muted(key) || vol != 100) box.addView(c.label(if (VoiceCtl.muted(key)) "Silenciada por você" else "Volume $vol%", 11f, Brand.WARN).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(2) })
+            box.tap { PersonSheet.show(c, host, p) { refreshPeers() } }
+            box.contentDescription = "Controles de voz de $name"
+        } else box.tap { AudioSettings.show(c, host) }
         return box
     }
 }

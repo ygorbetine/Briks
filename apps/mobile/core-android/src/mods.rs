@@ -91,6 +91,8 @@ mod sons;
 mod sonsnet;
 #[path = "../../../desktop-cui/briks-core/src/share.rs"]
 mod share;
+#[path = "../../../desktop-cui/briks-core/src/extshare.rs"]
+mod extshare;
 #[path = "../../../desktop-cui/briks-core/src/clock.rs"]
 mod clock;
 #[path = "../../../desktop-cui/briks-core/src/signaling.rs"]

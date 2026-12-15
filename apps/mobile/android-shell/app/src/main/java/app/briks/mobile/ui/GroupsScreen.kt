@@ -50,7 +50,23 @@ class GroupsScreen(private val host: UiHost) {
     fun refresh() {
         val g = openId?.let { GroupStore.get(it) }
         if (openId != null && g == null) { openId = null; channelId = null }
+        // chegou mensagem nova com a conversa já aberta: só refaz as bolhas (refazer a tela inteira fechava o teclado)
+        if (g != null && tab == "chat" && msgsBox != null && builtKey == "${g.id}/$channelId/${g.members.size}/${g.name}") { fillMessages(g); return }
         if (g != null) showDetail(g) else showList()
+    }
+
+    private var msgsBox: LinearLayout? = null
+    private var msgsSv: ScrollView? = null
+    private var builtKey: String? = null
+
+    private fun fillMessages(g: GroupStore.Group) {
+        val box = msgsBox ?: return; val sv = msgsSv ?: return
+        box.removeAllViews()
+        val list = GroupStore.messages(channelId!!)
+        if (list.isEmpty()) box.addView(c.emptyState(R.drawable.ic_chat, "Nada por aqui ainda", "Escreva a primeira mensagem. Os membros que estiverem com o Briks aberto recebem na hora."))
+        var prev: GMsg? = null
+        for (m in list) { box.addView(bubble(g, m, prev != null && prev.fp == m.fp && m.at - prev.at < 120_000)); prev = m }
+        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun showList() {
@@ -88,7 +104,7 @@ class GroupsScreen(private val host: UiHost) {
 
     private fun showDetail(g: GroupStore.Group) {
         listPane.visibility = View.GONE; detail.visibility = View.VISIBLE
-        detail.removeAllViews()
+        detail.removeAllViews(); msgsBox = null; msgsSv = null; builtKey = null
         val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(8), c.dp(10), c.dp(16), c.dp(10)) }
         val back = CircleButton(c, 44, R.drawable.ic_back, Brand.INK).onTap { back() }; back.set(Brand.GLASS, stroke = Brand.GLASS_STROKE); back.contentDescription = "Voltar"
         bar.addView(back)
@@ -119,11 +135,7 @@ class GroupsScreen(private val host: UiHost) {
         val msgs = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), c.dp(8), c.dp(14), c.dp(8)) }
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
         sv.addView(msgs, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
-        val list = GroupStore.messages(channelId!!)
-        if (list.isEmpty()) msgs.addView(c.emptyState(R.drawable.ic_chat, "Nada por aqui ainda", "Escreva a primeira mensagem. Os membros que estiverem com o Briks aberto recebem na hora."))
-        var prev: GMsg? = null
-        for (m in list) { msgs.addView(bubble(g, m, prev != null && prev.fp == m.fp && m.at - prev.at < 120_000)); prev = m }
-        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
+        msgsBox = msgs; msgsSv = sv; builtKey = "${g.id}/$channelId/${g.members.size}/${g.name}"; fillMessages(g)
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(10)) }
         val input = c.textField("Mensagem em #" + texts.first { it.optString("id") == channelId }.optString("name"), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 24f).apply { imeOptions = EditorInfo.IME_ACTION_SEND; setText(draft); setSelection(draft.length) }
         val send = CircleButton(c, 48, R.drawable.ic_send); send.contentDescription = "Enviar"

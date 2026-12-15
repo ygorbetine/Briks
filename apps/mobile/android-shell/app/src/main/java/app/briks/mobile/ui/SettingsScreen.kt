@@ -5,6 +5,9 @@ import android.view.Gravity
 import android.view.View
 import android.widget.*
 import app.briks.mobile.R
+import app.briks.mobile.overlay.OverlayHub
+import app.briks.mobile.overlay.OverlayPrefs
+import app.briks.mobile.overlay.TestSource
 
 /** Ajustes: cartão do perfil, modo de rede (Direto/Servidor) em opções de rádio, diagnóstico recolhível e Sair da conta. */
 class SettingsScreen(private val host: UiHost, private val onAppearance: () -> Unit, private val onProfile: () -> Unit) {
@@ -49,6 +52,8 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
         col.addView(net)
         if (host.inRoom) col.addView(c.label("Saia da sala para trocar o modo.", 12f, Brand.WARN).apply { setPadding(c.dp(4), c.dp(8), 0, 0) })
 
+        overlaySection()
+
         // diagnóstico
         col.addView(c.sectionTitle("Diagnóstico"))
         val dg = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14)); background = c.glass(18f) }
@@ -85,5 +90,74 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
         row.addView(tc, LinearLayout.LayoutParams(0, -2, 1f))
         if (sel) row.addView(c.icon(R.drawable.ic_check, Brand.LINK, 22))
         return row
+    }
+
+    // ---------------------------------------------------------------- overlay
+    private fun overlaySection() {
+        val op = OverlayPrefs(c)
+        col.addView(c.sectionTitle("Overlay"))
+        val granted = OverlayHub.canDraw(c)
+        val card = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14)); background = c.glass(18f) }
+        card.addView(toggle("Mostrar por cima de outros apps", "Controles da chamada e a transmissão numa janelinha flutuante enquanto você usa outro app ou jogo.", op.enabled && granted) { on ->
+            if (!on) { op.enabled = false; op.pendingEnable = false; OverlayHub.stop(c); refresh() }
+            else if (granted) { op.enabled = true; OverlayHub.sync(c); refresh() }
+            else askPermission(op)
+        })
+        if (op.enabled && !granted) card.addView(c.label("A permissão foi retirada nas configurações do Android. Sem ela, a chamada usa a janela de imagem sobre imagem (PiP).", 12f, Brand.WARN).apply { setPadding(0, c.dp(8), 0, 0) })
+        if (op.enabled && granted) {
+            card.addView(c.space(10))
+            card.addView(toggle("Mostrar controles de voz", "Bolha com mutar, ensurdecer, sair e quem está falando. Toque nela para abrir.", op.showControls) { op.showControls = it })
+            card.addView(c.space(6))
+            card.addView(toggle("Atravessar toque", "A janela da transmissão só serve para ver: seus toques passam direto para o app de baixo (limita a opacidade a 80%).", op.passthrough) { op.passthrough = it })
+            card.addView(c.space(10))
+            card.addView(slider("Transparência", 30, 100, op.alphaPct, "%") { op.alphaPct = it })
+            card.addView(slider("Tamanho da transmissão", 25, 90, op.sizePct, "%") { op.sizePct = it })
+            card.addView(c.space(10))
+            card.addView(c.glassButton("Testar janela de transmissão") {
+                if (OverlayHub.stream == null) { OverlayHub.showStream(TestSource()); host.toast("Saia do Briks para ver a janela de teste.") } else { OverlayHub.showStream(null); host.toast("Teste encerrado.") }
+                OverlayHub.sync(c)
+            }, LinearLayout.LayoutParams(-1, c.dp(46)))
+            card.addView(c.space(8))
+            card.addView(c.glassButton("Voltar posições ao padrão") { op.clearPositions(); host.toast("Posições redefinidas.") }, LinearLayout.LayoutParams(-1, c.dp(46)))
+        }
+        col.addView(card, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** Fluxo guiado: explica o que é, manda para a tela do Android e, ao voltar com a permissão, liga sozinho. */
+    private fun askPermission(op: OverlayPrefs) {
+        android.app.AlertDialog.Builder(c)
+            .setTitle("Permitir exibir sobre outros apps")
+            .setMessage("Para mostrar a chamada e a transmissão por cima de outros apps, o Android precisa da permissão \"Exibir sobre outros apps\".\n\n1. Toque em \"Abrir configurações\".\n2. Ache o Briks na lista e ative a chave.\n3. Volte ao Briks: o overlay liga sozinho.\n\nSe preferir não permitir, a chamada continua na janela de imagem sobre imagem (PiP).")
+            .setPositiveButton("Abrir configurações") { _, _ -> op.pendingEnable = true; OverlayHub.openPermissionScreen(c) }
+            .setNegativeButton("Agora não") { _, _ -> host.toast("Sem a permissão, a chamada usa a janela PiP.") ; refresh() }
+            .show()
+    }
+
+    private fun toggle(title: String, desc: String, on: Boolean, f: (Boolean) -> Unit): View {
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tc = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, c.dp(10), 0) }
+        tc.addView(c.label(title, 15f, Brand.INK, medium = true)); tc.addView(c.label(desc, 12f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0); setLineSpacing(0f, 1.1f) })
+        row.addView(tc, LinearLayout.LayoutParams(0, -2, 1f))
+        val sw = Switch(c).apply { isChecked = on; setOnCheckedChangeListener { b, v -> if (b.isPressed) f(v) } }
+        sw.thumbTintList = android.content.res.ColorStateList.valueOf(if (on) Brand.LINK else Brand.DIM)
+        row.addView(sw)
+        return row
+    }
+
+    private fun slider(title: String, min: Int, max: Int, value: Int, unit: String, f: (Int) -> Unit): View {
+        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val lab = c.label("$title: $value$unit", 13f, Brand.DIM)
+        box.addView(lab)
+        val sb = SeekBar(c).apply {
+            this.max = max - min; progress = value - min
+            progressTintList = android.content.res.ColorStateList.valueOf(Brand.LINK); thumbTintList = android.content.res.ColorStateList.valueOf(Brand.LINK)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) { lab.text = "$title: ${p + min}$unit"; if (user) f(p + min) }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        box.addView(sb, LinearLayout.LayoutParams(-1, -2))
+        return box
     }
 }

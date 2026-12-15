@@ -91,7 +91,9 @@ class AppShell(private val host: UiHost, restore: String? = null) {
             val sel = id == tab
             it.background = c.ripple(if (sel) c.gradientFill(24f) else c.rounded(0, 24f), 24f)
             (it.getChildAt(0) as ImageView).setColorFilter(if (sel) Brand.ON_ACCENT else Brand.DIM)
-            (it.getChildAt(1) as TextView).apply { setTextColor(if (sel) Brand.ON_ACCENT else Brand.DIM); visibility = if (sel && !land) View.VISIBLE else View.GONE }
+            (it.getChildAt(1) as TextView).apply { setTextColor(if (sel) Brand.ON_ACCENT else Brand.DIM); visibility = if (sel && !land) View.VISIBLE else View.GONE; isSingleLine = true }
+            // a aba ativa mostra o rótulo: com 4 abas precisa de mais largura, senão "Chamada" quebra em duas linhas
+            (it.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> if (lp.width == 0) { lp.weight = if (sel && !land) 2.3f else 1f; it.layoutParams = lp } }
         }
     }
 

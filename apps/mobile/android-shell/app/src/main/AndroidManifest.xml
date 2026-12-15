@@ -6,6 +6,12 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Briks"
         android:icon="@mipmap/ic_launcher"
@@ -28,5 +34,15 @@
             </intent-filter>
         </activity>
         <activity android:name=".ui.PairActivity" android:exported="false" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- Abrir/compartilhar arquivos recebidos e fotos da câmera sem expor o armazenamento do app -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="app.briks.mobile.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+        <service android:name=".overlay.OverlayService" android:exported="false" android:foregroundServiceType="microphone" />
+        <activity android:name=".stream.WatchActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|uiMode" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity android:name=".stream.ShareRequestActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
+        <service android:name=".stream.ScreenShareService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <receiver android:name=".stream.StopReceiver" android:exported="false" />
     </application>
 </manifest>

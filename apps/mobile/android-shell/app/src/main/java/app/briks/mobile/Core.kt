@@ -10,12 +10,20 @@ import java.util.UUID
 
 /** Ponte JNI para o briks-core (Rust) + cliente do IPC local (TCP 127.0.0.1, uma linha JSON por mensagem — o mesmo protocolo do desktop). */
 object Core {
-    init { System.loadLibrary("briks_core") }
+    /** Em testes JVM (render no PC) não existe a biblioteca nativa: as telas só precisam de send() inofensivo. */
+    init { try { System.loadLibrary("briks_core") } catch (_: UnsatisfiedLinkError) { android.util.Log.w("briks", "libbriks_core ausente (teste JVM)") } }
 
     @JvmStatic external fun nativeInit(context: Context)
     @JvmStatic external fun nativeSetDataKey(key: ByteArray): Boolean
     @JvmStatic external fun nativeStart(dataDir: String, token: String, url: String?, key: String?): Int
     @JvmStatic external fun nativeVersion(): String
+    // transmissão de tela (docs/plans/mobile-transmissao.md)
+    @JvmStatic external fun nativeSetVideoTap(on: Boolean)
+    @JvmStatic external fun nativePushVideo(au: ByteArray, w: Int, h: Int): Boolean
+    @JvmStatic external fun nativePollIdr(): Boolean
+    @JvmStatic external fun nativePushAudio(pcm: ShortArray, n: Int)
+    /** Chamado pelo core (thread de decodificação) com cada unidade de vídeo recebida: 0 = H.264, 1 = VP8, 2 = VP9. */
+    @JvmStatic fun onVideoAu(peer: String, codec: Int, au: ByteArray) { app.briks.mobile.stream.StreamPlayer.onAu(peer, codec, au) }
 
     @Volatile var lowEnd = false
     private var socket: Socket? = null
@@ -48,6 +56,8 @@ object Core {
             android.system.Os.setenv("BRIKS_LOW_END", if (low) "1" else "0", true)
             lowEnd = low
         } catch (_: Throwable) {}
+        // anexos recebidos: o core usa LOCALAPPDATA (inexistente no Android) e cairia em /data/local/tmp, que não é gravável
+        try { val rd = java.io.File(dir, "recebidos"); rd.mkdirs(); android.system.Os.setenv("BRIKS_RECV_DIR", rd.absolutePath, true); android.system.Os.setenv("TMPDIR", ctx.cacheDir.absolutePath, true) } catch (_: Throwable) {}
         val token = UUID.randomUUID().toString()
         val port = nativeStart(dir, token, url, key)
         if (port <= 0) return "o core não iniciou"

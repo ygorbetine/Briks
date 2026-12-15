@@ -104,6 +104,45 @@ Nao exercitado: DM de ida e volta, presenca de terceiros, emoji/anexos (todos os
 ### Celular desconectado (2026-12-14, ~19:30)
 O usuario retirou o celular. Estado deixado: app.briks.mobile (build 3b167d1, arm64) instalado, fechado, logado, modo de rede P2P, tema Becine. Sem adb daqui em diante ate o usuario avisar.
 Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assistir tela (mobile-stream), chat/voz avancados, overlay, presenca com icone de celular (mobile-presenca; migration 0015 NAO aplicada no Supabase), DM e presenca de terceiros com amigo online, Mutar/Sair no PiP, sala com 2 clientes, 32 bits, login nativo no build final, sync entre dispositivos.
+## Chat e voz (`mobile-chat-voz`): emoji, anexos e controles de voz
+
+**Verificado no PC (sem celular)**
+- Testes JVM de lógica pura (`ChatLogicTest`): catálogo de emoji igual ao do desktop, busca sem acento, recentes, inserir no cursor, tamanhos/tipos/limites de anexo (2 GB na DM, fila de 20), conversões de volume (0–200%) e chave do participante.
+- `RenderTest` (Robolectric, `A:\BRiskCall\downloads-samsung\pc-render\chat-voz\`): painel de emoji (categoria, busca, recentes), cartões de anexo (oferta/baixando/recebido com prévia/na fila/enviado/falhou), "Áudio e voz" e controles de uma pessoa; `Transfers` seguindo a sequência de eventos `file` do core (fila → oferta → progresso → pronto, recusa, falha → volta à fila). Obs.: a fonte do Robolectric não tem alguns emoji novos (aparece um quadrado); no aparelho vale a fonte do sistema.
+- Core: correção do `audio.cfg` (aceitava `noise` só até 1; o RNNoise = 2 nunca chegava ao áudio). Teste de anexo na DM com dois cores no host: `dm_attachment_waits_in_the_local_queue_then_transfers_after_the_friend_accepts`.
+
+**PENDENTE DE APARELHO**
+- Câmera (tirar foto e enviar) e seletores do sistema (fotos, arquivos): abrir, escolher vários, cancelar sem escolher.
+- Enviar do celular para o PC e do PC para o celular (imagem e arquivo ≥ 100 MB); Baixar/Recusar/Cancelar; **Abrir** e **Salvar** de recebidos (FileProvider; `recebidos/` dentro do app).
+- Toque na imagem: zoom por pinça e arrasto; botão Salvar.
+- Painel de emoji com teclado real (alternar teclado/painel, cursor no meio do texto), emoji colorido nas bolhas e emoji grande quando só há emoji.
+- Controles de voz com áudio real: volume por pessoa (0–200%), silenciar só uma pessoa, valores lembrados ao reentrar, ganho do microfone, volume geral, supressão (Leve/Desligada/RNNoise), eco — em P2P **e** em Servidor.
+- Saída de áudio (alto-falante, fone com fio, Bluetooth): usa `MODE_IN_COMMUNICATION` + `setCommunicationDevice`; não foi ouvido. Conferir se "Automático" mantém o comportamento anterior e se sair da sala devolve o modo normal.
+- Painel de sons (soundboard): **não implementado** (no desktop a interface toca o som; no Android precisa de player próprio).
+- Reações a mensagens: não implementadas.
+### Overlay do Briks (branch `mobile-overlay`) — feito só no PC
+Verificado no PC: contas de posição/tamanho/pinça/opacidade (`OverlayGeometryTest`), preferências lembradas e fluxo "pediu permissão → voltou → liga só se concedida" (`OverlayPrefsTest`, Robolectric), e PNGs do visual (bolha, controles abertos, transmissão flutuante, Configurações > Overlay) em `A:\BRiskCall\downloads-samsung\pc-render\overlay\` (`OverlayRenderTest`).
+
+PENDENTE DE APARELHO (nada abaixo foi executado em celular):
+- `SYSTEM_ALERT_WINDOW` real: tela "Exibir sobre outros apps" abre na linha do Briks; ao voltar o overlay liga sozinho; negar mantém o PiP.
+- Janelas aparecem por cima de outro app/jogo só com o Briks em segundo plano e somem ao voltar; bolha recolhe/expande; arrastar; posição lembrada após fechar/abrir.
+- Pinça redimensiona a transmissão; transparência e tamanho nos ajustes mudam a janela ao vivo.
+- "Atravessar toque": toque realmente chega ao app de baixo (opacidade limitada a 80%); desligado, toque na janela volta ao app.
+- Serviço em primeiro plano (tipo microfone, Android 14) inicia sem ser barrado; notificação "Chamada ativa"; permissão de notificações (Android 13+).
+- Mutar/ensurdecer/sair pela bolha refletem no app e nos outros participantes; anel de fala; SFU e P2P.
+- Transmissão real no overlay (depende da `mobile-stream` entregar uma `StreamSource` com o decodificador desenhando no Surface); TextureView sobre overlay em Samsung/One UI.
+- Convivência com PiP (overlay ligado + permissão ⇒ não entra em PiP), rotação, tablets/dobráveis.
+## Transmissão de tela (branch `mobile-stream`) — PENDENTE DE APARELHO
+Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; testes de host com dois cores (`tests.rs`, módulo
+`stream_ext`, 2/2 passam em `--release`: fonte externa H.264 -> peer, gancho de AU, quadro-chave a pedido, parar; P2P e SFU com livekit local); telas renderizadas em `pc-render\stream\`.
+**Não verificado (precisa do celular):**
+1. Compartilhar: diálogo do MediaProjection, serviço em primeiro plano (Android 10, 13, 14, 15), notificação e botão Parar, VirtualDisplay -> encoder H.264 por hardware (480p/720p), repetição de quadro com a tela parada, rotação da tela.
+2. Áudio do sistema (AudioPlaybackCapture): só apps que permitem captura; conferir no desktop que chega.
+3. Assistir: MediaCodec -> SurfaceView em paisagem (H.264 de desktop e de outro celular; VP8/VP9 se o aparelho decodifica), `setOutputSurface` ao sair/voltar da tela, queda para software (`.bin`) quando o codec não abre, reconexão ("Reconectando…").
+4. Volume da transmissão (0–200%) separado da voz; áudio da transmissão no oboe.
+5. Modo Chamada/Transmissão: chamada abre sem exibir transmissões; Assistir só no modo Transmissão; sair da sala para a transmissão e o serviço.
+6. Os dois modos de rede (P2P e Servidor) com celular real compartilhando para o desktop e assistindo o desktop.
+7. Aparelho econômico (`Core.lowEnd`): 480p/15 fps.
 
 ## Pendente no aparelho — Grupos (mobile-grupos)
 - [ ] Abrir a cópia local do desktop uma vez e conferir que os grupos aparecem na aba Grupos do celular (conta @becine).
@@ -111,3 +150,11 @@ Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assisti
 - [ ] Entrar com convite (código `briks-grp1.…`), copiar convite, sair do grupo (some no PC também?).
 - [ ] Fechar/reabrir o app: grupos e mensagens continuam (cópia em `groups.json`).
 - [ ] Teclado fecha ao chegar mensagem? (a tela de conversa se refaz a cada mensagem)
+
+### Conjunto mesclado 4ebd86b + correções (2026-12-14, só PC)
+- Core no host (accounts::, sync, groupchat, presence, stream_ext, history, tests_dm): 104 passam; 1 falha = tests_sfuapps, que exige LiveKit real rodando (não é regressão; só o filtro "history" a pegou).
+- gradle testDebugUnitTest: 35 testes passam, 0 PNGs com erro. A mescla tinha quebrado todo render do AppShell (CallScreen chama Core.send no construtor e a lib nativa não existe na JVM): Core.kt agora tolera a ausência da lib.
+- Regressões de mescla corrigidas: rótulo "Chamada" da barra inferior quebrava em 2 linhas com 4 abas (aba ativa ganha mais largura); botões de voz cortados e chip "Transmissão (2)" cortado em 320dp.
+- Grupos: a conversa não se refaz mais a cada mensagem nova (só as bolhas), mantendo o teclado aberto. Só verificado em PC; ver com mensagem real no aparelho.
+- "busy" cru no login: já tratado (MainActivity ignora busy/working/pending).
+- Ainda pendente de aparelho: tudo da lista anterior.

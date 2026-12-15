@@ -114,9 +114,10 @@ class MainActivity : Activity(), UiHost {
         Core.send("room.join", JSONObject().put("namespace", "room").put("room", room).put("net", netModeV).put("pref", 0))
         if (!micV) Core.send("mic.set", JSONObject().put("on", false))
         if (deafV) Core.send("deafen.set", JSONObject().put("on", true))
+        app.briks.mobile.stream.StreamHub.onRoom(true)
         inRoomV = true; statusV = "Entrando na sala $room (${if (netModeV == "sfu") "Servidor" else "Direto"})…"
     }
-    override fun leaveRoom() { Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
+    override fun leaveRoom() { app.briks.mobile.stream.ScreenShareService.stop(this); app.briks.mobile.stream.StreamHub.onRoom(false); Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
     override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)); updatePip() }
     override fun setDeaf(on: Boolean) { deafV = on; Core.send("deafen.set", JSONObject().put("on", on)) }
     override fun themeChanged() {
@@ -161,6 +162,7 @@ class MainActivity : Activity(), UiHost {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (AttachKit.onResult(this, req, res, data)) return   // anexos da conversa (ui/Attach.kt)
         if (res != RESULT_OK || (req != 70 && req != 71)) { if (req == 71) cameraUri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }; return }
         val uri = if (req == 71) cameraUri else data?.data
         if (uri == null) return
@@ -193,6 +195,8 @@ class MainActivity : Activity(), UiHost {
             }
         }.start()
         mainH.postDelayed(presenceLoop, 20000)
+        app.briks.mobile.overlay.OverlayHub.register(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
         DemoMode.maybeStart(this, intent)
     }
 
@@ -217,10 +221,12 @@ class MainActivity : Activity(), UiHost {
     private fun updatePip() { if (android.os.Build.VERSION.SDK_INT >= 26) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {} }
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (inRoomV && screen == "home" && android.os.Build.VERSION.SDK_INT >= 26) try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
+        // com o overlay ligado e permitido, ele cuida da chamada por cima dos outros apps; sem isso (ou sem a permissão) cai no PiP
+        if (inRoomV && screen == "home" && !app.briks.mobile.overlay.OverlayHub.active(this) && android.os.Build.VERSION.SDK_INT >= 26) try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
     }
     override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(inPip, cfg)
+        app.briks.mobile.overlay.OverlayHub.inPip = inPip
         shell?.setPip(inPip)
     }
 
@@ -232,11 +238,14 @@ class MainActivity : Activity(), UiHost {
     }
     override fun onStart() {
         super.onStart()
+        app.briks.mobile.overlay.OverlayHub.appVisible = true
+        if (app.briks.mobile.overlay.OverlayHub.onReturn(this)) { toast("Overlay ativado."); shell?.onStatus() }
+        app.briks.mobile.overlay.OverlayHub.sync(this)
         val f = android.content.IntentFilter().apply { addAction("app.briks.mobile.PIP_MIC"); addAction("app.briks.mobile.PIP_LEAVE") }
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED) else registerReceiver(pipReceiver, f)
     }
-    override fun onStop() { try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}; super.onStop() }
-    override fun onDestroy() { mainH.removeCallbacks(presenceLoop); if (isFinishing) presenceBye(); super.onDestroy() }
+    override fun onStop() { app.briks.mobile.overlay.OverlayHub.appVisible = false; app.briks.mobile.overlay.OverlayHub.sync(this); try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}; super.onStop() }
+    override fun onDestroy() { app.briks.mobile.overlay.OverlayHub.unregister(this); mainH.removeCallbacks(presenceLoop); if (isFinishing) presenceBye(); super.onDestroy() }
 
     // ---------------------------------------------------------------- eventos do core
     private fun note(s: String) { logQ.addLast(s); while (logQ.size > 40) logQ.removeFirst() }
@@ -247,6 +256,7 @@ class MainActivity : Activity(), UiHost {
     private fun handle(e: JSONObject) {
         if (demo && e.optString("ev") in setOf("account.state", "account.profile", "friends.list", "presence.list", "net.config", "chat.message")) return   // demonstração: dados de exemplo não são trocados
         android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
+        app.briks.mobile.stream.StreamHub.onEvent(e)
         if (GroupStore.onEvent(e)) return
         when (e.optString("ev")) {
             "account.state" -> {
@@ -259,7 +269,7 @@ class MainActivity : Activity(), UiHost {
                         u?.let { if (!it.isNull("avatar_url")) myAvatar = it.optString("avatar_url") }
                         loginMsg = ""
                         Core.send("friends.list"); Core.send("sync.run"); presenceBeat(); u?.optString("nick")?.takeIf { it.isNotEmpty() }?.let { myNickV = it.removePrefix("@") }
-                        if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)) }
+                        if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); Core.send("attach.queue") }
                         if (screen == "login") show("home")
                     }
                     "signed_out" -> { signedIn = false; if (screen != "login") show("login") else refreshStatus() }
@@ -319,6 +329,7 @@ class MainActivity : Activity(), UiHost {
                 chats.getOrPut(fp) { mutableListOf() }.add(Msg(false, who, e.optString("content")))
                 shell?.onMessages(fp)
             }
+            "file" -> Transfers.onEvent(e)   // anexos da conversa: fila, oferta, progresso, pronto/falhou (ui/Attach.kt)
             "dm.state" -> note("DM ${e.optString("fp").take(6)}: ${e.optString("state")}")
             "net.config" -> {
                 netModeV = if (e.optString("mode") == "sfu") "sfu" else "p2p"   // "auto" do core vira o padrão P2P do app

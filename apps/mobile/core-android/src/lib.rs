@@ -80,3 +80,47 @@ pub extern "system" fn Java_app_briks_mobile_Core_nativeInit(env: JNIEnv, _c: JC
         std::mem::forget(vm);
     });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Transmissão de tela (docs/plans/mobile-transmissao.md): ganchos JNI do `extshare`.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Kotlin: `nativeSetVideoTap(on: Boolean)` — liga/desliga a entrega das unidades de vídeo recebidas ao Kotlin (`Core.onVideoAu`, MediaCodec).
+/// Desligado, o core decodifica por software e grava o arquivo mapeado, como no desktop.
+#[no_mangle]
+pub extern "system" fn Java_app_briks_mobile_Core_nativeSetVideoTap(mut env: JNIEnv, _c: JClass, on: jni::sys::jboolean) {
+    if on == 0 { extshare::set_tap(None); return; }
+    let (Ok(vm), Ok(cls)) = (env.get_java_vm(), env.find_class("app/briks/mobile/Core")) else { return };
+    let Ok(gcls) = env.new_global_ref(cls) else { return };
+    let tap: extshare::AuTap = std::sync::Arc::new(move |peer: &str, codec: codec::Codec, au: &[u8]| {
+        let Ok(mut env) = vm.attach_current_thread() else { return };
+        let ci = match codec { codec::Codec::H264 => 0, codec::Codec::Vp8 => 1, codec::Codec::Vp9 => 2 };
+        let _ = env.with_local_frame::<_, (), jni::errors::Error>(8, |env| {
+            let js = env.new_string(peer)?;
+            let arr = env.byte_array_from_slice(au)?;
+            let cls = unsafe { JClass::from_raw(gcls.as_obj().as_raw()) };
+            env.call_static_method(&cls, "onVideoAu", "(Ljava/lang/String;I[B)V", &[(&js).into(), jni::objects::JValue::Int(ci), (&arr).into()])?;
+            std::mem::forget(cls);   // é a referência global: não pode ser apagada ao sair do quadro
+            Ok(())
+        });
+        if env.exception_check().unwrap_or(false) { let _ = env.exception_clear(); }
+    });
+    extshare::set_tap(Some(tap));
+}
+
+/// Kotlin: `nativePushVideo(au: ByteArray, w: Int, h: Int): Boolean` — uma unidade de acesso H.264 (Annex-B) do codificador do Android.
+#[no_mangle]
+pub extern "system" fn Java_app_briks_mobile_Core_nativePushVideo(env: JNIEnv, _c: JClass, au: jni::objects::JByteArray, w: jint, h: jint) -> jni::sys::jboolean {
+    match env.convert_byte_array(&au) { Ok(b) => extshare::push(b, w.max(0) as usize, h.max(0) as usize) as jni::sys::jboolean, Err(_) => 0 }
+}
+
+/// Kotlin: `nativePollIdr(): Boolean` — true quando o próximo quadro enviado deve ser um quadro-chave (PLI / novo espectador).
+#[no_mangle]
+pub extern "system" fn Java_app_briks_mobile_Core_nativePollIdr(_env: JNIEnv, _c: JClass) -> jni::sys::jboolean { extshare::take_idr() as jni::sys::jboolean }
+
+/// Kotlin: `nativePushAudio(pcm: ShortArray, n: Int)` — PCM estéreo intercalado 48 kHz do áudio do sistema (AudioPlaybackCapture).
+#[no_mangle]
+pub extern "system" fn Java_app_briks_mobile_Core_nativePushAudio(env: JNIEnv, _c: JClass, pcm: jni::objects::JShortArray, n: jint) {
+    let n = n.max(0) as usize; let mut buf = vec![0i16; n];
+    if env.get_short_array_region(&pcm, 0, &mut buf).is_ok() { extshare::push_audio(&buf); }
+}

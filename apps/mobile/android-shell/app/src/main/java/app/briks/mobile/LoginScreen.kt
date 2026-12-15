@@ -101,8 +101,8 @@ class LoginScreen(
         column.addView(spacer(1.3f))
 
         val ver = try { a.packageManager.getPackageInfo(a.packageName, 0).versionName } catch (e: Exception) { null }
-        column.addView(TextView(a).apply { text = "Briks ${ver ?: ""}".trim(); textSize = 12f; setTextColor(0x99A4ABD6.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) })
-        statusView = TextView(a).apply { text = status; textSize = 11f; setTextColor(0x77A4ABD6); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) }
+        column.addView(TextView(a).apply { text = "Briks ${ver ?: ""}".trim(); textSize = 12f; setTextColor(app.briks.mobile.ui.Brand.FAINT); gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) })
+        statusView = TextView(a).apply { text = status; textSize = 11f; setTextColor(app.briks.mobile.ui.Brand.FAINT); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) }
         column.addView(statusView)
         view = root
         // O halo do logo é desenhado no fundo da tela inteira (não numa caixa), seguindo a posição real do logo:
@@ -139,7 +139,8 @@ class LoginScreen(
     /** Botão de vidro arredondado com selo circular do provedor (como o botão de provedor do desktop). */
     private fun providerButton(label: String, icon: Int, badgeColor: Int, fill: Int, stroke: Int, onClick: () -> Unit): View {
         val r = dpf(18f)
-        val fillBg = GradientDrawable().apply { cornerRadius = r; setColor(fill); setStroke(dp(1), stroke) }
+        val light = app.briks.mobile.ui.Brand.light   // no tema claro: vidro branco e texto escuro (o texto branco sumiria)
+        val fillBg = GradientDrawable().apply { cornerRadius = r; setColor(if (light) 0xCCFFFFFF.toInt() else fill); setStroke(dp(1), if (light) 0x3310163A else stroke) }
         val mask = GradientDrawable().apply { cornerRadius = r; setColor(Color.WHITE) }
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(18), 0)
@@ -151,17 +152,17 @@ class LoginScreen(
         badge.addView(ImageView(a).apply { setImageResource(icon); scaleType = ImageView.ScaleType.FIT_CENTER }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
         row.addView(badge, LinearLayout.LayoutParams(dp(32), dp(32)))
         row.addView(TextView(a).apply {
-            text = label; textSize = 16f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.CENTER; maxLines = 1
+            text = label; textSize = 16f; setTextColor(if (light) INK else Color.WHITE); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.CENTER; maxLines = 1
         }, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(View(a), LinearLayout.LayoutParams(dp(32), 1))   // contrapeso do selo: mantém o texto centralizado
         return row
     }
 
     private fun field(hint: String, type: Int): EditText {
-        val normal = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(0x59060A1E); setStroke(dp(1), 0x26FFFFFF) }
-        val focus = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(0x59060A1E); setStroke(dp(1), 0xCC3B82F6.toInt()) }
+        val normal = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(app.briks.mobile.ui.Brand.FIELD); setStroke(dp(1), app.briks.mobile.ui.Brand.FIELD_STROKE) }
+        val focus = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(app.briks.mobile.ui.Brand.FIELD); setStroke(dp(1), app.briks.mobile.ui.Brand.ACCENT_LINE) }
         return EditText(a).apply {
-            this.hint = hint; setHintTextColor(0x88A4ABD6.toInt()); setTextColor(INK); textSize = 16f
+            this.hint = hint; setHintTextColor(app.briks.mobile.ui.Brand.FAINT); setTextColor(INK); textSize = 16f
             setPadding(dp(16), dp(14), dp(16), dp(14)); background = normal; inputType = type; setSingleLine()
             setOnFocusChangeListener { _, f -> background = if (f) focus else normal }
         }
@@ -170,7 +171,7 @@ class LoginScreen(
     private fun emailPanel(): View {
         val panel = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(10))
-            background = GradientDrawable().apply { cornerRadius = dpf(20f); setColor(0x14FFFFFF); setStroke(dp(1), 0x1FFFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dpf(20f); setColor(app.briks.mobile.ui.Brand.GLASS); setStroke(dp(1), app.briks.mobile.ui.Brand.GLASS_STROKE) }
         }
         val name = field("Seu nome", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         val email = field("E-mail", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
@@ -184,10 +185,10 @@ class LoginScreen(
         val grad = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(BLUE, VIOLET)).apply { cornerRadius = r }
         val mask = GradientDrawable().apply { cornerRadius = r; setColor(Color.WHITE) }
         val go = TextView(a).apply {
-            textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textSize = 16f; setTextColor(app.briks.mobile.ui.Brand.ON_ACCENT); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), grad, mask); isClickable = true; isFocusable = true
         }
-        val sw = TextView(a).apply { textSize = 14f; setTextColor(0xFF9DB7FF.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)); minHeight = dp(44) }
+        val sw = TextView(a).apply { textSize = 14f; setTextColor(app.briks.mobile.ui.Brand.LINK); gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)); minHeight = dp(44) }
         fun sync() {
             name.visibility = if (signupMode) View.VISIBLE else View.GONE
             go.text = if (signupMode) "Criar conta" else "Entrar"

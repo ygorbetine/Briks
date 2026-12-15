@@ -83,7 +83,7 @@ class CircleButton(c: Context, private val sizeDp: Int, private val iconRes: Int
 fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
     TextView(this).apply {
         this.text = text; textSize = sp(14f); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        minHeight = dp(44); setPadding(dp(14), 0, dp(14), 0)
+        minHeight = dp(44); setPadding(dp(8), 0, dp(8), 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         setTextColor(if (selected) Brand.ON_ACCENT else Brand.DIM)
         background = ripple(if (selected) gradientFill(22f) else glass(22f), 22f)
         tap(onClick)
