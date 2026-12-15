@@ -17,6 +17,9 @@ object IdentityAdopt {
     @Volatile var onNeeded: () -> Unit = {}
     @Volatile var onNotice: (String) -> Unit = {}
     /** A tela de pareamento (PairActivity) se registra aqui para receber pair.waiting / pair.result. */
+    /** Envio ao core (os testes no PC trocam por um que não faz nada). */
+    @Volatile var sender: (String) -> Unit = { Core.send(it) }
+    @Volatile var onFingerprint: (String) -> Unit = {}
     @Volatile var pairListener: (JSONObject) -> Unit = {}
     private var told = false
 
@@ -37,8 +40,10 @@ object IdentityAdopt {
             }
             "identity.changed" -> {
                 wrongIdentity = false; told = false
-                Core.send("friends.list")
-                Core.send("sync.run")
+                // a identidade do aparelho passou a ser a do computador: o "eu" dos grupos e a sessão P2P têm de usar a chave nova
+                e.optString("fingerprint").takeIf { it.isNotEmpty() }?.let { GroupStore.myFp = it; onFingerprint(it) }
+                sender("friends.list")
+                sender("sync.run")
                 onNotice("Pronto: este celular agora usa a identidade do seu computador. Se algo não aparecer, feche e abra o Briks de novo.")
                 return true
             }

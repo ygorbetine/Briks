@@ -385,6 +385,14 @@ async fn backup_state(rt: &Runtime, acc: &Accounts) -> Value {
     }
 }
 
+/// Onde está o arquivo da frase (se há) e se ele ainda existe.
+fn phrase_file_event(rt: &Runtime) -> Value {
+    match super::phrasefile::recorded(&rt.data_dir) {
+        Some(p) => json!({ "ev": "backup.file", "path": p.to_string_lossy(), "exists": p.exists() }),
+        None => json!({ "ev": "backup.file", "path": "", "exists": false }),
+    }
+}
+
 fn backup_result(op: &str, r: Result<&str, AccountError>) -> Value {
     match r {
         Ok(m) => json!({ "ev": "backup.result", "op": op, "ok": true, "message": m }),
@@ -713,7 +721,15 @@ impl Service {
                 let phrase = self.pending_phrase.lock().unwrap().take();
                 tokio::spawn(async move {
                     let r = match (phrase, crate::ipc::load_or_create_identity(&rt.data_dir)) {
-                        (Some(ph), Ok(id)) => acc.backup_save(&id, &ph).await.map(|_| ()),
+                        (Some(ph), Ok(id)) => {
+                            let r = acc.backup_save(&id, &ph).await.map(|_| ());
+                            // frase trocada: o arquivo local (se existir) passa a ter a frase nova
+                            if r.is_ok() {
+                                if let Some(p) = super::phrasefile::recorded(&rt.data_dir) { if p.exists() { let _ = super::phrasefile::rewrite(&p, &ph, &id.fingerprint()); } }
+                                super::phrasefile::mark_auto_done(&rt.data_dir);
+                            }
+                            r
+                        }
                         (None, _) => Err(AccountError::new("backup", "A frase expirou. Gere uma nova.")),
                         (_, Err(_)) => Err(AccountError::new("backup", "Identidade deste aparelho indisponível.")),
                     };
@@ -753,7 +769,53 @@ impl Service {
                     let _ = tx.send(backup_state(&rt, &acc).await).await;
                 });
             }
+            // Frase automática (só desktop): sem cópia na nuvem e sem arquivo, gera a frase, guarda o arquivo legível em <dir>\Briks
+            // e só então envia a cópia cifrada. A frase nunca vai ao servidor em texto.
+            "backup.auto" => {
+                let dir = PathBuf::from(s("dir"));
+                tokio::spawn(async move {
+                    let r: Result<Option<(PathBuf, String)>, AccountError> = async {
+                        if super::phrasefile::auto_done(&rt.data_dir) { return Ok(None); }
+                        if let Some(p) = super::phrasefile::recorded(&rt.data_dir) { if p.exists() { return Ok(None); } }
+                        if dir.as_os_str().is_empty() { return Ok(None); }
+                        if acc.backup_fetch().await?.is_some() { return Ok(None); }   // já existe cópia (desta ou de outra identidade): nunca sobrescrever
+                        let id = crate::ipc::load_or_create_identity(&rt.data_dir).map_err(|_| AccountError::new("backup", "Identidade deste aparelho indisponível."))?;
+                        let phrase = backup::new_phrase();
+                        let path = super::phrasefile::write_new(&rt.data_dir, &dir, &phrase, &id.fingerprint())
+                            .map_err(|_| AccountError::new("backup_file", "Não foi possível gravar o arquivo da frase de recuperação."))?;
+                        if let Err(e) = acc.backup_save(&id, &phrase).await {   // sem a cópia na nuvem o arquivo não serve: desfaz
+                            let _ = std::fs::remove_file(&path); super::phrasefile::forget(&rt.data_dir);
+                            return Err(e);
+                        }
+                        super::phrasefile::mark_auto_done(&rt.data_dir);
+                        Ok(Some((path, phrase)))
+                    }.await;
+                    match r {
+                        Ok(Some((path, phrase))) => {
+                            let words: Vec<&str> = phrase.split(' ').collect();
+                            let _ = tx.send(json!({ "ev": "backup.auto", "path": path.to_string_lossy(), "words": words })).await;
+                            let _ = tx.send(backup_state(&rt, &acc).await).await;
+                        }
+                        Ok(None) => { let _ = tx.send(phrase_file_event(&rt)).await; }
+                        Err(e) => { let _ = tx.send(json!({ "ev": "backup.result", "op": "auto", "ok": false, "error_code": e.code, "message": e.message })).await; }
+                    }
+                });
+            }
+            "backup.file.status" => { let _ = self.tx.try_send(phrase_file_event(&self.rt)); }
+            "backup.file.show" => {
+                let ev = match super::phrasefile::recorded(&self.rt.data_dir).and_then(|p| super::phrasefile::read_words(&p)) {
+                    Some(w) => json!({ "ev": "backup.file.words", "words": w }),
+                    None => json!({ "ev": "backup.result", "op": "file", "ok": false, "error_code": "backup_file", "message": "O arquivo da frase não foi encontrado (foi movido ou apagado)." }),
+                };
+                let _ = self.tx.try_send(ev);
+            }
+            "backup.file.delete" => {
+                if let Some(p) = super::phrasefile::recorded(&self.rt.data_dir) { let _ = std::fs::remove_file(p); }
+                super::phrasefile::forget(&self.rt.data_dir);
+                let _ = self.tx.try_send(phrase_file_event(&self.rt));
+            }
             "backup.delete" => {
+                super::phrasefile::mark_auto_done(&rt.data_dir);   // o usuário apagou a cópia de propósito: não recriar sozinho
                 tokio::spawn(async move {
                     let r = acc.backup_delete().await;
                     let _ = tx.send(backup_result("delete", r.map(|_| "Cópia de segurança apagada do servidor."))).await;

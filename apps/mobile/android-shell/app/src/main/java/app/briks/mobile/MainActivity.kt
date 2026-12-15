@@ -205,6 +205,7 @@ class MainActivity : Activity(), UiHost {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
         GroupStore.init(this)
+        IdentityAdopt.onFingerprint = { fp -> runOnUiThread { myFpV = fp; sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); shell?.onFriends() } }
         Thread {
             val err = Core.start(this)
             runOnUiThread {

@@ -649,7 +649,11 @@ async fn local_bridge_password_is_stable_per_account_and_encrypted() {
 // ---------- serviço (o que a UI enxerga pelo IPC) ----------
 
 async fn next(rx: &mut tokio::sync::mpsc::Receiver<Value>) -> Value {
-    tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("evento a tempo").expect("canal aberto")
+    // "sync.log" é só diagnóstico da sincronização automática (vai para o rede.log): os testes de fluxo não o esperam
+    loop {
+        let v = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("evento a tempo").expect("canal aberto");
+        if v["ev"] != "sync.log" { return v; }
+    }
 }
 
 #[tokio::test]
@@ -1606,4 +1610,58 @@ async fn devices_list_has_mobile_kind_and_replaces_a_reinstalled_device() {
     // revogar o celular tira só ele da lista
     a.key_revoke(ph).await.unwrap();
     assert!(a.keys_list().await.unwrap().iter().all(|d| d.peer_id != ph));
+}
+
+#[tokio::test]
+async fn service_backup_auto_creates_file_and_cloud_copy_once() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    let skip = |v: &Value| matches!(v["ev"].as_str(), Some("account.state" | "account.profile" | "account.avatar" | "account.notice"));
+    let dir = tmpdir("bk-auto");
+    let docs = tmpdir("bk-auto-docs");
+    let rt = service::Runtime::for_tests(Some(Arc::new(accounts(&f, &dir))), dir.clone());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let mut pc = service::Service::new(rt, tx);
+    pc.command("account.oauth", &json!({ "provider": "google" }));
+    for _ in 0..4 { assert!(skip(&next(&mut rx).await)); }
+
+    // primeira vez: cria a cópia na nuvem e o arquivo legível, e devolve as palavras para a notificação única
+    assert!(pc.command("backup.auto", &json!({ "dir": docs.to_string_lossy() })));
+    let e = next(&mut rx).await;
+    assert_eq!(e["ev"], "backup.auto");
+    let words: Vec<String> = e["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect();
+    assert_eq!(words.len(), 12);
+    let path = std::path::PathBuf::from(e["path"].as_str().unwrap());
+    assert!(path.starts_with(docs.join("Briks")) && path.exists());
+    let st = next(&mut rx).await;
+    assert_eq!((st["exists"].as_bool(), st["matches"].as_bool()), (Some(true), Some(true)));
+    // o servidor guarda só o pacote cifrado: a frase não aparece em lugar nenhum do que ele recebeu
+    let phrase = words.join(" ");
+    assert!(!format!("{:?}", f.state.lock().unwrap().backups).contains(&words[0..3].join(" ")));
+    // a frase do arquivo abre a cópia (reimportar depois de perder tudo)
+    let all = std::fs::read_to_string(&path).unwrap();
+    let dir2 = tmpdir("bk-auto-2");
+    let b = accounts(&f, &dir2); b.sign_in_oauth(OAuthProvider::Google).await.unwrap();
+    assert!(b.backup_open(&all).await.is_ok());
+    // "ver de novo"
+    pc.command("backup.file.show", &json!({}));
+    let e = next(&mut rx).await;
+    assert_eq!(e["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect::<Vec<_>>().join(" "), phrase);
+
+    // de novo: não gera outra frase nem mexe na cópia
+    pc.command("backup.auto", &json!({ "dir": docs.to_string_lossy() }));
+    assert_eq!(next(&mut rx).await["ev"], "backup.file");
+
+    // trocar a frase reescreve o arquivo
+    pc.command("backup.create", &json!({}));
+    let new_phrase: String = next(&mut rx).await["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect::<Vec<_>>().join(" ");
+    pc.command("backup.confirm", &json!({}));
+    assert_eq!(next(&mut rx).await["ok"], true);
+    assert_eq!(super::phrasefile::read_words(&path).unwrap().join(" "), new_phrase);
+
+    // apagar o arquivo: o registro some e a nuvem continua
+    pc.command("backup.file.delete", &json!({}));
+    let e = next(&mut rx).await;
+    assert_eq!((e["ev"].as_str(), e["exists"].as_bool()), (Some("backup.file"), Some(false)));
+    assert!(!path.exists());
 }

@@ -78,6 +78,27 @@ class GroupsRenderTest {
         val screen = GroupsScreen(host); val g = GroupStore.get("g1")!!
         screen.open(g); val fl = android.widget.FrameLayout(act).apply { addView(screen.view) }; shot("grupo-conversa", fl, w, h)
         screen.tab = "members"; screen.refresh(); shot("grupo-membros", fl, w, h)
+        GroupStore.myFp = "fp-eu"
+        // canais: conversa própria por canal, não lidas por canal, lista Texto/Voz e gancho da voz
+        fun liveIn(ch: String, id: String, fp: String, tx: String) = GroupStore.onEvent(JSONObject().put("ev", "group.chat").put("channel", ch).put("id", id).put("from_fp", fp).put("author", "Enzo").put("content", tx).put("ts", System.currentTimeMillis()))
+        liveIn("memes-g1", "m1", "fp2", "olha esse meme"); liveIn("memes-g1", "m2", "fp1", "kkkk"); liveIn("memes-g1", "m3", "fp-eu", "minha não conta")
+        assertEquals(2, GroupStore.unread("memes-g1"))
+        assertEquals(2, GroupStore.unread(GroupStore.get("g1")!!) - GroupStore.unread("geral-g1"))   // geral já tinha mensagens antigas não lidas
+        assertEquals(listOf("voz-g1" to "Sala de voz"), GroupVoiceBridge.voiceChannels(GroupStore.get("g1")!!))
+        var tapped = ""
+        GroupVoiceBridge.connected = true; GroupVoiceBridge.onVoiceChannelTap = { _, ch -> tapped = ch.optString("id") }
+        GroupVoiceBridge.occupants = { _, ch -> if (ch == "voz-g1") listOf("Caroline", "Enzo") else emptyList() }
+        screen.tab = "channels"; screen.refresh(); shot("grupo-canais", fl, w, h)
+        GroupVoiceBridge.currentChannel = { "voz-g1" }; screen.refresh(); shot("grupo-canais-na-voz", fl, w, h)
+        screen.tab = "chat"; screen.refresh(); shot("grupo-conversa-canais", fl, w, h)
+        assertEquals(0, GroupStore.unread("geral-g1"))   // abrir a conversa marcou o canal aberto como lido
+        assertEquals(2, GroupStore.unread("memes-g1"))
+        GroupVoiceBridge.currentChannel = { null }; GroupVoiceBridge.connected = false
+        // identidade adotada do PC: o "eu" passa a ser a chave nova (membros e mensagens)
+        IdentityAdopt.onFingerprint = {}; IdentityAdopt.sender = {}
+        GroupStore.onEvent(JSONObject().put("ev", "identity.changed").put("fingerprint", "fp1"))
+        assertEquals("fp1", GroupStore.myFp)
+        GroupStore.myFp = "fp-eu"
         // convite que remove a pessoa e grupo removido pelo outro aparelho
         GroupStore.onEvent(JSONObject().put("ev", "sync.apply").put("kind", "group_removed").put("group_id", "g2"))
         assertEquals(1, GroupStore.all().size)

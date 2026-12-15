@@ -25,7 +25,7 @@ class GroupsScreen(private val host: UiHost) {
     private val detail = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     private var openId: String? = null
     private var channelId: String? = null
-    var tab = "chat"   // chat | members
+    var tab = "chat"   // chat | channels | members
     private val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
     private var draft = ""
     private var emojiOpen = false
@@ -62,6 +62,7 @@ class GroupsScreen(private val host: UiHost) {
 
     private fun fillMessages(g: GroupStore.Group) {
         val box = msgsBox ?: return; val sv = msgsSv ?: return
+        GroupStore.markRead(channelId!!)
         box.removeAllViews()
         val list = GroupStore.messages(channelId!!)
         if (list.isEmpty()) box.addView(c.emptyState(R.drawable.ic_chat, "Nada por aqui ainda", "Escreva a primeira mensagem. Os membros que estiverem com o Briks aberto recebem na hora."))
@@ -88,6 +89,8 @@ class GroupsScreen(private val host: UiHost) {
         val sub = if (last != null) "${nameOf(g, last).split(" ").first()}: ${last.text}" else "${g.members.size} membros"
         col.addView(c.label(sub, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        val un = GroupStore.unread(g)
+        if (un > 0) row.addView(badge(un), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = c.dp(8) })
         row.addView(c.icon(R.drawable.ic_chevron, Brand.DIM, 22))
         return row.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) } }
     }
@@ -117,10 +120,12 @@ class GroupsScreen(private val host: UiHost) {
         detail.addView(bar)
         // abas Conversa | Membros
         val tabs = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
-        tabs.addView(c.chip("Conversa", tab == "chat") { tab = "chat"; showDetail(g) }, LinearLayout.LayoutParams(0, -2, 1f))
+        val un = GroupStore.unread(g)
+        tabs.addView(c.chip(if (un > 0) "Conversa · $un" else "Conversa", tab == "chat") { tab = "chat"; showDetail(g) }, LinearLayout.LayoutParams(0, -2, 1f))
+        tabs.addView(c.chip("Canais", tab == "channels") { tab = "channels"; showDetail(g) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = c.dp(8) })
         tabs.addView(c.chip("Membros", tab == "members") { tab = "members"; showDetail(g) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = c.dp(8) })
         detail.addView(tabs)
-        if (tab == "chat") chatPane(g) else membersPane(g)
+        when (tab) { "chat" -> chatPane(g); "channels" -> channelsPane(g); else -> membersPane(g) }
     }
 
     private fun chatPane(g: GroupStore.Group) {
@@ -130,12 +135,13 @@ class GroupsScreen(private val host: UiHost) {
         if (texts.size > 1) {
             val hs = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false }
             val r = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
-            for (ch in texts) r.addView(c.chip("# " + ch.optString("name"), ch.optString("id") == channelId) { channelId = ch.optString("id"); showDetail(g) }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = c.dp(8) })
+            for (ch in texts) { val n = GroupStore.unread(ch.optString("id")); r.addView(c.chip("# " + ch.optString("name") + if (n > 0 && ch.optString("id") != channelId) " · $n" else "", ch.optString("id") == channelId) { channelId = ch.optString("id"); showDetail(g) }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = c.dp(8) }) }
             hs.addView(r); detail.addView(hs)
         }
         val msgs = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), c.dp(8), c.dp(14), c.dp(8)) }
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
         sv.addView(msgs, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        GroupStore.markRead(channelId!!)
         msgsBox = msgs; msgsSv = sv; builtKey = "${g.id}/$channelId/${g.members.size}/${g.name}"; fillMessages(g)
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(c.dp(12), c.dp(8), c.dp(12), c.dp(10)) }
         val input = c.textField("Mensagem em #" + texts.first { it.optString("id") == channelId }.optString("name"), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 24f).apply { imeOptions = EditorInfo.IME_ACTION_SEND; setText(draft); setSelection(draft.length) }
@@ -167,6 +173,45 @@ class GroupsScreen(private val host: UiHost) {
         return box
     }
 
+    private fun badge(n: Int): View = TextView(c).apply {
+        text = if (n > 99) "99+" else n.toString(); textSize = sp(11f); setTextColor(Brand.ON_ACCENT); gravity = Gravity.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(c.dp(7), c.dp(2), c.dp(7), c.dp(2)); minWidth = c.dp(20)
+        background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Brand.BLUE, Brand.VIOLET)).apply { cornerRadius = c.dp(10).toFloat() }
+    }
+
+    /** Canais do grupo como no desktop: Texto (#) e Voz (alto-falante), na ordem do snapshot. Texto abre a conversa do canal; voz chama [GroupVoiceBridge]. */
+    private fun channelsPane(g: GroupStore.Group) {
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(12)) }
+        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        sv.addView(col, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun row(icon: String, name: String, sub: String, n: Int, active: Boolean, tapIt: () -> Unit): View {
+            val r = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12)); background = c.ripple(c.glass(16f), 16f); tap { tapIt() } }
+            r.addView(c.label(icon, 18f, if (active) Brand.INK else Brand.DIM, medium = true), LinearLayout.LayoutParams(c.dp(26), -2))
+            val t = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(8), 0, c.dp(8), 0) }
+            t.addView(c.label(name, 16f, Brand.INK, medium = n > 0).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            if (sub.isNotEmpty()) t.addView(c.label(sub, 12f, Brand.DIM).apply { setPadding(0, c.dp(2), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            if (n > 0) r.addView(badge(n))
+            return r.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) } }
+        }
+        col.addView(c.sectionTitle("Texto · ${g.textChannels.size}"))
+        if (g.textChannels.isEmpty()) col.addView(c.label("Sem canais de texto.", 14f, Brand.DIM))
+        for (ch in g.textChannels) {
+            val id = ch.optString("id"); val last = GroupStore.messages(id).lastOrNull()
+            col.addView(row("#", ch.optString("name"), last?.let { "${nameOf(g, it).split(" ").first()}: ${it.text}" } ?: "", GroupStore.unread(id), id == channelId) { channelId = id; tab = "chat"; showDetail(g) })
+        }
+        col.addView(c.sectionTitle("Voz · ${g.voiceChannels.size}"))
+        if (g.voiceChannels.isEmpty()) col.addView(c.label("Sem canais de voz.", 14f, Brand.DIM))
+        for (ch in g.voiceChannels) {
+            val id = ch.optString("id"); val who = GroupVoiceBridge.occupants(g.id, id)
+            val here = GroupVoiceBridge.currentChannel() == id
+            val sub = when { here -> "Você está aqui" + if (who.isNotEmpty()) " · " + who.joinToString(", ") else ""; who.isNotEmpty() -> who.joinToString(", "); else -> "Ninguém na sala" }
+            col.addView(row("🔊", ch.optString("name"), sub, 0, here) {
+                if (!GroupVoiceBridge.connected) host.toast("A voz do grupo chega em breve. Por enquanto use a aba Chamada.") else GroupVoiceBridge.onVoiceChannelTap(g, ch)
+            })
+        }
+    }
+
     private fun membersPane(g: GroupStore.Group) {
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(12)) }
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
@@ -184,6 +229,8 @@ class GroupsScreen(private val host: UiHost) {
             t.addView(c.label(name + if (me) " (você)" else "", 16f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             val sub = listOf(if (nick.isNotEmpty()) "@" + nick.removePrefix("@") else "", role).filter { it.isNotEmpty() }.joinToString("  ·  ")
             if (sub.isNotEmpty()) t.addView(c.label(sub, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
+            val st = if (me) host.myStatus else f?.statusText ?: ""
+            if (st.isNotEmpty()) t.addView(c.label(st, 12f, Brand.FAINT).apply { setPadding(0, c.dp(2), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
             col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) })
         }
