@@ -274,6 +274,14 @@ mod unit {
         assert_ne!(confirm_digits(d.public(), evil.public()), confirm_digits(d.public(), p.public()));
         assert!(d.shared("lixo", d.public(), p.public()).is_err());
     }
+    /// Amostra para o teste do Android (ZXing lê o QR gerado aqui): `PAIR_QR_SAMPLE=<arquivo> cargo test dump_qr_sample`.
+    #[test]
+    fn dump_qr_sample() {
+        let Ok(path) = std::env::var("PAIR_QR_SAMPLE") else { return };
+        let t = qr_text(&new_id(), &new_key());
+        let m = qr_matrix(&t).unwrap();
+        std::fs::write(path, format!("{t}\n{}\n", m.join("\n"))).unwrap();
+    }
     #[test]
     fn code_and_matrix() {
         let c = new_code(); assert!(c.len() == 6 && c.chars().all(|x| x.is_ascii_digit()));

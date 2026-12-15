@@ -321,6 +321,7 @@ void friends_dm_link(app_state_t *s, const char *fp, bool on);      /* evento ch
 void account_devices_get(app_state_t *s);                          /* pede ao core a lista de computadores da conta */
 void account_device_revoke(app_state_t *s, const char *peer_id);   /* revoga um computador (nunca o atual) */
 void ui_others_section(cui_ctx *ui, app_state_t *s);        /* "Sair dos outros computadores" (aba Conta) */
+void pair_core_event(app_state_t *s, const struct jval *j, const char *ev);   /* "Ligar celular": eventos pair.* do core */
 void ui_backup_section(cui_ctx *ui, app_state_t *s);        /* bloco para Configurações */
 void ui_backup_dialogs(cui_ctx *ui, app_state_t *s);        /* diálogos: frase nova, recuperar, apagar */        /* bloco "foto, nome e @" para o diálogo de Perfil */
 void account_import(app_state_t *s, bool apply);

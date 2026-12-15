@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="Briks"
         android:icon="@mipmap/ic_launcher"
@@ -25,5 +27,6 @@
                 <data android:scheme="app.briks.mobile" android:host="oauth-done" />
             </intent-filter>
         </activity>
+        <activity android:name=".ui.PairActivity" android:exported="false" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 </manifest>

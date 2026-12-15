@@ -5,6 +5,9 @@
 #include <string.h>
 #include <math.h>
 #include <windows.h>
+#include <stdlib.h>
+#include "core.h"
+#include "json.h"
 
 void ui_account_editor(cui_ctx *ui, app_state_t *s) {
     /* ao abrir, o campo começa com o nome atual */
@@ -106,7 +109,87 @@ void ui_others_section(cui_ctx *ui, app_state_t *s) {
 
 /* ---------- cópia cifrada da identidade, recuperável por frase ---------- */
 
+/* ---------- Ligar um celular (QR + código de 6 dígitos; core: accounts/pairing.rs, docs/plans/ligar-celular-qr.md) ----------
+ * O QR e o código valem 5 minutos e uma vez. Quem escaneia leva a identidade deste computador cifrada; quem digita o código só aparece aqui como
+ * "Aprovar celular X?" com 4 dígitos de conferência que o celular também mostra. */
+static struct { bool open, req; int n; unsigned char mat[100 * 100]; char id[48], code[8], name[64], conf[8], err[200], done[160]; ULONGLONG t0; cui_texture tex; } g_pair;
+
+void pair_core_event(app_state_t *s, const jval *j, const char *ev) {
+    (void)s;
+    if (!strcmp(ev, "pair.created")) {
+        memset(&g_pair.mat, 0, sizeof g_pair.mat); g_pair.n = 0;
+        const jval *m = json_get(j, "matrix"); const int n = json_len(m);
+        if (n > 0 && n <= 100) for (int y = 0; y < n; y++) { const jval *r = json_at(m, y); const char *t = r && r->type == J_STR ? r->str : ""; for (int x = 0; x < n && t[x]; x++) g_pair.mat[y * 100 + x] = t[x] == '1'; }
+        g_pair.n = n; g_pair.tex = 0;   /* a textura antiga é refeita no próximo quadro de desenho */
+        snprintf(g_pair.id, sizeof g_pair.id, "%s", json_str(j, "id", "")); snprintf(g_pair.code, sizeof g_pair.code, "%s", json_str(j, "code", ""));
+        g_pair.t0 = GetTickCount64(); g_pair.req = false; g_pair.err[0] = g_pair.done[0] = 0; g_pair.open = true;
+    } else if (!strcmp(ev, "pair.request")) {
+        snprintf(g_pair.name, sizeof g_pair.name, "%s", json_str(j, "name", "Celular")); snprintf(g_pair.conf, sizeof g_pair.conf, "%s", json_str(j, "confirm", ""));
+        g_pair.req = true; g_pair.open = true;
+    } else if (!strcmp(ev, "pair.closed")) {
+        const char *r = json_str(j, "reason", ""); g_pair.req = false; g_pair.n = 0;
+        snprintf(g_pair.done, sizeof g_pair.done, "%s", !strcmp(r, "approved") ? "Pronto: o celular foi ligado à sua conta." : !strcmp(r, "gone") ? "Pronto: o celular leu o QR e foi ligado à sua conta." : !strcmp(r, "denied") ? "Pedido recusado." : !strcmp(r, "expired") ? "O código venceu (5 minutos). Gere outro." : !strcmp(r, "session") ? "Sua sessão expirou. Entre de novo." : "");
+    } else if (!strcmp(ev, "pair.result")) {
+        { const jval *okv = json_get(j, "ok"); if (okv && okv->type == J_BOOL && okv->b) return; }
+        { snprintf(g_pair.err, sizeof g_pair.err, "%s", json_str(j, "message", "Não foi possível ligar o celular.")); g_pair.open = true; }
+    }
+}
+
+static void pair_start(void) { g_pair.err[0] = g_pair.done[0] = 0; g_pair.req = false; core_send("{\"cmd\":\"pair.create\"}"); }
+
+static void ui_pair_section(cui_ctx *ui, app_state_t *s) {
+    (void)s;
+    cui_text(ui, "Ligar um celular", .font = CUI_FONT_MEDIUM);
+    cui_box(ui, .width = CUI_FILL, .pad = 12, .gap = 10, .radius = 16, .bg = B_GLASS_CARD, .border = 1, .border_color = B_GLASS_BORDER) {
+        cui_text(ui, "Mostra um QR para o Briks do celular ler. Sem digitar frase nenhuma: o celular passa a usar a sua identidade e vê seus grupos.", .size = 13, .color = B_MUTED, .width = CUI_FILL);
+        if (cui_button(ui, "Ligar um celular", .variant = CUI_BUTTON_PRIMARY, .size = CUI_SIZE_SM)) pair_start();
+        if (g_pair.done[0] && !g_pair.open) cui_text(ui, g_pair.done, .size = 12, .color = CUI_RGB(0xd9cdea), .width = CUI_FILL);
+    }
+}
+
+static void ui_pair_dialogs(cui_ctx *ui, app_state_t *s) {
+    (void)s;
+    cui_vec2 vp = cui_viewport_size(ui);
+    static bool was_open;
+    if (was_open && !g_pair.open && g_pair.n > 0) { core_send("{\"cmd\":\"pair.cancel\"}"); g_pair.n = 0; }
+    was_open = g_pair.open;
+    if (g_pair.open && g_pair.n > 0 && !g_pair.tex) {   /* QR -> textura: 10 px por módulo, 4 de margem branca */
+        const int mod = 10, q = 4, w = (g_pair.n + 2 * q) * mod; unsigned char *px = (unsigned char *)malloc((size_t)w * w * 4);
+        if (px) {
+            for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) { const int mx = x / mod - q, my = y / mod - q; const bool dark = mx >= 0 && my >= 0 && mx < g_pair.n && my < g_pair.n && g_pair.mat[my * 100 + mx]; unsigned char *p = px + ((size_t)y * w + x) * 4; p[0] = p[1] = p[2] = dark ? 0 : 255; p[3] = 255; }
+            g_pair.tex = cui_image_create(ui, w, w, px); free(px);
+        }
+    }
+    cui_dialog(ui, "Ligar um celular", &g_pair.open, .width = fminf(440.0f, fmaxf(vp.x - 48.0f, 300.0f))) {
+        if (g_pair.req) {   /* pedido por código: só segue com o Sim */
+            char t[160]; snprintf(t, sizeof t, "Aprovar o celular \"%s\"?", g_pair.name);
+            cui_text(ui, t, .font = CUI_FONT_MEDIUM, .width = CUI_FILL);
+            snprintf(t, sizeof t, "Código de conferência: %s", g_pair.conf);
+            cui_text(ui, t, .size = 20, .width = CUI_FILL);
+            cui_text(ui, "O celular mostra os mesmos 4 números. Se forem diferentes, ou se você não pediu isso, toque em Não.", .size = 12, .color = B_MUTED, .width = CUI_FILL);
+            cui_dialog_footer(ui) {
+                char cmd[160];
+                if (cui_button(ui, "Não", .variant = CUI_BUTTON_SECONDARY)) { snprintf(cmd, sizeof cmd, "{\"cmd\":\"pair.approve\",\"id\":\"%s\",\"ok\":false}", g_pair.id); core_send(cmd); g_pair.open = false; g_pair.req = false; }
+                if (cui_button(ui, "Sim, ligar", .variant = CUI_BUTTON_PRIMARY)) { snprintf(cmd, sizeof cmd, "{\"cmd\":\"pair.approve\",\"id\":\"%s\",\"ok\":true}", g_pair.id); core_send(cmd); }
+            }
+        } else if (g_pair.n > 0) {
+            cui_text(ui, "No celular: Briks > Ajustes > Ligar ao meu computador, e aponte a câmera.", .size = 13, .color = B_MUTED, .width = CUI_FILL);
+            if (g_pair.tex) cui_image_ex(ui, g_pair.tex, &(cui_image_opts){ .width = CUI_PX(260), .height = CUI_PX(260) });
+            cui_text(ui, "Sem câmera? No celular digite o código:", .size = 12, .color = B_MUTED, .width = CUI_FILL);
+            char c3[16]; snprintf(c3, sizeof c3, "%.3s %.3s", g_pair.code, g_pair.code + 3);
+            cui_text(ui, c3, .size = 26, .font = CUI_FONT_MEDIUM);
+            const ULONGLONG el = (GetTickCount64() - g_pair.t0) / 1000ull; char v[80]; snprintf(v, sizeof v, "Vale por mais %llu min %02llu s, uma vez só.", el >= 300 ? 0ull : (300 - el) / 60, el >= 300 ? 0ull : (300 - el) % 60);
+            cui_text(ui, v, .size = 12, .color = B_MUTED, .width = CUI_FILL);
+            cui_request_redraw(ui);
+        } else if (g_pair.err[0]) cui_text(ui, g_pair.err, .size = 13, .color = CUI_RGB(0xff9a9a), .width = CUI_FILL);
+        else if (g_pair.done[0]) cui_text(ui, g_pair.done, .size = 14, .width = CUI_FILL);
+        else cui_text(ui, "Gerando o QR…", .color = B_MUTED);
+    }
+    if (!g_pair.open && g_pair.tex) { cui_image_destroy(ui, g_pair.tex); g_pair.tex = 0; }
+}
+
 void ui_backup_section(cui_ctx *ui, app_state_t *s) {
+    ui_pair_section(ui, s);
     cui_text(ui, "Cópia de segurança da identidade", .font = CUI_FONT_MEDIUM);
     cui_box(ui, .width = CUI_FILL, .pad = 12, .gap = 10, .radius = 16, .bg = B_GLASS_CARD, .border = 1, .border_color = B_GLASS_BORDER) {
         if (s->backup_known == BKP_UNKNOWN) cui_text(ui, "Consultando…", .size = 13, .color = B_MUTED);
@@ -136,6 +219,7 @@ void ui_backup_section(cui_ctx *ui, app_state_t *s) {
 }
 
 void ui_backup_dialogs(cui_ctx *ui, app_state_t *s) {
+    ui_pair_dialogs(ui, s);
     cui_vec2 vp = cui_viewport_size(ui);
     /* fechar o diálogo da frase sem confirmar descarta a frase (nada foi enviado) */
     static bool phrase_was_open;
