@@ -41,6 +41,12 @@ object StreamHub {
 
     fun onRoom(joined: Boolean) {
         inRoom = joined
+        // sair da sala ou entrar numa nova sempre começa SEM transmitir: derruba serviço/projeção/encoder, zera a UI e manda o core parar
+        if (sharing || sharingPending || ScreenShareService.running || !joined) {
+            sharing = false; sharingPending = false; localError = ""
+            try { ScreenShareService.stop(appCtx) } catch (_: Exception) {}
+        }
+        Core.send("share.stop")
         if (!joined) { stopAllWatching(); remotes.clear(); mode = MODE_CALL }
         else mode = MODE_CALL   // a chamada sempre abre sem exibir transmissões
         changed()
