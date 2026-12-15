@@ -180,7 +180,7 @@ class FadeFrame(ctx: android.content.Context) : FrameLayout(ctx) {
     /** Pílulas de vidro: a view (barra/faixa) e o raio dos cantos em px. */
     val glass = ArrayList<Pair<View, Float>>()
     private val paint = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT) }
-    private var node: android.graphics.RenderNode? = null
+    private val nodes = HashMap<View, android.graphics.RenderNode>()
     private val path = android.graphics.Path()
     private val loc = IntArray(2); private val myLoc = IntArray(2)
 
@@ -200,19 +200,22 @@ class FadeFrame(ctx: android.content.Context) : FrameLayout(ctx) {
         if (android.os.Build.VERSION.SDK_INT < 31 || !canvas.isHardwareAccelerated) return
         val pills = glass.filter { it.first.visibility == View.VISIBLE && it.first.width > 0 && it.first.isAttachedToWindow }
         if (pills.isEmpty()) return
-        val rn = node ?: android.graphics.RenderNode("vidro").also { node = it }
-        rn.setPosition(0, 0, width, height)
-        val rc = rn.beginRecording()
-        try { super.dispatchDraw(rc) } finally { rn.endRecording() }
         val cm = android.graphics.ColorMatrix().apply { setSaturation(1.5f) }
-        rn.setRenderEffect(android.graphics.RenderEffect.createChainEffect(
+        val fx = android.graphics.RenderEffect.createChainEffect(
             android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(cm)),
-            android.graphics.RenderEffect.createBlurEffect(26f, 26f, android.graphics.Shader.TileMode.CLAMP)))
+            android.graphics.RenderEffect.createBlurEffect(26f, 26f, android.graphics.Shader.TileMode.CLAMP))
         getLocationInWindow(myLoc)
         for ((v, r) in pills) {
             v.getLocationInWindow(loc)
-            val l = (loc[0] - myLoc[0]).toFloat(); val t = (loc[1] - myLoc[1]).toFloat()
-            path.reset(); path.addRoundRect(l, t, l + v.width, t + v.height, r, r, android.graphics.Path.Direction.CW)
+            val l = loc[0] - myLoc[0]; val t = loc[1] - myLoc[1]
+            // só a região da pílula (com margem para o desfoque) é gravada: barato o bastante para rolar a 60 fps
+            val m = 40
+            val rn = nodes.getOrPut(v) { android.graphics.RenderNode("vidro") }
+            rn.setPosition(l - m, t - m, l + v.width + m, t + v.height + m)
+            val rc = rn.beginRecording()
+            try { rc.translate(-(l - m).toFloat(), -(t - m).toFloat()); super.dispatchDraw(rc) } finally { rn.endRecording() }
+            rn.setRenderEffect(fx)
+            path.reset(); path.addRoundRect(l.toFloat(), t.toFloat(), (l + v.width).toFloat(), (t + v.height).toFloat(), r, r, android.graphics.Path.Direction.CW)
             canvas.save(); canvas.clipPath(path); canvas.drawRenderNode(rn); canvas.restore()
         }
     }
