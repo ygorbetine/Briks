@@ -491,9 +491,13 @@ impl Accounts {
         blk(move || p.keys_list(&tok)).await
     }
     pub async fn key_register(&self, peer_id: &str, public_key: Value, device_name: &str) -> AResult<()> {
+        self.key_register_kind(peer_id, public_key, device_name, "desktop").await
+    }
+    /// Liga um aparelho à conta; `device_kind` é "desktop" ou "mobile" (0016).
+    pub async fn key_register_kind(&self, peer_id: &str, public_key: Value, device_name: &str, device_kind: &str) -> AResult<()> {
         let tok = self.access_token().await?;
-        let (p, id, n) = (self.provider.clone(), peer_id.to_string(), device_name.to_string());
-        blk(move || p.key_register(&tok, &id, &public_key, &n)).await
+        let (p, id, n, k) = (self.provider.clone(), peer_id.to_string(), device_name.to_string(), device_kind.to_string());
+        blk(move || p.key_register(&tok, &id, &public_key, &n, &k)).await
     }
     pub async fn key_revoke(&self, peer_id: &str) -> AResult<()> {
         let tok = self.access_token().await?;

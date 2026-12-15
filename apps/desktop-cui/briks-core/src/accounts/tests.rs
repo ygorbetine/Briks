@@ -1560,3 +1560,33 @@ async fn a_report_is_stored_with_its_evidence_frame_and_is_limited() {
     { let mut st = f.state.lock().unwrap(); st.no_reports_rpc = true; }
     assert_eq!(a.report_submit(rep("outro"), None).await.unwrap_err().code, "server_not_ready");
 }
+
+#[tokio::test]
+async fn devices_list_has_mobile_kind_and_replaces_a_reinstalled_device() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    f.state.lock().unwrap().autoconfirm = true;
+    let a = accounts(&f, &tmpdir("dk-a"));
+    let SignUpOutcome::SignedIn(_) = a.sign_up("ana@exemplo.com", "senha-boa-1", "Ana").await.unwrap() else { panic!() };
+    let id = crate::identity::Identity::generate();
+    let jwk = serde_json::to_value(id.public_jwk()).unwrap();
+    a.publish_identity(jwk.clone(), &id.fingerprint()).await.unwrap();
+    let (pc1, pc2, ph) = ("11111111-aaaa-4bbb-8ccc-0000000000a1", "22222222-aaaa-4bbb-8ccc-0000000000a2", "33333333-aaaa-4bbb-8ccc-0000000000a3");
+    a.key_register(pc1, jwk.clone(), "BECINE_ATLAS_23").await.unwrap();                       // chamada antiga (sem tipo) = desktop
+    a.key_register_kind(ph, jwk.clone(), "Samsung SM-S731B", "mobile").await.unwrap();
+    let l = a.keys_list().await.unwrap();
+    assert_eq!(l.iter().find(|d| d.peer_id == ph).unwrap().device_kind, "mobile");
+    assert_eq!(l.iter().find(|d| d.peer_id == pc1).unwrap().device_kind, "desktop");
+    // reinstalação do mesmo PC (peerId novo, mesmo nome): a linha antiga some, não duplica
+    a.key_register_kind(pc2, jwk.clone(), "BECINE_ATLAS_23", "desktop").await.unwrap();
+    let l = a.keys_list().await.unwrap();
+    assert_eq!(l.len(), 2, "PC reinstalado substitui o antigo; o celular continua");
+    assert!(l.iter().all(|d| d.peer_id != pc1));
+    // nome genérico não se funde (podem ser PCs diferentes)
+    a.key_register("44444444-aaaa-4bbb-8ccc-0000000000a4", jwk.clone(), "Este computador").await.unwrap();
+    a.key_register("55555555-aaaa-4bbb-8ccc-0000000000a5", jwk.clone(), "Este computador").await.unwrap();
+    assert_eq!(a.keys_list().await.unwrap().len(), 4);
+    // revogar o celular tira só ele da lista
+    a.key_revoke(ph).await.unwrap();
+    assert!(a.keys_list().await.unwrap().iter().all(|d| d.peer_id != ph));
+}

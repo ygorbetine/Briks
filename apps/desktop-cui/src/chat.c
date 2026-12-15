@@ -395,6 +395,13 @@ void app_demo(app_state_t *s, const char *mode) {
         snprintf(s->blocked[0].name, sizeof s->blocked[0].name, "Fulano Spam"); snprintf(s->blocked[0].id, sizeof s->blocked[0].id, "x1"); s->blocked_count = 1;
         for (int i = 0; i < 3; i++) snprintf(s->friends[i].nick, sizeof s->friends[i].nick, "%s", i == 0 ? "marina" : i == 1 ? "rafa_lima" : "bianog");
     } }
+    if (getenv("BRIKS_DEMO_DEVICES")) {   /* captura: aba Conta > "Aparelhos ligados ao seu @nick" com um PC, este PC e dois celulares (use BRIKS_DEV_OPEN=profile:3) */
+        const char *nm[] = { "BECINE_ATLAS_23", "Samsung SM-S731B", "Pixel 8", "" }, *pr[] = { "pc-aaaa1111", "ph-bbbb2222", "ph-cccc3333", "pc-dddd4444" }, *us[] = { "15/12/2026", "15/12/2026", "14/12/2026", "10/12/2026" };
+        s->dev_have = s->dev_remote = true; s->dev_n = 4; s->dev_asked_at = GetTickCount64();
+        snprintf(s->dev_current, sizeof s->dev_current, "pc-aaaa1111");
+        for (int i = 0; i < 4; i++) { snprintf(s->devs[i].peer, sizeof s->devs[i].peer, "%s", pr[i]); snprintf(s->devs[i].name, sizeof s->devs[i].name, "%s", nm[i]); snprintf(s->devs[i].used, sizeof s->devs[i].used, "%s", us[i]); s->devs[i].mobile = i == 1 || i == 2; }
+        snprintf(s->acct_user_id, sizeof s->acct_user_id, "demo-user");
+    }
     if (getenv("BRIKS_DEMO_FP")) snprintf(s->friends[0].fp, sizeof s->friends[0].fp, "fp-demo-0");   /* teste: identidade conhecida, SEM entrar em sala */
     if (getenv("BRIKS_DEMO_P2P")) { snprintf(s->friends[0].fp, sizeof s->friends[0].fp, "fp-demo-0"); s->in_room = true; }   /* captura: chamada aberta e identidade conhecida (menu Desconectar P2P) */
     s->active_group = -1; s->active_friend = -1;

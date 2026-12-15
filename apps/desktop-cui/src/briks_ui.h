@@ -206,7 +206,7 @@ typedef struct {
     int hk_status[4];                                          /* HKS_* (hotkeys.h): mutar, ensurdecer, transmissão, parar transmissão */
     char *amg_code; char amg_in[1024], amg_msg[200]; bool amg_wait; int amg_pend;   /* amigo P2P por código assinado (friends_code_card) */
     /* PRF-12: computadores ligados ao @nick (core: account.devices / account.device_revoke; migração 0009) */
-    struct { char peer[48]; char name[72]; char created[16]; char used[16]; } devs[12];
+    struct { char peer[48]; char name[72]; char created[16]; char used[16]; bool mobile; } devs[12];   /* mobile: aparelho do tipo celular (0016) */
     int dev_n; bool dev_remote, dev_have; char dev_current[48], dev_msg[160], dev_confirm[48]; unsigned long long dev_asked_at;
     /* AMI-16: "Desconectar P2P" (fecha só o chat privado com um amigo; a chamada e a amizade ficam) */
     char dmoff[8][160]; int dmoff_n; bool dmdisc_open; char dmdisc_fp[160], dmdisc_name[96];
@@ -592,6 +592,13 @@ static inline void briks_avatar_online(cui_ctx *ui, const char *name, float size
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_END) {
             cui_box(ui, .width = CUI_PX(d), .height = CUI_PX(d), .radius = d * 0.5f, .bg = B_ONLINE, .border = 2, .border_color = CUI_RGB(0x17101f)) {}
         }
+    }
+}
+/* glifo de celular (contorno + botão) do tamanho de um ícone de 16px, para listas (a fonte de ícones só tem monitor e telefone de chamada) */
+static inline void briks_phone_glyph(cui_ctx *ui, float h, cui_color col) {
+    const float w = h * 0.62f;
+    cui_box(ui, .width = CUI_PX(w), .height = CUI_PX(h), .radius = w * 0.24f, .border = 2, .border_color = col, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_bottom = 2.0f) {
+        cui_box(ui, .width = CUI_PX(w * 0.3f), .height = CUI_PX(2.0f), .radius = 1.0f, .bg = col) {}
     }
 }
 /* avatar de AMIGO com a bolinha de estado sempre visível: verde = online, cinza = offline */

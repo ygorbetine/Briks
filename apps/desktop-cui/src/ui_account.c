@@ -60,15 +60,16 @@ static void ui_devices_card(cui_ctx *ui, app_state_t *s) {
     if (!s->dev_asked_at || now - s->dev_asked_at > 60000) account_devices_get(s);   /* atualiza ao abrir e a cada minuto */
     if (!s->dev_have || !s->dev_remote) return;
     cui_box(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .radius = 16, .bg = B_GLASS_CARD, .border = 1, .border_color = B_GLASS_BORDER) {
-        cui_text(ui, "Computadores ligados ao seu @nick", .size = 12, .color = B_MUTED);
-        if (!s->dev_n) cui_text(ui, "Nenhum computador registrado ainda.", .size = 12, .color = B_MUTED);
+        cui_text(ui, "Aparelhos ligados ao seu @nick", .size = 12, .color = B_MUTED);
+        if (!s->dev_n) cui_text(ui, "Nenhum aparelho registrado ainda.", .size = 12, .color = B_MUTED);
         for (int i = 0; i < s->dev_n; i++) {
             const bool cur = !strcmp(s->devs[i].peer, s->dev_current), asking = !cur && !strcmp(s->devs[i].peer, s->dev_confirm);
             cui_push_id_int(ui, 7300 + i);
             cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                cui_icon(ui, CUI_ICON_MONITOR, 16, cur ? B_ONLINE : B_MUTED);
+                if (s->devs[i].mobile) cui_box(ui, .width = CUI_PX(16), .height = CUI_PX(16), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) { briks_phone_glyph(ui, 15, cur ? B_ONLINE : B_MUTED); }
+                else cui_icon(ui, CUI_ICON_MONITOR, 16, cur ? B_ONLINE : B_MUTED);
                 cui_column(ui, .gap = 1, .width = CUI_FILL) {
-                    char t[120]; snprintf(t, sizeof t, "%s%s", s->devs[i].name[0] ? s->devs[i].name : "Computador sem nome", cur ? " (este)" : "");
+                    char t[120]; snprintf(t, sizeof t, "%s%s", s->devs[i].name[0] ? s->devs[i].name : s->devs[i].mobile ? "Celular sem nome" : "Computador sem nome", cur ? " (este)" : "");
                     cui_text(ui, t, .size = 13, .nowrap = true);
                     char d[80]; snprintf(d, sizeof d, s->devs[i].used[0] ? "Último uso em %s" : "Sem uso registrado", s->devs[i].used);
                     cui_text(ui, d, .size = 12, .color = B_MUTED, .nowrap = true);
@@ -81,7 +82,7 @@ static void ui_devices_card(cui_ctx *ui, app_state_t *s) {
             }
             cui_pop_id(ui);
         }
-        cui_text(ui, "Revogar tira o computador da conta: ele perde o acesso às salas de chamada. Para derrubar também o login, use Sair dos outros computadores.", .size = 12, .color = B_MUTED, .width = CUI_FILL);
+        cui_text(ui, "Revogar tira o aparelho da conta (computador ou celular): ele perde o acesso às salas de chamada. Para derrubar também o login, use Sair dos outros computadores.", .size = 12, .color = B_MUTED, .width = CUI_FILL);
         if (s->dev_msg[0]) cui_text(ui, s->dev_msg, .size = 12, .color = CUI_RGB(0xd9cdea), .width = CUI_FILL);
     }
 }

@@ -301,6 +301,7 @@ static void on_devices(app_state_t *s, const jval *j) {
         const jval *e = json_at(d, i); int k = s->dev_n++;
         copy(s->devs[k].peer, sizeof s->devs[k].peer, json_str(e, "peer_id", ""));
         copy(s->devs[k].name, sizeof s->devs[k].name, json_str(e, "device_name", ""));
+        s->devs[k].mobile = !strcmp(json_str(e, "device_kind", "desktop"), "mobile");   /* servidor sem a 0016 não manda o campo: computador */
         iso_date(s->devs[k].created, sizeof s->devs[k].created, json_str(e, "created_at", ""));
         iso_date(s->devs[k].used, sizeof s->devs[k].used, json_str(e, "last_used_at", ""));
     }

@@ -24,7 +24,7 @@ pub struct FakeUser {
 }
 
 #[derive(Clone, Debug)]
-pub struct FakeKey { pub user: String, pub peer_id: String, pub name: String, pub created: u64, pub last_used: u64, pub revoked: bool }
+pub struct FakeKey { pub user: String, pub peer_id: String, pub name: String, pub created: u64, pub last_used: u64, pub revoked: bool, pub kind: String }
 
 #[derive(Default)]
 pub struct FakeState {
@@ -421,7 +421,7 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
             st.profiles.insert(me.to_string(), p.clone());
             if first && st.demo {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-                st.keys.push(FakeKey { user: me.to_string(), peer_id: "7d1f3a52-9c4e-4b0a-8e21-5f6a0c9d2b13".into(), name: "Notebook da sala".into(), created: now.saturating_sub(40 * 86400), last_used: now.saturating_sub(3 * 86400), revoked: false });
+                st.keys.push(FakeKey { user: me.to_string(), peer_id: "7d1f3a52-9c4e-4b0a-8e21-5f6a0c9d2b13".into(), name: "Notebook da sala".into(), created: now.saturating_sub(40 * 86400), last_used: now.saturating_sub(3 * 86400), revoked: false, kind: "desktop".into() });
                 for (i, (n, nk, accepted)) in [("Marina Costa", "marina", true), ("Rafael Lima", "rafa_lima", false)].iter().enumerate() {
                     let id = format!("00000000-0000-4000-8000-00000000000{i}");
                     st.profiles.insert(id.clone(), json!({ "user_id": id, "nick": nk, "display_name": n, "avatar_url": null, "fingerprint": format!("fp-demo-{i}"), "public_key": null, "status": if *accepted { json!("Bora jogar?") } else { Value::Null } }));
@@ -633,17 +633,24 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
             if !st.profiles.contains_key(me) { return pg("no_profile"); }
             if b["p_public_key"]["kty"] != "EC" || b["p_public_key"].get("d").is_some() { return pg("invalid_public_key"); }
             let name: String = b["p_device_name"].as_str().unwrap_or("").trim().chars().take(64).collect();
+            let kind = if b["p_device_kind"].as_str() == Some("mobile") { "mobile".to_string() } else { "desktop".to_string() };
             match st.keys.iter_mut().find(|k| k.peer_id == peer) {
                 Some(k) if k.user != me => return pg("key_owned_by_other"),
                 Some(k) if k.revoked => return pg("key_revoked"),
                 Some(k) => { k.last_used = now; if !name.is_empty() { k.name = name; } }
-                None => st.keys.push(FakeKey { user: me.to_string(), peer_id: peer.to_string(), name, created: now, last_used: now, revoked: false }),
+                None => {
+                    // 0016: um aparelho novo com o mesmo nome e tipo substitui o antigo (reinstalação), exceto o nome genérico
+                    if !name.is_empty() && name != "Este computador" && name != "Celular" {
+                        for k in st.keys.iter_mut().filter(|k| k.user == me && k.name == name && k.kind == kind && !k.revoked) { k.revoked = true; }
+                    }
+                    st.keys.push(FakeKey { user: me.to_string(), peer_id: peer.to_string(), name, created: now, last_used: now, revoked: false, kind });
+                }
             }
             ok(Value::Null)
         }
         "account_keys_list" => {
             let v: Vec<Value> = st.keys.iter().filter(|k| k.user == me && !k.revoked)
-                .map(|k| json!({ "peer_id": k.peer_id, "device_name": k.name, "created_at": iso(k.created), "last_used_at": iso(k.last_used) })).collect();
+                .map(|k| json!({ "peer_id": k.peer_id, "device_name": k.name, "created_at": iso(k.created), "last_used_at": iso(k.last_used), "device_kind": k.kind })).collect();
             ok(json!(v))
         }
         "revoke_key" => {
