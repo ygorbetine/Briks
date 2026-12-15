@@ -78,6 +78,9 @@ class GroupsRenderTest {
         val screen = GroupsScreen(host); val g = GroupStore.get("g1")!!
         screen.open(g); val fl = android.widget.FrameLayout(act).apply { addView(screen.view) }; shot("grupo-conversa", fl, w, h)
         screen.tab = "members"; screen.refresh(); shot("grupo-membros", fl, w, h)
+        screen.profileFp = "fp1"; screen.refresh(); shot("grupo-perfil-membro", fl, w, h)
+        screen.profileFp = "fp-eu"; screen.refresh(); shot("grupo-perfil-eu", fl, w, h)
+        assertTrue(screen.back()); assertNull(screen.profileFp)
         GroupStore.myFp = "fp-eu"
         // canais: conversa própria por canal, não lidas por canal, lista Texto/Voz e gancho da voz
         fun liveIn(ch: String, id: String, fp: String, tx: String) = GroupStore.onEvent(JSONObject().put("ev", "group.chat").put("channel", ch).put("id", id).put("from_fp", fp).put("author", "Enzo").put("content", tx).put("ts", System.currentTimeMillis()))
