@@ -373,8 +373,12 @@ static void groups_sync_delete(const char *gid) {
     core_send(b.p); free(b.p);
 }
 
+static void gsync_log(const char *m);
 /* sync.apply do core: grupo vindo de outro aparelho da conta (o core já conferiu assinatura e autoridade) ou mensagem do histórico */
 void groups_sync_event(app_state_t *s, const jval *j, const char *ev) {
+    if (!strcmp(ev, "sync.log") || !strcmp(ev, "sync.result") || !strcmp(ev, "sync.state")) {   /* diagnóstico: o que o core respondeu */
+        sbuf b = { 0 }; dump(&b, j); char m[380]; snprintf(m, sizeof m, "core respondeu %.340s", b.p ? b.p : ""); gsync_log(m); free(b.p); return;
+    }
     if (strcmp(ev, "sync.apply")) return;
     const char *kind = json_str(j, "kind", "");
     if (!strcmp(kind, "group")) {
@@ -495,7 +499,8 @@ static void groups_sync_tick(app_state_t *s) {
         char st[200]; snprintf(st, sizeof st, "tick, %d grupos, core=%d conta=%d demo=%d fp=%d busy=%d", s->group_count, (int)core_state(), s->acct_user_id[0] != 0, (int)s->acct_demo, s->rtc_fp[0] != 0, (int)s->busy); gsync_log(st);
     }
     if (!ready) { who[0] = 0; return; }
-    if (strcmp(who, s->acct_user_id) || now - last_put > 120000ull) { snprintf(who, sizeof who, "%s", s->acct_user_id); last_put = now; groups_sync_put_all(s); { char m[80]; snprintf(m, sizeof m, "reenvio dos snapshots confiados (%d grupos)", s->group_count); gsync_log(m); } }
+    if (strcmp(who, s->acct_user_id) || now - last_put > 120000ull) { snprintf(who, sizeof who, "%s", s->acct_user_id); last_put = now; groups_sync_put_all(s); { char m[80]; snprintf(m, sizeof m, "reenvio dos snapshots confiados (%d grupos)", s->group_count); gsync_log(m); }
+        core_send("{\"cmd\":\"sync.status\"}"); core_send("{\"cmd\":\"sync.run\"}"); gsync_log("pedi sync.status e sync.run"); }
     if (s->busy || !s->rtc_fp[0] || s->ginv_wait || now - last_mig < 1500ull) return;
     for (int i = 0; i < s->group_count; i++) {
         group_t *g = &s->groups[i];
