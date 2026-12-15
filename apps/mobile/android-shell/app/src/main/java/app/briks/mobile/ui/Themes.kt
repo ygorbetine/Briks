@@ -19,6 +19,10 @@ class Palette(
     val light: Boolean, val night: Int, val indigo: Int, val dusk: Int, val accA: Int, val accB: Int, val onAccent: Int,
     val ink: Int, val dim: Int, val glass: Int, val glassStrong: Int, val glassStroke: Int, val field: Int, val fieldStroke: Int,
     val link: Int, val glowTop: Int, val glowBottom: Int, val navBg: Int,
+    /** Manchas do fundo (cor com a opacidade do desktop no alfa): só no escuro; vazio no claro. */
+    val blobs: IntArray = IntArray(0),
+    /** Balão enviado: c2 do tema com alfa 0xBD, como o desktop (bubble_own); 0 no tema claro. */
+    val bubble: Int = 0,
 )
 
 /** Escolhas de aparência do usuário. `toSyncValue` é o que vai para `sync.state.put {key:"theme"}` (mesmo esquema de theme-gradients.json do desktop + extras do app). */
@@ -103,24 +107,34 @@ object Themes {
                 0x99FFFFFF.toInt(), 0xCCFFFFFF.toInt(), 0x1F10163A, 0xCCFFFFFF.toInt(), 0x2210163A, link,
                 alpha(c3, 0x40), alpha(c1, 0x40), 0xB3FFFFFF.toInt())
         }
-        val night: Int; val indigo: Int; val dusk: Int; val ink = 0xFFF2F4FF.toInt(); var dim = 0xFFA4ABD6.toInt()
-        val glowTop: Int; val glowBottom: Int
+        // ---- escuro: porte do derive() do desktop (themes.c + theme_cfg.c): fundo chapado quase preto + 3 manchas com a opacidade do desktop
+        val ink = 0xFFEDF1F7.toInt(); var dim = 0xFFA4ABD6.toInt()
+        val bg: Int; val glassRgb: Int
+        val blobC = IntArray(3); val blobA = floatArrayOf(0.40f, 0.55f, 0.42f)
         if (violet) {
-            night = 0xFF070A1C.toInt(); indigo = 0xFF141052.toInt(); dusk = 0xFF1F1160.toInt()
-            glowTop = 0x443B82F6; glowBottom = 0x558B5CF6
-        } else if (becine) {   // quase preto, com azul e roxo só nos brilhos
-            night = 0xFF030308.toInt(); indigo = 0xFF08081C.toInt(); dusk = 0xFF0F0A2A.toInt()
-            glowTop = 0x443B5BFF; glowBottom = 0x558B5CF6
+            bg = 0xFF0F0316.toInt(); glassRgb = 0xFF13051E.toInt()
+            blobC[0] = 0xFFB01FCF.toInt(); blobC[1] = 0xFF3B34D8.toInt(); blobC[2] = 0xFF8B5CF6.toInt()
         } else {
-            val sat = if (p.vivid) 1.35f else 1f
-            night = scale(mid, 0.06f * sat); indigo = scale(mid, 0.25f * sat)
-            dusk = mix(scale(c0, 0.32f * sat), scale(mid, 0.25f * sat), 0.5f)
-            fun cap(c: Int, a: Float) = alpha(c, (min(a.toDouble(), 0.13 / max(lum(c), 0.001)).coerceAtLeast(0.08) * 255).toInt().coerceAtMost(255))
-            glowTop = cap(c2.let { if (p.vivid) mid else it }, if (p.vivid) 0.45f else 0.27f); glowBottom = cap(if (p.vivid) c3o else c3, if (p.vivid) 0.45f else 0.33f)
-            dim = mix(dim, c3, 0.10f)
+            bg = scale(mid, 0.075f); glassRgb = scale(mid, 0.09f)
+            val pos = arrayOf(floatArrayOf(0.17f, 0f), floatArrayOf(0.95f, 0.10f), floatArrayOf(0.55f, 1.06f))
+            val ang = Math.toRadians(p.angle.toDouble())
+            for (i in 0..2) {
+                val t = (0.5 + (pos[i][0] - 0.5) * Math.cos(ang) + (pos[i][1] - 0.5) * Math.sin(ang)).toFloat().coerceIn(0f, 1f)
+                val col = if (t <= 0.5f) mix(rgb(p.c[0]), rgb(p.c[1]), t / 0.5f) else mix(rgb(p.c[1]), rgb(p.c[2]), (t - 0.5f) / 0.5f)
+                blobC[i] = col
+                val cap = (if (p.vivid) 0.22 else 0.13) / max(lum(col), 0.001)
+                if (cap < blobA[i]) blobA[i] = cap.toFloat()
+            }
         }
-        return Palette(false, night, indigo, dusk, accA, accB, onAcc, ink, dim, 0x14FFFFFF, 0x24FFFFFF, 0x1FFFFFFF,
-            alpha(scale(mid, 0.05f), 0x59).let { if (violet) 0x59060A1E else if (becine) 0x59050510 else it }, 0x26FFFFFF, link, glowTop, glowBottom, alpha(night, 0xAA))
+        val blobs = IntArray(3) { alpha(blobC[it], (blobA[it].coerceIn(0f, 0.8f) * 255).toInt()) }
+        val night = bg
+        val indigo = mix(bg, accA, 0.16f); val dusk = mix(bg, accB, 0.22f)   // só a tela de login usa o degradê vertical
+        val glowTop = alpha(blobC[1], (blobA[1] * 255 * 0.7f).toInt().coerceAtMost(255)); val glowBottom = alpha(blobC[2], (blobA[2] * 255 * 0.8f).toInt().coerceAtMost(255))
+        if (!violet && !becine) dim = mix(dim, c3, 0.10f)
+        // cartões: tinta do matiz do tema a 12% (medido no desktop: cartão ≈ fundo + 14/12/26 no Becine); borda branca 11%
+        val tint = mix(mid, Color.WHITE, 0.3f)
+        return Palette(false, night, indigo, dusk, accA, accB, onAcc, ink, dim, alpha(tint, 0x1E), alpha(tint, 0x33), 0x1CFFFFFF,
+            alpha(glassRgb, 0x99), 0x26FFFFFF, link, glowTop, glowBottom, alpha(glassRgb, 0xD0), blobs, alpha(if (violet) rgb(0x6d5cf6) else c2, 0xBD))
     }
 
     // ------------------------------------------------------------------ aplicar
@@ -139,6 +153,7 @@ object Themes {
         Brand.GLASS = pl.glass; Brand.GLASS_STRONG = pl.glassStrong; Brand.GLASS_STROKE = pl.glassStroke
         Brand.FIELD = pl.field; Brand.FIELD_STROKE = pl.fieldStroke; Brand.LINK = pl.link
         Brand.GLOW_TOP = pl.glowTop; Brand.GLOW_BOTTOM = pl.glowBottom; Brand.NAV_BG = pl.navBg
+        Brand.BLOBS = pl.blobs; Brand.BUBBLE_OWN = pl.bubble
         Brand.ACCENT_SOFT = alpha(pl.accB, 0x2A); Brand.ACCENT_LINE = alpha(pl.accB, 0xCC)
         Brand.RIPPLE = if (pl.light) 0x2210163A else 0x33FFFFFF
         Brand.light = pl.light

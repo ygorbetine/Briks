@@ -148,10 +148,10 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
     private fun bubble(m: Msg, joined: Boolean): View {
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = if (m.mine) Gravity.END else Gravity.START }
         val tv = TextView(c).apply {
-            text = m.text; textSize = sp(if (EmojiLogic.isEmojiOnly(m.text)) 34f else 16f); setTextColor(if (m.mine) Brand.ON_ACCENT else Brand.INK); setLineSpacing(0f, 1.1f); setTextIsSelectable(false)
+            text = m.text; textSize = sp(if (EmojiLogic.isEmojiOnly(m.text)) 34f else 16f); setTextColor(if (m.mine && Brand.BUBBLE_OWN == 0) Brand.ON_ACCENT else Brand.INK); setLineSpacing(0f, 1.1f); setTextIsSelectable(false)
             setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtMost(c.dp(420))
             background = if (m.mine)
-                android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(Brand.BLUE, Brand.VIOLET)).apply {
+                android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, if (Brand.BUBBLE_OWN != 0) intArrayOf(Brand.BUBBLE_OWN, Brand.BUBBLE_OWN) else intArrayOf(Brand.BLUE, Brand.VIOLET)).apply {
                     cornerRadii = floatArrayOf(20f, 20f, 20f, 20f, 6f, 6f, 20f, 20f).map { it * Brand.radiusK * resources.displayMetrics.density }.toFloatArray() }
             else c.roundedCorners(Brand.GLASS_STRONG, 20f, 20f, 20f, 6f, Brand.GLASS_STROKE)
         }
