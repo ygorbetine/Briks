@@ -265,10 +265,12 @@ void groups_sync_put_all(app_state_t *s);                                      /
 void groups_sync_event(app_state_t *s, const struct jval *j, const char *ev);  /* sync.apply do core */
 void chat_sync_apply(app_state_t *s, const struct jval *j);                    /* sync.apply de mensagem de outro aparelho */
 void groups_resend(app_state_t *s);                                            /* reenvia snapshots aos membros presentes (peer novo na sala) */
+void groups_nav_tick(app_state_t *s); void groups_nav_reset(void);   /* lembra o grupo/canal/conversa aberta entre sessões (navmem.c) */
 void groups_tick(app_state_t *s);                                              /* grava o que os eventos deixaram pendente */
 void groups_sidebar(cui_ctx *ui, app_state_t *s, int gi);
 bool groups_collapsed(const char *gid);
-bool settings_group_collapsed(const char *gid); void settings_group_collapse(const char *gid, bool on);   /* settings.c */
+bool settings_group_collapsed(const char *gid); void settings_group_collapse(const char *gid, bool on);
+void settings_nav_get(char *out, size_t cap); void settings_nav_set(const char *enc);   /* settings.c: onde a pessoa estava (navmem.c) */   /* settings.c */
 void groups_collapse_set(const char *gid, bool on);   /* 1.4.1: grupo recolhido na barra lateral */
 void groups_header(cui_ctx *ui, app_state_t *s);
 void groups_dialogs(cui_ctx *ui, app_state_t *s);

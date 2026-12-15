@@ -6,6 +6,7 @@
 #include "sysint.h"
 #include "backend.h"
 #include "json.h"
+#include "navmem.h"
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
@@ -863,8 +864,45 @@ void groups_header(cui_ctx *ui, app_state_t *s) {   /* botões do cabeçalho do 
     }
 }
 
+/* ---- lembrar onde a pessoa estava (1.6.21; navmem.c): o grupo + canal de texto, ou a conversa direta ----
+ * Restaura UMA vez depois que a lista carregou (grupos ou amigos), sem sobrescrever o que a pessoa escolheu nesse meio-tempo; só então começa a gravar
+ * (antes disso o estado "nada aberto" apagaria o que estava salvo). Só interface local: nada de rede, nada de chamada. */
+static navmem_t g_nav_want, g_nav_saved; static bool g_nav_init, g_nav_done;
+static void nav_current(const app_state_t *s, navmem_t *n) {
+    navmem_clear(n);
+    if (s->active_group >= 0 && s->active_group < s->group_count) {
+        const group_t *g = &s->groups[s->active_group];
+        if (navmem_valid_id(g->id)) {
+            snprintf(n->group, sizeof n->group, "%s", g->id);
+            if (g->active_ch >= 0 && g->active_ch < g->nch && !g->ch[g->active_ch].voice && navmem_valid_id(g->ch[g->active_ch].id)) snprintf(n->chan, sizeof n->chan, "%s", g->ch[g->active_ch].id);
+        }
+    } else if (s->active_friend >= 0 && s->active_friend < s->friend_count && navmem_valid_id(s->friends[s->active_friend].id)) snprintf(n->peer, sizeof n->peer, "%s", s->friends[s->active_friend].id);
+}
+void groups_nav_reset(void) { g_nav_init = g_nav_done = false; navmem_clear(&g_nav_want); navmem_clear(&g_nav_saved); }   /* testes: recomeça como num app novo */
+void groups_nav_tick(app_state_t *s) {
+    if (!g_nav_init) { char enc[NAVMEM_ENC]; settings_nav_get(enc, sizeof enc); navmem_decode(enc, &g_nav_want); g_nav_saved = g_nav_want; g_nav_init = true; }
+    if (!g_nav_done) {
+        int gi = -1, fi = -1;
+        for (int i = 0; g_nav_want.group[0] && i < s->group_count; i++) if (!strcmp(s->groups[i].id, g_nav_want.group)) gi = i;
+        for (int i = 0; g_nav_want.peer[0] && i < s->friend_count; i++) if (!strcmp(s->friends[i].id, g_nav_want.peer)) fi = i;
+        const navmem_act a = navmem_plan(&g_nav_want, s->active_group >= 0 || s->active_friend >= 0, s->groups_loaded, s->friends_loaded, gi, fi);
+        if (a == NAVMEM_WAIT) return;
+        if (a == NAVMEM_GROUP) {
+            group_t *g = &s->groups[gi];
+            for (int k = 0; g_nav_want.chan[0] && k < g->nch; k++) if (!g->ch[k].voice && !strcmp(g->ch[k].id, g_nav_want.chan)) {   /* canal lembrado (só texto); sumiu = o padrão do grupo */
+                g->active_ch = k; snprintf(g->channel, sizeof g->channel, "%s", g->ch[k].id); snprintf(s->gchan_id, sizeof s->gchan_id, "%s", g->ch[k].id);
+            }
+            app_open_group(s, gi);
+        } else if (a == NAVMEM_PEER) app_open_friend(s, fi);
+        g_nav_done = true;
+    }
+    navmem_t cur; nav_current(s, &cur);
+    if (!navmem_same(&cur, &g_nav_saved)) { char enc[NAVMEM_ENC]; g_nav_saved = cur; navmem_encode(&cur, enc, sizeof enc); settings_nav_set(enc); }
+}
+
 void groups_dialogs(cui_ctx *ui, app_state_t *s) {
     groups_tick(s);
+    groups_nav_tick(s);
     cui_dialog(ui, "Entrar com convite", &s->join_open, .width = 460.0f) {
         cui_text(ui, "Cole o código que um administrador do grupo mandou para você (ou abra o link do convite). Confira o código e toque em Entrar no grupo: o Briks nunca entra sozinho. Ele só vale para a sua conta.", .size = 12.5f, .color = B_MUTED);
         int jr = cui_input(ui, "join-code", s->join_code, sizeof s->join_code, .placeholder = "BRK-XXXX-XXXX ou briks-grp1.…", .autofocus = true);

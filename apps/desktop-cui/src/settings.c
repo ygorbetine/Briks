@@ -46,6 +46,7 @@ typedef struct {
     bool telemetry;
     int text_size;
     char ov_tiles[480], ov_toff[120];   /* miniaturas de transmissão do overlay: "chave|monitor|x|y|%;..." (posição/escala) e chaves ocultas "chave;chave" */
+    char nav[160];        /* onde estava ao fechar (navmem.c): "g=<grupo>;c=<canal>" ou "p=<amigo>" (1.6.21) */
     char grp_coll[190];   /* grupos recolhidos na lateral: hashes FNV-1a (8 hex) separados por ";" (1.4.2: persiste entre reinicios) */
     char ov_lay[190], ov_dev[48];   /* posições da sobreposição por monitor ("dev|x|y|w;...") e o monitor ativo */
     int codec_mode;               /* codec da transmissão: 0 Automático (padrão), 1 H.264, 2 VP9, 3 VP8 */
@@ -78,6 +79,9 @@ void settings_group_collapse(const char *gid, bool on) {
     if (on) { size_t n = strlen(keep); while (n + 10 > sizeof keep - 1) { char *sc = strchr(keep, ';'); if (!sc) break; memmove(keep, sc + 1, strlen(sc)); n = strlen(keep); } snprintf(keep + n, sizeof keep - n, "%s%s", n ? ";" : "", h); }   /* sobra: descarta o mais antigo */
     snprintf(g_set.grp_coll, sizeof g_set.grp_coll, "%s", keep);
 }
+static void save(void);
+void settings_nav_get(char *out, size_t cap) { snprintf(out, cap, "%s", g_set.nav); }
+void settings_nav_set(const char *enc) { if (!strcmp(g_set.nav, enc ? enc : "")) return; snprintf(g_set.nav, sizeof g_set.nav, "%s", enc ? enc : ""); save(); }
 const char *settings_cam_name(void) { return g_set.cam_name; }
 bool settings_cam_tab_visible(const app_state_t *s) { return s->settings_open && s->settings_tab == 0; }
 
@@ -90,7 +94,7 @@ static const struct { const char *k; char t; void *p; int cap; } F[] = {
     { "key_mute", 's', g_set.key_mute, 24 }, { "key_deafen", 's', g_set.key_deafen, 24 }, { "key_stream", 's', g_set.key_stream, 24 }, { "key_ptt", 's', g_set.key_ptt, 24 }, { "key_stop", 's', g_set.key_stop, 24 }, { "keys_v", 'i', &g_set.keys_v },
     { "ptt_on", 'b', &g_set.ptt_on }, { "ptt_delay", 'f', &g_set.ptt_delay }, { "nt_online", 'b', &g_set.nt_online }, { "nt_stream", 'b', &g_set.nt_stream },
     { "telemetry", 'b', &g_set.telemetry }, { "idle_min", 'i', &g_set.idle_min }, { "text_size", 'i', &g_set.text_size },
-    { "grp_coll", 's', g_set.grp_coll, 190 }, { "ov_lay", 's', g_set.ov_lay, 190 }, { "ov_dev", 's', g_set.ov_dev, 48 },
+    { "grp_coll", 's', g_set.grp_coll, 190 }, { "nav", 's', g_set.nav, 160 }, { "ov_lay", 's', g_set.ov_lay, 190 }, { "ov_dev", 's', g_set.ov_dev, 48 },
     { "ov_tiles", 's', g_set.ov_tiles, 480 }, { "ov_toff", 's', g_set.ov_toff, 120 },
     { "codec_mode", 'i', &g_set.codec_mode }, { "codec_rec", 's', g_set.codec_rec, 8 }, { "codec_msg", 's', g_set.codec_msg, 320 }, { "codec_hw", 'b', &g_set.codec_hw }, { "codec_h", 'i', &g_set.codec_h },
 };

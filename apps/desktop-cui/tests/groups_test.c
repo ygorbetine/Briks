@@ -21,6 +21,10 @@ void settings_group_collapse(const char *gid, bool on) { if (on && !settings_gro
 int briks_image_drop(cui_ctx *ui, const char *id, char *out, size_t cap) { (void)ui; (void)id; (void)out; (void)cap; return 0; }   /* faixa "solte uma imagem" (account.c) */
 cui_texture friend_photo(const char *user_id) { (void)user_id; return 0; }   /* fotos de perfil (account.c): sem foto no teste -> iniciais */
 cui_texture friend_photo_by_name(const app_state_t *s, const char *name) { (void)s; (void)name; return 0; }
+static char g_nav_store[160];   /* settings.c: onde a pessoa estava (navmem) */
+void settings_nav_get(char *out, size_t cap) { snprintf(out, cap, "%s", g_nav_store); }
+void settings_nav_set(const char *enc) { snprintf(g_nav_store, sizeof g_nav_store, "%s", enc ? enc : ""); }
+void app_open_friend(app_state_t *s, int idx) { s->active_friend = idx; s->active_group = -1; }
 char g_tip[160]; void app_open_group(app_state_t *s, int i) { s->active_group = i; } bool friends_online(const app_state_t *s, const person_t *p) { (void)s; (void)p; return false; }
 int friends_state(const app_state_t *s, const person_t *p) { (void)s; (void)p; return 0; }   /* friends.c: 0 offline, 1 PC, 2 so celular */
 void chat_sync_apply(app_state_t *s, const jval *j) { (void)s; (void)j; }   /* chat.c: sync.apply de mensagem de outro aparelho */
@@ -139,6 +143,36 @@ int main(void) {
     s.busy = false; remove_member(&s, 0, 1); CHECK(s.groups[0].nm == 1);
     s.groups[0].can_moderate = s.groups[0].is_owner = false; s.busy = false; rename_channel(&s, 0, 0, "x"); CHECK(strcmp(s.groups[0].ch[0].name, "x"));   /* membro comum não edita */
     CHECK(groups_probe(&s, "grp_nm") == 1 && groups_probe(&s, "grp_moderate") == 0);
+    /* lembrar onde estava (navmem): grupo + canal de texto, ordem de carregamento, grupo removido, escolha feita enquanto carregava */
+    {
+        const char *NG = "[{\"groupId\":\"g9\",\"name\":\"Nove\",\"channels\":[{\"id\":\"t1\",\"name\":\"a\",\"kind\":\"text\"},{\"id\":\"t2\",\"name\":\"b\",\"kind\":\"text\"},{\"id\":\"v1\",\"name\":\"v\",\"kind\":\"voice\"}],\"members\":[],\"ownerPeerId\":\"me\",\"administratorPeerIds\":[]}]";
+        static app_state_t n; memset(&n, 0, sizeof n); snprintf(n.user_id, sizeof n.user_id, "me"); n.active_group = n.active_friend = -1;
+        groups_nav_reset(); snprintf(g_nav_store, sizeof g_nav_store, "g=g9;c=t2");        /* salvo na sessão anterior */
+        groups_nav_tick(&n); CHECK(n.active_group == -1 && !strcmp(g_nav_store, "g=g9;c=t2"));   /* grupos ainda não carregaram: espera e NÃO apaga o salvo */
+        groups_load(&n, NG);                                                                      /* chegou */
+        groups_nav_tick(&n); CHECK(n.active_group == 0 && n.groups[0].active_ch == 1 && !strcmp(n.gchan_id, "t2"));   /* reabriu no canal lembrado */
+        CHECK(!strcmp(g_nav_store, "g=g9;c=t2"));
+        groups_nav_tick(&n); CHECK(n.active_group == 0);                                           /* só aplica uma vez */
+        n.groups[0].active_ch = 0; groups_nav_tick(&n); CHECK(!strcmp(g_nav_store, "g=g9;c=t1")); /* trocar de canal grava */
+        n.active_group = -1; groups_nav_tick(&n); CHECK(!g_nav_store[0]);                         /* voltar para Contatos grava "nada" */
+        groups_nav_tick(&n); CHECK(n.active_group == -1);                                          /* ...e não reabre sozinho depois */
+        /* grupo removido: cai no padrão sem erro */
+        groups_nav_reset(); snprintf(g_nav_store, sizeof g_nav_store, "g=sumiu;c=t1"); n.active_group = -1;
+        groups_nav_tick(&n); CHECK(n.active_group == -1 && !g_nav_store[0]);
+        /* canal lembrado que não existe mais: abre o grupo no canal padrão */
+        groups_nav_reset(); snprintf(g_nav_store, sizeof g_nav_store, "g=g9;c=velho"); n.active_group = -1; groups_load(&n, NG); n.active_group = -1;
+        groups_nav_tick(&n); CHECK(n.active_group == 0 && n.groups[0].active_ch == 0);
+        /* a pessoa escolheu algo enquanto a lista carregava: não sobrescreve, e a escolha dela é a que fica salva */
+        groups_nav_reset(); snprintf(g_nav_store, sizeof g_nav_store, "g=g9;c=t2"); n.active_group = -1; n.groups_loaded = false; n.friend_count = 1; snprintf(n.friends[0].id, sizeof n.friends[0].id, "amiga1");
+        n.active_friend = 0; groups_nav_tick(&n); CHECK(n.active_friend == 0 && n.active_group == -1 && !strcmp(g_nav_store, "p=amiga1"));
+        /* conversa direta lembrada: espera a lista de amigos */
+        groups_nav_reset(); snprintf(g_nav_store, sizeof g_nav_store, "p=amiga1"); n.active_friend = -1; n.friends_loaded = false;
+        groups_nav_tick(&n); CHECK(n.active_friend == -1 && !strcmp(g_nav_store, "p=amiga1"));
+        n.friends_loaded = true; groups_nav_tick(&n); CHECK(n.active_friend == 0);
+        /* texto salvo adulterado: ignora, sem abrir nada */
+        groups_nav_reset(); snprintf(g_nav_store, sizeof g_nav_store, "g=a b;c=../x"); n.active_friend = -1; n.active_group = -1; groups_load(&n, NG); n.active_group = -1;
+        groups_nav_tick(&n); CHECK(n.active_group == -1);
+    }
     printf(fails ? "groups_test: %d falha(s)\n" : "groups_test: ok\n", fails);
     return fails ? 1 : 0;
 }
