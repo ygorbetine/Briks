@@ -96,6 +96,10 @@ class RenderTest {
         for (t in (if (set == "quick") listOf("becine") else ids)) for (m in listOf("dark", "light")) for (s in screens) shot("tema-$t-$m-$s", 411, 891, t, m, s)
     }
 
+    @Test fun comparacao() {
+        for (t in listOf("violeta", "aurora", "por-do-sol", "oceano", "floresta", "grafite", "unreal5", "unity", "becine")) for (sc in listOf("friends", "chat")) shot("app-$t-$sc", 411, 891, t, "dark", sc)
+    }
+
     @Test fun tamanhos() {
         for (s in listOf("friends", "chat", "room", "settings", "profile", "appearance")) {
             shot("pequena-320-$s", 320, 568, "becine", "dark", s)
