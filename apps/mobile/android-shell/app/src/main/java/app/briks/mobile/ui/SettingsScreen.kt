@@ -62,6 +62,8 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
 
         // conta
         col.addView(c.sectionTitle("Conta"))
+        if (IdentityAdopt.wrongIdentity) col.addView(c.label(IdentityAdopt.EXPLAIN, 13f, Brand.WARN).apply { setPadding(c.dp(4), 0, c.dp(4), c.dp(8)); setLineSpacing(0f, 1.1f) })
+        col.addView(c.glassButton("Usar a identidade do meu computador") { IdentityAdopt.show(c) }, LinearLayout.LayoutParams(-1, c.dp(52)).apply { bottomMargin = c.dp(10) })
         col.addView(c.glassButton("Sair da conta", Brand.DANGER) { host.logout() }.apply {
             background = c.ripple(c.rounded(0x22E95555, 18f, 0x66E95555), 18f)
         }, LinearLayout.LayoutParams(-1, c.dp(52)))
