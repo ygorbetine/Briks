@@ -29,6 +29,7 @@ object StreamHub {
     // minha transmissão
     @Volatile var sharing = false; @Volatile var sharingPending = false
     var localW = 0; var localH = 0; var localFps = 0; var localKbps = 0; var localError = ""
+    @Volatile var sharingSince = 0L; @Volatile var sharingAudio = false
     private val listeners = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
     /** uma assinatura por tag ("painel", "tela"): trocar a tag substitui, null remove */
     fun listen(tag: String, f: (() -> Unit)?) { if (f == null) listeners.remove(tag) else listeners[tag] = f }
@@ -40,6 +41,12 @@ object StreamHub {
 
     fun onRoom(joined: Boolean) {
         inRoom = joined
+        // sair da sala ou entrar numa nova sempre começa SEM transmitir: derruba serviço/projeção/encoder, zera a UI e manda o core parar
+        if (sharing || sharingPending || ScreenShareService.running || !joined) {
+            sharing = false; sharingPending = false; localError = ""
+            try { ScreenShareService.stop(appCtx) } catch (_: Exception) {}
+        }
+        Core.send("share.stop")
         if (!joined) { stopAllWatching(); remotes.clear(); mode = MODE_CALL }
         else mode = MODE_CALL   // a chamada sempre abre sem exibir transmissões
         changed()
@@ -109,13 +116,25 @@ object StreamHub {
                 main.post { remotes[if (slot == 1) "$peer#2" else peer]?.let { it.fps = e.optInt("fps"); it.kbps = e.optInt("kbps") }; watchStats?.invoke() } }
             "share.local" -> main.post {
                 when (e.optString("state")) {
-                    "on" -> { sharing = true; sharingPending = false; localW = e.optInt("w"); localH = e.optInt("h"); localFps = e.optInt("fps"); localKbps = e.optInt("kbps"); localError = "" }
+                    "on" -> {
+                        // só vale se NÓS iniciamos (pedido pendente ou serviço de captura rodando); senão é resto de antes: manda parar
+                        if (!sharing && !sharingPending && !ScreenShareService.running) { Core.send("share.stop"); return@post }
+                        if (!sharing) sharingSince = android.os.SystemClock.elapsedRealtime()
+                        sharing = true; sharingPending = false; localW = e.optInt("w"); localH = e.optInt("h"); localFps = e.optInt("fps"); localKbps = e.optInt("kbps"); localError = ""
+                    }
                     "off" -> { val was = sharing || sharingPending; sharing = false; sharingPending = false; localError = e.optString("reason")
                         if (was) ScreenShareService.stop(appCtx) }
                 }
                 changed() }
-            "share.stats" -> if (e.optBoolean("external")) { localFps = e.optDouble("fps").toInt(); localKbps = e.optInt("kbps"); main.post { watchStats?.invoke() } }
+            "share.stats" -> if (e.optBoolean("external") && sharing) { localFps = e.optDouble("fps").toInt(); localKbps = e.optInt("kbps"); main.post { watchStats?.invoke() } }
         }
+    }
+    /** Parar de verdade: encerra o serviço de captura, manda o core parar (mesmo sem serviço) e volta ao estado inicial. */
+    fun stopSharing() {
+        sharing = false; sharingPending = false; localError = ""
+        try { ScreenShareService.stop(appCtx) } catch (_: Exception) {}
+        Core.send("share.stop")
+        changed()
     }
     /** aviso ao usuário (erro/cancelamento); a tela da chamada mostra */
     fun report(msg: String) { main.post { sharingPending = false; localError = msg; changed(); try { android.widget.Toast.makeText(appCtx, msg, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} } }

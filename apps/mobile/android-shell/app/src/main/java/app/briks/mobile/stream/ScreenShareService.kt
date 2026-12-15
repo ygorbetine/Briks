@@ -122,7 +122,7 @@ class ScreenShareService : Service() {
         enc = e; input = e.createInputSurface(); e.start()
         vd = p.createVirtualDisplay("briks-share", w, h, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, null)
         alive = true; running = true
-        val audioOk = wantAudio && Build.VERSION.SDK_INT >= 29 && startAudio(p)
+        val audioOk = wantAudio && Build.VERSION.SDK_INT >= 29 && startAudio(p); StreamHub.sharingAudio = audioOk
         // o core publica; P2P ou SFU é decidido por ele conforme o modo da sala
         Core.send("share.start", JSONObject().put("kind", "external").put("height", h).put("fps", fps).put("kbps", kbps).put("label", "Tela do celular")
             .put("codec", "h264").put("adaptive", false).put("audio", if (audioOk) "external" else "none"))
