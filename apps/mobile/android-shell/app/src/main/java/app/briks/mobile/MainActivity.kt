@@ -56,6 +56,12 @@ class MainActivity : Activity(), UiHost {
         val p = getSharedPreferences("briks_ui", MODE_PRIVATE)
         return p.getString("presence_device_id", null) ?: ("m-" + java.util.UUID.randomUUID().toString().take(12)).also { p.edit().putString("presence_device_id", it).apply() }
     }
+    /** Nome do aparelho na lista da conta: "Samsung SM-S731B" (fabricante + modelo, sem repetir o fabricante). */
+    private fun deviceLabel(): String {
+        val man = android.os.Build.MANUFACTURER.orEmpty().trim(); val mod = android.os.Build.MODEL.orEmpty().trim()
+        val m = if (mod.startsWith(man, ignoreCase = true)) mod else "$man $mod"
+        return m.trim().replaceFirstChar { it.uppercase() }
+    }
     private fun presenceBeat() { if (signedIn && !demo) Core.send("presence.beat", JSONObject().put("invisible", false).put("device", "mobile").put("device_id", presenceDeviceId)) }
     private fun presenceHello(kind: String) {
         if (!signedIn || demo || friendList.isEmpty()) return
@@ -177,7 +183,13 @@ class MainActivity : Activity(), UiHost {
     }
 
     private fun presenceBye() { if (signedIn && !demo) { presenceHello("bye"); Core.send("presence.clear", JSONObject().put("device", "mobile").put("device_id", presenceDeviceId)) } }
-    override fun logout() { GroupStore.clear(); presenceBye(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
+    override fun loadDevices() {
+        if (!signedIn || demo) return
+        val now = System.currentTimeMillis()
+        if (now - DevicesState.askedAt > 60000) { DevicesState.askedAt = now; Core.send("account.devices") }
+    }
+    override fun revokeDevice(peer: String) { Core.send("account.device_revoke", JSONObject().put("peer_id", peer)) }
+    override fun logout() { GroupStore.clear(); DevicesState.have = false; DevicesState.list = emptyList(); DevicesState.askedAt = 0; presenceBye(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -191,7 +203,7 @@ class MainActivity : Activity(), UiHost {
         Thread {
             val err = Core.start(this)
             runOnUiThread {
-                if (err != null) { statusV = err; refreshStatus() } else { statusV = "Core ${Core.nativeVersion()} pronto"; refreshStatus(); Core.send("account.status"); Core.send("net.status") }
+                if (err != null) { statusV = err; refreshStatus() } else { statusV = "Core ${Core.nativeVersion()} pronto"; refreshStatus(); Core.send("account.device_info", JSONObject().put("kind", "mobile").put("name", deviceLabel())); Core.send("account.status"); Core.send("net.status") }
             }
         }.start()
         mainH.postDelayed(presenceLoop, 20000)
@@ -316,6 +328,8 @@ class MainActivity : Activity(), UiHost {
                 if (first && friendList.isNotEmpty()) presenceHello("hi")   // primeira lista: me anuncio aos amigos já
                 if (screen != "login") { shell?.onFriends(); Core.send("presence.friends") }
             }
+            "account.devices" -> { DevicesState.fromEvent(e); shell?.onStatus() }
+            "account.device_result" -> { DevicesState.message = if (e.optBoolean("ok")) "Aparelho desconectado da conta." else e.optString("message"); shell?.onStatus() }
             "presence.list" -> {
                 val a = e.optJSONArray("friends") ?: JSONArray()
                 // quem não veio na lista (invisível, bloqueou, saiu) deixa de ser online; "device" ausente (servidor sem a 0015 ou cliente antigo) = desktop

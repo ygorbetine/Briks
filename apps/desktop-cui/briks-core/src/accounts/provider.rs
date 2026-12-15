@@ -142,6 +142,9 @@ pub struct DeviceKey {
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_used_at: Option<String>,
+    /// "desktop" ou "mobile" (migração 0016); servidor sem ela não manda o campo: vale desktop.
+    #[serde(default = "default_device")]
+    pub device_kind: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -235,7 +238,7 @@ pub trait AuthProvider: Send + Sync {
     /// Computadores ligados à conta (0009). Sem a RPC: `server_not_ready`.
     fn keys_list(&self, _access_token: &str) -> AResult<Vec<DeviceKey>> { Err(AccountError::new("server_not_ready", "A lista de computadores ainda não está disponível no servidor.")) }
     /// Liga (ou atualiza nome/último uso de) esta instalação à conta. Instalação já revogada: `key_revoked`.
-    fn key_register(&self, _access_token: &str, _peer_id: &str, _public_key: &Value, _device_name: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "A lista de computadores ainda não está disponível no servidor.")) }
+    fn key_register(&self, _access_token: &str, _peer_id: &str, _public_key: &Value, _device_name: &str, _device_kind: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "A lista de computadores ainda não está disponível no servidor.")) }
     /// Revoga uma instalação da própria conta: a função livekit-token passa a recusar esse peerId (RPC `revoke_key`, 0001).
     fn key_revoke(&self, _access_token: &str, _peer_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "A lista de computadores ainda não está disponível no servidor.")) }
 }
