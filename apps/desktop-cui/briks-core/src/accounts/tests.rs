@@ -14,16 +14,16 @@ use super::supabase::{map_error, SupabaseProvider};
 use super::{avatar, backup, legacy, loopback, service, valid_email, Accounts, SignUpOutcome};
 
 /// Os fluxos que abrem o loopback usam portas fixas: um de cada vez.
-static FLOW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static FLOW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn tmpdir(n: &str) -> PathBuf {
+pub(crate) fn tmpdir(n: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("briks-acc-{n}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p
 }
 
-fn accounts(f: &Fake, dir: &PathBuf) -> Accounts {
+pub(crate) fn accounts(f: &Fake, dir: &PathBuf) -> Accounts {
     let mut a = Accounts::new(Arc::new(SupabaseProvider::new(&f.url(), "chave-publica-de-teste")), dir, fake::auto_browser());
     a.oauth_timeout = Duration::from_secs(10);
     a.email_timeout = Duration::from_secs(10);
@@ -242,6 +242,23 @@ async fn oauth_pkce_login_persists_encrypted_and_restores() {
     assert_eq!(b.access_token().await.unwrap_err().code, "session_expired");
     let d = b.sign_in_oauth(OAuthProvider::Discord).await.unwrap();
     assert_ne!(d.id, u.id);
+}
+
+#[tokio::test]
+async fn id_token_login_persists_and_rejects_bad_token() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    let dir = tmpdir("idtoken");
+    let a = accounts(&f, &dir);
+    let u = a.sign_in_id_token(OAuthProvider::Google, "mock:ana@gmail.com", "nonce-raw").await.unwrap();
+    assert_eq!((u.email.as_str(), u.provider.as_str()), ("ana@gmail.com", "google"));
+    assert!(a.access_token().await.unwrap().starts_with("at-"));
+    assert!(dir.join("account-session.bin").exists());
+    assert_eq!(accounts(&f, &dir).restore().await.unwrap().unwrap().id, u.id);
+    assert_eq!(a.take_age_hint(), None);
+    // token inválido e nonce ausente
+    assert!(accounts(&f, &tmpdir("idtoken2")).sign_in_id_token(OAuthProvider::Google, "lixo", "n").await.is_err());
+    assert!(accounts(&f, &tmpdir("idtoken3")).sign_in_id_token(OAuthProvider::Google, "mock:x@y.z", "").await.is_err());
 }
 
 #[tokio::test]
@@ -474,15 +491,15 @@ async fn presence_shows_only_accepted_unblocked_visible_friends_and_expires() {
     a.friend_request("cai_01").await.unwrap();
     let req = b.friends().await.unwrap().into_iter().find(|x| x.state == "incoming").unwrap();
     b.friend_respond(req.request_id.as_deref().unwrap(), true).await.unwrap();
-    b.presence_beat(false).await.unwrap();
-    c.presence_beat(false).await.unwrap();
+    b.presence_beat(false, "desktop", "").await.unwrap();
+    c.presence_beat(false, "desktop", "").await.unwrap();
     let l = a.presence_friends().await.unwrap();
     assert_eq!(l.len(), 1, "só amigo aceito aparece (Cai é só pedido)");
     assert_eq!((l[0].user_id.as_str(), l[0].online), (ids[1].as_str(), true));
     // invisível: some da lista
-    b.presence_beat(true).await.unwrap();
+    b.presence_beat(true, "desktop", "").await.unwrap();
     assert!(a.presence_friends().await.unwrap().is_empty());
-    b.presence_beat(false).await.unwrap();
+    b.presence_beat(false, "desktop", "").await.unwrap();
     // bloqueio (em qualquer direção) esconde
     a.friend_block(&ids[1]).await.unwrap();
     assert!(a.presence_friends().await.unwrap().is_empty());
@@ -492,17 +509,67 @@ async fn presence_shows_only_accepted_unblocked_visible_friends_and_expires() {
     a.friend_request("bia_01").await.unwrap();
     let req = b.friends().await.unwrap().into_iter().find(|x| x.state == "incoming").unwrap();
     b.friend_respond(req.request_id.as_deref().unwrap(), true).await.unwrap();
-    b.presence_beat(false).await.unwrap();
+    b.presence_beat(false, "desktop", "").await.unwrap();
     assert!(a.presence_friends().await.unwrap()[0].online);
     f.state.lock().unwrap().clock_skew = 130;
     assert!(!a.presence_friends().await.unwrap()[0].online);
     // sair da conta: some na hora
-    b.presence_clear().await.unwrap();
+    b.presence_clear("desktop", "").await.unwrap();
     assert!(a.presence_friends().await.unwrap().is_empty());
     // servidor sem a 0007
     f.state.lock().unwrap().no_presence_rpc = true;
-    assert_eq!(a.presence_beat(false).await.unwrap_err().code, "server_not_ready");
+    assert_eq!(a.presence_beat(false, "desktop", "").await.unwrap_err().code, "server_not_ready");
     assert_eq!(a.presence_friends().await.unwrap_err().code, "server_not_ready");
+}
+
+#[tokio::test]
+async fn presence_by_device_desktop_wins_and_offline_only_when_both_leave() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    f.state.lock().unwrap().autoconfirm = true;
+    let (a, b) = (accounts(&f, &tmpdir("pd-a")), accounts(&f, &tmpdir("pd-b")));
+    let SignUpOutcome::SignedIn(_) = a.sign_up("ana@exemplo.com", "senha-boa-1", "Ana").await.unwrap() else { panic!() };
+    let SignUpOutcome::SignedIn(_) = b.sign_up("bia@exemplo.com", "senha-boa-1", "Bia").await.unwrap() else { panic!() };
+    for (acc, nick) in [(&a, "ana_01"), (&b, "bia_01")] {
+        let id = crate::identity::Identity::generate();
+        acc.publish_identity(serde_json::to_value(id.public_jwk()).unwrap(), &id.fingerprint()).await.unwrap();
+        acc.set_nick(nick).await.unwrap();
+    }
+    a.friend_request("bia_01").await.unwrap();
+    let req = b.friends().await.unwrap().into_iter().find(|x| x.state == "incoming").unwrap();
+    b.friend_respond(req.request_id.as_deref().unwrap(), true).await.unwrap();
+    // só o celular: online como "mobile"
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "mobile"));
+    // PC também: o desktop sobrepõe
+    b.presence_beat(false, "desktop", "pc-1").await.unwrap();
+    assert_eq!(a.presence_friends().await.unwrap()[0].device, "desktop");
+    // o PC sai: o celular segue online (nada de offline por corrida)
+    b.presence_clear("desktop", "pc-1").await.unwrap();
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "mobile"));
+    // celular invisível: some mesmo com batimento
+    b.presence_beat(true, "mobile", "cel-1").await.unwrap();
+    assert!(a.presence_friends().await.unwrap().is_empty());
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();
+    // o PC cai sem avisar (sem batimento por > 2 min) mas o celular continua batendo
+    b.presence_beat(false, "desktop", "pc-1").await.unwrap();
+    f.state.lock().unwrap().clock_skew = 100;
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();   // batimento "novo" para o celular a t+100
+    f.state.lock().unwrap().clock_skew = 130;
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "mobile"), "o PC expirou, o celular não");
+    // ambos saem: offline
+    b.presence_clear("mobile", "cel-1").await.unwrap();
+    b.presence_clear("desktop", "pc-1").await.unwrap();
+    assert!(a.presence_friends().await.unwrap().is_empty());
+    // servidor só com a 0007: o desktop segue batendo; o celular não derruba nem mascara nada
+    { let mut st = f.state.lock().unwrap(); st.clock_skew = 0; st.presence_v1_only = true; }
+    b.presence_beat(false, "desktop", "pc-1").await.unwrap();
+    b.presence_beat(false, "mobile", "cel-1").await.unwrap();
+    let l = a.presence_friends().await.unwrap();
+    assert_eq!((l[0].online, l[0].device.as_str()), (true, "desktop"));
 }
 
 #[tokio::test]
@@ -582,7 +649,11 @@ async fn local_bridge_password_is_stable_per_account_and_encrypted() {
 // ---------- serviço (o que a UI enxerga pelo IPC) ----------
 
 async fn next(rx: &mut tokio::sync::mpsc::Receiver<Value>) -> Value {
-    tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("evento a tempo").expect("canal aberto")
+    // "sync.log" é só diagnóstico da sincronização automática (vai para o rede.log): os testes de fluxo não o esperam
+    loop {
+        let v = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("evento a tempo").expect("canal aberto");
+        if v["ev"] != "sync.log" { return v; }
+    }
 }
 
 #[tokio::test]
@@ -1509,4 +1580,58 @@ async fn a_report_is_stored_with_its_evidence_frame_and_is_limited() {
     // servidor sem a migração 0013: server_not_ready (a UI mantém o registro local)
     { let mut st = f.state.lock().unwrap(); st.no_reports_rpc = true; }
     assert_eq!(a.report_submit(rep("outro"), None).await.unwrap_err().code, "server_not_ready");
+}
+
+#[tokio::test]
+async fn service_backup_auto_creates_file_and_cloud_copy_once() {
+    let _g = FLOW.lock().await;
+    let f = fake::start(0).await.unwrap();
+    let skip = |v: &Value| matches!(v["ev"].as_str(), Some("account.state" | "account.profile" | "account.avatar" | "account.notice"));
+    let dir = tmpdir("bk-auto");
+    let docs = tmpdir("bk-auto-docs");
+    let rt = service::Runtime::for_tests(Some(Arc::new(accounts(&f, &dir))), dir.clone());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let mut pc = service::Service::new(rt, tx);
+    pc.command("account.oauth", &json!({ "provider": "google" }));
+    for _ in 0..4 { assert!(skip(&next(&mut rx).await)); }
+
+    // primeira vez: cria a cópia na nuvem e o arquivo legível, e devolve as palavras para a notificação única
+    assert!(pc.command("backup.auto", &json!({ "dir": docs.to_string_lossy() })));
+    let e = next(&mut rx).await;
+    assert_eq!(e["ev"], "backup.auto");
+    let words: Vec<String> = e["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect();
+    assert_eq!(words.len(), 12);
+    let path = std::path::PathBuf::from(e["path"].as_str().unwrap());
+    assert!(path.starts_with(docs.join("Briks")) && path.exists());
+    let st = next(&mut rx).await;
+    assert_eq!((st["exists"].as_bool(), st["matches"].as_bool()), (Some(true), Some(true)));
+    // o servidor guarda só o pacote cifrado: a frase não aparece em lugar nenhum do que ele recebeu
+    let phrase = words.join(" ");
+    assert!(!format!("{:?}", f.state.lock().unwrap().backups).contains(&words[0..3].join(" ")));
+    // a frase do arquivo abre a cópia (reimportar depois de perder tudo)
+    let all = std::fs::read_to_string(&path).unwrap();
+    let dir2 = tmpdir("bk-auto-2");
+    let b = accounts(&f, &dir2); b.sign_in_oauth(OAuthProvider::Google).await.unwrap();
+    assert!(b.backup_open(&all).await.is_ok());
+    // "ver de novo"
+    pc.command("backup.file.show", &json!({}));
+    let e = next(&mut rx).await;
+    assert_eq!(e["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect::<Vec<_>>().join(" "), phrase);
+
+    // de novo: não gera outra frase nem mexe na cópia
+    pc.command("backup.auto", &json!({ "dir": docs.to_string_lossy() }));
+    assert_eq!(next(&mut rx).await["ev"], "backup.file");
+
+    // trocar a frase reescreve o arquivo
+    pc.command("backup.create", &json!({}));
+    let new_phrase: String = next(&mut rx).await["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect::<Vec<_>>().join(" ");
+    pc.command("backup.confirm", &json!({}));
+    assert_eq!(next(&mut rx).await["ok"], true);
+    assert_eq!(super::phrasefile::read_words(&path).unwrap().join(" "), new_phrase);
+
+    // apagar o arquivo: o registro some e a nuvem continua
+    pc.command("backup.file.delete", &json!({}));
+    let e = next(&mut rx).await;
+    assert_eq!((e["ev"].as_str(), e["exists"].as_bool()), (Some("backup.file"), Some(false)));
+    assert!(!path.exists());
 }

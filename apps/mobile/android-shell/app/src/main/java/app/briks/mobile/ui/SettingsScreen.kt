@@ -1,0 +1,89 @@
+package app.briks.mobile.ui
+
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import app.briks.mobile.R
+
+/** Ajustes: cartão do perfil, modo de rede (Direto/Servidor) em opções de rádio, diagnóstico recolhível e Sair da conta. */
+class SettingsScreen(private val host: UiHost, private val onAppearance: () -> Unit, private val onProfile: () -> Unit) {
+    private val c = host.activity
+    val view = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(20), c.dp(20), c.dp(20)) }
+    private var logOpen = false
+
+    init { view.addView(col, android.view.ViewGroup.LayoutParams(-1, -2)); refresh() }
+
+    fun refresh() {
+        col.removeAllViews()
+        col.addView(c.label("Ajustes", 24f, Brand.INK, medium = true)); col.addView(c.space(16))
+
+        // perfil: foto do Briks, nome e @usuario (o código técnico fica em "Detalhes avançados")
+        val prof = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(16), c.dp(16), c.dp(12), c.dp(16)); background = c.ripple(c.glass(20f), 20f); tap { onProfile() } }
+        prof.addView(c.avatar(56, host.myName, host.myAvatarUrl, 1))
+        val pc = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, 0, 0) }
+        pc.addView(c.label(host.myName, 18f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        pc.addView(c.label(if (host.myNick.isNotEmpty()) "@${host.myNick}" else "Conectando ao Briks…", 15f, Brand.LINK, medium = true).apply { setPadding(0, c.dp(3), 0, 0) })
+        if (host.myStatus.isNotEmpty()) pc.addView(c.label(host.myStatus, 13f, Brand.DIM).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, c.dp(3), 0, 0) })
+        prof.addView(pc, LinearLayout.LayoutParams(0, -2, 1f))
+        prof.addView(c.icon(R.drawable.ic_chevron, Brand.DIM, 22))
+        col.addView(prof, LinearLayout.LayoutParams(-1, -2))
+
+        // aparência
+        col.addView(c.sectionTitle("Personalização"))
+        val ap = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(16), c.dp(14), c.dp(14), c.dp(14)); background = c.ripple(c.glass(18f), 18f); tap { onAppearance() } }
+        val sw = View(c).apply { background = c.gradientFill(14f, intArrayOf(Brand.BLUE, Brand.VIOLET)) }
+        ap.addView(sw, LinearLayout.LayoutParams(c.dp(40), c.dp(40)))
+        val at = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
+        at.addView(c.label("Aparência", 16f, Brand.INK, medium = true)); at.addView(c.label("Tema ${Themes.find(Themes.prefs.themeId).name} · cores, texto, densidade", 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
+        ap.addView(at, LinearLayout.LayoutParams(0, -2, 1f)); ap.addView(c.icon(R.drawable.ic_chevron, Brand.DIM, 22))
+        col.addView(ap, LinearLayout.LayoutParams(-1, -2))
+
+        // rede
+        col.addView(c.sectionTitle("Rede das chamadas"))
+        val net = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        net.addView(option("Direto (P2P)", "Liga você direto aos amigos. Menor atraso em salas pequenas.", R.drawable.ic_wifi, "p2p"))
+        net.addView(c.space(8))
+        net.addView(option("Servidor (SFU)", if (host.sfuConfigured) "Passa por um servidor. Melhor para salas grandes e transmissões." else "Ainda não configurado neste app; a chamada volta para o modo Direto.", R.drawable.ic_cloud, "sfu"))
+        col.addView(net)
+        if (host.inRoom) col.addView(c.label("Saia da sala para trocar o modo.", 12f, Brand.WARN).apply { setPadding(c.dp(4), c.dp(8), 0, 0) })
+
+        // diagnóstico
+        col.addView(c.sectionTitle("Diagnóstico"))
+        val dg = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14)); background = c.glass(18f) }
+        val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tap { logOpen = !logOpen; refresh() } }
+        head.addView(c.label("Estado: ${host.status}", 14f, Brand.INK).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(c.label(if (logOpen) "Ocultar" else "Detalhes avançados", 13f, Brand.LINK, medium = true))
+        dg.addView(head)
+        if (logOpen && host.myFp.isNotEmpty()) dg.addView(c.label("Código técnico: ${host.myFp}", 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setTextIsSelectable(true) })
+        if (logOpen) dg.addView(c.label(host.log.takeLast(12).joinToString("\n").ifEmpty { "Nada registrado ainda." }, 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setLineSpacing(0f, 1.1f) })
+        col.addView(dg, LinearLayout.LayoutParams(-1, -2))
+
+        // conta
+        col.addView(c.sectionTitle("Conta"))
+        if (IdentityAdopt.wrongIdentity) col.addView(c.label(IdentityAdopt.EXPLAIN, 13f, Brand.WARN).apply { setPadding(c.dp(4), 0, c.dp(4), c.dp(8)); setLineSpacing(0f, 1.1f) })
+        col.addView(c.glassButton("Ligar ao meu computador (QR)") { PairActivity.open(c) }, LinearLayout.LayoutParams(-1, c.dp(52)).apply { bottomMargin = c.dp(10) })
+        col.addView(c.glassButton("Sair da conta", Brand.DANGER) { host.logout() }.apply {
+            background = c.ripple(c.rounded(0x22E95555, 18f, 0x66E95555), 18f)
+        }, LinearLayout.LayoutParams(-1, c.dp(52)))
+        col.addView(c.label("Briks ${host.versionName}", 12f, Brand.FAINT).apply { gravity = Gravity.CENTER; setPadding(0, c.dp(20), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun option(title: String, desc: String, iconRes: Int, mode: String): View {
+        val sel = host.netMode == mode
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(14), c.dp(14), c.dp(14))
+            background = c.ripple(if (sel) c.rounded(Brand.ACCENT_SOFT, 18f, Brand.ACCENT_LINE, 2) else c.glass(18f), 18f)
+            tap { if (!host.inRoom) { host.setNetMode(mode); refresh() } }
+        }
+        val disc = FrameLayout(c).apply { background = c.rounded(if (sel) Brand.ACCENT_SOFT else Brand.GLASS_STRONG, 20f) }
+        disc.addView(ImageView(c).apply { setImageResource(iconRes); setColorFilter(if (sel) Brand.LINK else Brand.DIM) }, FrameLayout.LayoutParams(c.dp(22), c.dp(22), Gravity.CENTER))
+        row.addView(disc, LinearLayout.LayoutParams(c.dp(40), c.dp(40)))
+        val tc = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(10), 0) }
+        tc.addView(c.label(title, 16f, Brand.INK, medium = true)); tc.addView(c.label(desc, 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0); setLineSpacing(0f, 1.1f) })
+        row.addView(tc, LinearLayout.LayoutParams(0, -2, 1f))
+        if (sel) row.addView(c.icon(R.drawable.ic_check, Brand.LINK, 22))
+        return row
+    }
+}

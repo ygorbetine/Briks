@@ -13,6 +13,8 @@ pub mod fake;
 pub mod invite_code;
 pub mod legacy;
 pub mod loopback;
+pub mod pairing;
+pub mod phrasefile;
 pub mod pkce;
 pub mod provider;
 pub mod service;
@@ -20,7 +22,9 @@ pub mod store;
 pub mod supabase;
 pub mod turn;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+#[cfg(test)]
+mod pairing_tests;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -84,10 +88,22 @@ pub fn system_browser() -> Opener {
         if !(url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost")) {
             return Err(AccountError::new("browser", "Endereço de login inválido."));
         }
+        #[cfg(target_os = "android")]
+        {
+            // Android: quem abre o navegador é a Activity (Intent ACTION_VIEW). O core só entrega a URL pelo evento `account.open_url`.
+            log::info!("login: URL de entrada pronta, pedindo à Activity que abra o navegador");
+            *PENDING_URL.lock().unwrap() = Some(url);
+            return Ok(());
+        }
+        #[cfg(not(target_os = "android"))]
         std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn().map(|_| ())
             .map_err(|_| AccountError::new("browser", "Não foi possível abrir o navegador."))
     })
 }
+
+/// Android: URL do login aguardando a Activity abri-la (preenchida pelo opener, drenada por `account.oauth` em service.rs).
+#[cfg(target_os = "android")]
+pub static PENDING_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn valid_email(e: &str) -> bool {
     let e = e.trim();
@@ -181,6 +197,15 @@ impl Accounts {
             (true, Some(t)) => Some(blk(move || Ok(age::google_age_hint(&t))).await.unwrap_or_else(|_| "error".into())),
             _ => None,
         };
+        Ok(self.adopt(s))
+    }
+
+    /// Login nativo (Android): o app já tem o ID token do Google; troca por sessão. Sem idade (não há token de provedor).
+    pub async fn sign_in_id_token(&self, provider: OAuthProvider, id_token: &str, nonce: &str) -> AResult<AccountUser> {
+        let (p, t, n) = (self.provider.clone(), id_token.to_string(), nonce.to_string());
+        let mut s = blk(move || p.sign_in_id_token(provider, &t, &n)).await?;
+        s.provider_token = None;
+        *self.age_hint.lock().unwrap() = None;
         Ok(self.adopt(s))
     }
 
@@ -375,6 +400,12 @@ impl Accounts {
             Ok(blob)
         }).await
     }
+    /// Pareamento de celular (0017): uma função do servidor por vez; só repassa texto cifrado.
+    pub async fn pairing_call(&self, rpc: &str, args: Value) -> AResult<Value> {
+        let tok = self.access_token().await?;
+        let (p, rpc) = (self.provider.clone(), rpc.to_string());
+        blk(move || p.pairing_call(&tok, &rpc, &args)).await
+    }
     /// A cópia guardada (sem abrir) e quando foi gravada. `None` = não há.
     pub async fn backup_fetch(&self) -> AResult<Option<(backup::Blob, String)>> {
         let tok = self.access_token().await?;
@@ -452,20 +483,21 @@ impl Accounts {
         let (p, ttl) = (self.provider.clone(), ttl_seconds.min(7 * 24 * 3600));
         blk(move || p.set_status(&tok, &status, &emoji, ttl)).await
     }
-    pub async fn presence_beat(&self, invisible: bool) -> AResult<()> {
+    /// `device` = "desktop" | "mobile"; `device_id` identifica o aparelho (vazio = um por tipo). Cada aparelho tem o seu batimento (0015).
+    pub async fn presence_beat(&self, invisible: bool, device: &str, device_id: &str) -> AResult<()> {
         let tok = self.access_token().await?;
-        let p = self.provider.clone();
-        blk(move || p.presence_beat(&tok, invisible)).await
+        let (p, d, id) = (self.provider.clone(), device.to_string(), device_id.to_string());
+        blk(move || p.presence_beat(&tok, invisible, &d, &id)).await
     }
     pub async fn presence_friends(&self) -> AResult<Vec<Presence>> {
         let tok = self.access_token().await?;
         let p = self.provider.clone();
         blk(move || p.presence_friends(&tok)).await
     }
-    pub async fn presence_clear(&self) -> AResult<()> {
+    pub async fn presence_clear(&self, device: &str, device_id: &str) -> AResult<()> {
         let tok = self.access_token().await?;
-        let p = self.provider.clone();
-        blk(move || p.presence_clear(&tok)).await
+        let (p, d, id) = (self.provider.clone(), device.to_string(), device_id.to_string());
+        blk(move || p.presence_clear(&tok, &d, &id)).await
     }
     /// Denuncia alguém da chamada (migração 0013), com um quadro da transmissão como prova quando houver.
     pub async fn report_submit(&self, report: provider::Report, evidence: Option<Vec<u8>>) -> AResult<()> {
@@ -483,6 +515,23 @@ impl Accounts {
         let tok = self.access_token().await?;
         let (p, u) = (self.provider.clone(), user_id.to_string());
         blk(move || p.friend_unblock(&tok, &u)).await
+    }
+    /// Um ciclo de sincronização de conta (sobe o sujo, desce o novo). O espelho fica com quem chama.
+    pub async fn sync_run(&self, id: &crate::identity::Identity, mirror: crate::acctsync::SharedMirror) -> AResult<crate::acctsync::Report> {
+        let u = self.user().ok_or_else(AccountError::session_expired)?;
+        let tok = self.access_token().await?;
+        let (p, secret) = (self.provider.clone(), id.secret_b64());
+        blk(move || {
+            let id = crate::identity::Identity::from_secret_b64(&secret).map_err(|_| AccountError::new("sync", "Identidade deste aparelho inválida."))?;
+            let mut m = mirror.lock().unwrap();
+            m.drain_tap();
+            crate::acctsync::sync_once(&*p, &tok, &id, &u.id, &mut m)
+        }).await
+    }
+    pub async fn sync_wipe(&self) -> AResult<()> {
+        let tok = self.access_token().await?;
+        let p = self.provider.clone();
+        blk(move || p.sync_wipe(&tok)).await
     }
     pub async fn keys_list(&self) -> AResult<Vec<DeviceKey>> {
         let tok = self.access_token().await?;

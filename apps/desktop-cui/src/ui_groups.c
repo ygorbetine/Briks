@@ -132,6 +132,7 @@ void groups_load(app_state_t *s, const char *body) {
     json_free(j);
     s->active_group = -1;
     for (int i = 0; i < s->group_count; i++) if (keep[0] && !strcmp(s->groups[i].id, keep)) s->active_group = i;
+    groups_sync_put_all(s);
 }
 
 /* ---- escrita: relê o raw, troca só o que a interface edita ---- */
@@ -353,7 +354,49 @@ static void set_clip(const char *utf8) {
     if (OpenClipboard(NULL)) { EmptyClipboard(); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); CloseClipboard(); } else GlobalFree(h);
 }
 
+/* ---- sincronização de conta (PC <-> celular; core: acctsync.rs, docs/plans/sincronizacao-conta.md) ----
+ * O core guarda uma cópia cifrada dos grupos na conta. Aqui só liga as pontas: (1) cada vez que a lista de grupos é lida do banco local
+ * (inclusive depois de qualquer gravação) o snapshot confiado de cada grupo vai ao core (idempotente: sem mudança não sobe nada), o que também
+ * "semeia" os grupos que já existiam; (2) sair/apagar um grupo avisa o core (lápide); (3) o que o core traz de outro aparelho entra pela mesma
+ * fila de gravação dos convites (pend_add 3 = grupo novo, 2 = atualização, 4 = sair). */
+void groups_sync_put_all(app_state_t *s) {
+    if (!s->acct_user_id[0]) return;   /* só com conta online (sem login o core não sincroniza) */
+    for (int i = 0; i < s->group_count; i++) {
+        char *sn = stored_snap(&s->groups[i], NULL); if (!sn) continue;
+        sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"sync.group.put\",\"snapshot\":"); sb_put(&b, sn); sb_put(&b, "}");
+        core_send(b.p); free(b.p); free(sn);
+    }
+}
+
+static void groups_sync_delete(const char *gid) {
+    sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"sync.group.delete\",\"group_id\":"); sb_str(&b, gid); sb_put(&b, "}");
+    core_send(b.p); free(b.p);
+}
+
+static void gsync_log(const char *m);
+/* sync.apply do core: grupo vindo de outro aparelho da conta (o core já conferiu assinatura e autoridade) ou mensagem do histórico */
+void groups_sync_event(app_state_t *s, const jval *j, const char *ev) {
+    if (!strcmp(ev, "sync.log") || !strcmp(ev, "sync.result") || !strcmp(ev, "sync.state")) {   /* diagnóstico: o que o core respondeu */
+        sbuf b = { 0 }; dump(&b, j); char m[380]; snprintf(m, sizeof m, "core respondeu %.340s", b.p ? b.p : ""); gsync_log(m); free(b.p); return;
+    }
+    if (strcmp(ev, "sync.apply")) return;
+    const char *kind = json_str(j, "kind", "");
+    if (!strcmp(kind, "group")) {
+        const jval *sn = json_get(j, "snapshot"); if (!sn) return;
+        const char *gid = json_str(sn, "group_id", ""); sbuf b = { 0 }; dump(&b, sn);
+        pend_add(find_group(s, gid) >= 0 ? 2 : 3, gid, b.p);
+        free(b.p);
+    } else if (!strcmp(kind, "group_removed")) {
+        const char *gid = json_str(j, "group_id", "");
+        if (find_group(s, gid) >= 0) pend_add(4, gid, NULL);
+    } else if (!strcmp(kind, "message")) {
+        chat_sync_apply(s, j);
+    }
+}
+
 void groups_core_event(app_state_t *s, const jval *j, const char *ev) {
+    if (!strcmp(ev, "group.chat")) { chat_group_in(s, j); return; }   /* mensagem de um canal de texto do grupo (outro membro ou outro aparelho) */
+    if (!strcmp(ev, "group.chat.sent")) return;
     if (!strcmp(ev, "group.snapshot")) {   /* chegou pelo DataChannel (já com assinatura conferida): o core decide se vale contra o que eu confio */
         const jval *sn = json_get(j, "snapshot"); if (!sn) return;
         int gi = find_group(s, json_str(sn, "group_id", "")); if (gi < 0) return;   /* grupo que não conheço: só entra por convite */
@@ -438,6 +481,40 @@ char *groups_room_roster(app_state_t *s, const char *room, char *gid, size_t gca
         sb_put(&b, "]"); return b.p;
     }
     return NULL;
+}
+
+/* Sincronização de conta, parte 2 (corrige "grupos do PC não chegam ao celular"):
+ * (a) a lista de grupos costuma ser lida ANTES de a conta terminar de entrar (acct_user_id vazio) e groups_sync_put_all saía sem fazer nada;
+ *     agora o envio é refeito quando a conta entra e de tempos em tempos (idempotente: sem mudança o core não sobe nada).
+ * (b) grupos criados antes dos grupos assinados não têm "briksSnap", então nunca havia o que subir. O dono (ou administrador) assina o estado
+ *     atual UM grupo por vez, em silêncio (sem janela de erro; quem não tem todas as identidades publicadas fica de fora e tenta-se de novo
+ *     na próxima abertura), e o resultado entra pelo caminho normal (op "sign" -> grava o briksSnap -> relê a lista -> groups_sync_put_all). */
+static void gsync_log(const char *m) { char lg[400]; snprintf(lg, sizeof lg, "sync de grupos: %s", m); dmcall_log(lg); }
+static void groups_sync_tick(app_state_t *s) {
+    static char who[48]; static ULONGLONG last_put, last_mig, last_log; static char tried[MAX_GROUPS][48]; static int ntried;
+    const ULONGLONG now = GetTickCount64();
+    const bool ready = core_state() == CORE_READY && s->acct_user_id[0] && !s->acct_demo;
+    if (now - last_log > 20000ull) {   /* batida de diagnóstico: o que o tick enxerga */
+        last_log = now;
+        char st[200]; snprintf(st, sizeof st, "tick, %d grupos, core=%d conta=%d demo=%d fp=%d busy=%d", s->group_count, (int)core_state(), s->acct_user_id[0] != 0, (int)s->acct_demo, s->rtc_fp[0] != 0, (int)s->busy); gsync_log(st);
+    }
+    if (!ready) { who[0] = 0; return; }
+    if (strcmp(who, s->acct_user_id) || now - last_put > 120000ull) { snprintf(who, sizeof who, "%s", s->acct_user_id); last_put = now; groups_sync_put_all(s); { char m[80]; snprintf(m, sizeof m, "reenvio dos snapshots confiados (%d grupos)", s->group_count); gsync_log(m); }
+        core_send("{\"cmd\":\"sync.status\"}"); core_send("{\"cmd\":\"sync.run\"}"); gsync_log("pedi sync.status e sync.run"); }
+    if (s->busy || !s->rtc_fp[0] || s->ginv_wait || now - last_mig < 1500ull) return;
+    for (int i = 0; i < s->group_count; i++) {
+        group_t *g = &s->groups[i];
+        bool done = false; for (int k = 0; k < ntried; k++) if (!strcmp(tried[k], g->id)) done = true;
+        if (done) continue;
+        char *st = stored_snap(g, NULL); const bool has = st != NULL; free(st);
+        if (has) continue;
+        if (ntried < MAX_GROUPS) snprintf(tried[ntried++], sizeof tried[0], "%s", g->id);
+        if (!g->can_moderate) { { char m[200]; snprintf(m, sizeof m, "'%.60s' fica de fora: você não é dono nem administrador (%d membros)", g->name, g->nm); gsync_log(m); } continue; }
+        char why[120]; char *snap = snap_build(s, g, 1, why, sizeof why);
+        if (!snap) { char m[260]; snprintf(m, sizeof m, "'%.60s' sem snapshot: %s", g->name, why); gsync_log(m); continue; }
+        { char m[200]; snprintf(m, sizeof m, "assinando '%.60s' (%d membros)", g->name, g->nm); gsync_log(m); } send_obj("group.sign", snap, NULL, NULL); free(snap);
+        last_mig = now; return;   /* um por vez */
+    }
 }
 
 static void leave_or_delete(app_state_t *s, int gi);
@@ -533,6 +610,7 @@ static void remove_member(app_state_t *s, int gi, int mi) {
 static void leave_or_delete(app_state_t *s, int gi) {
     if (s->busy || gi < 0 || gi >= s->group_count) return;
     char path[120]; snprintf(path, sizeof path, "/p2p/groups/%s/delete", s->groups[gi].id);
+    groups_sync_delete(s->groups[gi].id);
     s->active_group = -1; s->active_friend = -1; s->msg_count = 0; s->gleave_open = false;
     app_begin(s, OP_GROUP_SAVE, "POST", path, "{}");
 }
@@ -586,9 +664,29 @@ bool groups_want_roster(const app_state_t *s) {
     for (int i = 0; i < s->group_count && i < ROS_GROUPS; i++) if (group_has_voice(&s->groups[i]) && s->groups[i].nm > 0) return true;
     return false;
 }
-void groups_roster_reset(void) { memset(g_rw, 0, sizeof g_rw); }   /* o core reiniciou: nada do que foi pedido vale mais */
+/* Texto dos canais do grupo em tempo real (core: groupchat.rs, mesmo caminho em P2P e SFU): observa o canal de cada grupo (até 8) e
+ * reobserva só quando a lista de membros muda. */
+static struct { char gid[48]; unsigned long long sig; } g_cw[8];
+static void groups_chat_watch_tick(app_state_t *s) {
+    int slot = 0;
+    for (int i = 0; i < s->group_count && slot < 8; i++) {
+        const group_t *g = &s->groups[i]; if (g->nm <= 0) continue;
+        unsigned long long sig = 1469598103934665603ULL;
+        for (int m = 0; m < g->nm; m++) for (const char *c = g->m[m].fp; *c; c++) sig = (sig ^ (unsigned char)*c) * 1099511628211ULL;
+        if (strcmp(g_cw[slot].gid, g->id) || g_cw[slot].sig != sig) {
+            sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"group.chat.watch\",\"group\":"); sb_str(&b, g->id); sb_put(&b, ",\"members\":[");
+            int k = 0; for (int m = 0; m < g->nm; m++) if (g->m[m].fp[0]) { if (k++) sb_put(&b, ","); sb_str(&b, g->m[m].fp); }
+            sb_put(&b, "]}"); core_send(b.p); free(b.p);
+            snprintf(g_cw[slot].gid, sizeof g_cw[slot].gid, "%s", g->id); g_cw[slot].sig = sig;
+        }
+        slot++;
+    }
+}
+void groups_roster_reset(void) { memset(g_rw, 0, sizeof g_rw); memset(g_cw, 0, sizeof g_cw); }   /* o core reiniciou: nada do que foi pedido vale mais */
 void groups_roster_tick(app_state_t *s) {
+    groups_sync_tick(s);   /* todo quadro (groups_dialogs só roda quando a tela de grupos é desenhada) */
     if (!s->rtc_session_ready) return;
+    groups_chat_watch_tick(s);
     int slot = 0;
     for (int i = 0; i < s->group_count && slot < ROS_GROUPS; i++) {
         const group_t *g = &s->groups[i];

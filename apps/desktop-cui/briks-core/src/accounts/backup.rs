@@ -56,7 +56,13 @@ pub fn new_phrase() -> String {
 
 /// Minúsculas, um espaço entre as palavras. Confere as 12 palavras e a soma de verificação (pega erro de digitação
 /// antes de qualquer acesso à rede).
+/// Aceita também o texto inteiro do arquivo de recuperação: vale a linha `FRASE: ...`.
+pub fn extract_phrase(text: &str) -> Option<String> {
+    text.lines().find_map(|l| l.trim().strip_prefix("FRASE:").map(|r| r.trim().to_string()))
+}
+
 pub fn check_phrase(input: &str) -> AResult<String> {
+    let input = extract_phrase(input).unwrap_or_else(|| input.to_string());
     let norm = input.split_whitespace().map(|w| w.to_lowercase()).collect::<Vec<_>>().join(" ");
     let words = norm.split(' ').filter(|w| !w.is_empty()).count();
     if words == 0 {

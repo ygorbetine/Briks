@@ -261,6 +261,9 @@ void friends_dialogs(cui_ctx *ui, app_state_t *s);
 void groups_load(app_state_t *s, const char *body);
 cui_texture groups_image(app_state_t *s, const char *gid);                     /* imagem do grupo (0 = só iniciais); pede ao core na 1ª vez */
 void groups_core_event(app_state_t *s, const struct jval *j, const char *ev);   /* group.result / group.snapshot do core */
+void groups_sync_put_all(app_state_t *s);                                      /* sincronização de conta: envia ao core os snapshots confiados (idempotente) */
+void groups_sync_event(app_state_t *s, const struct jval *j, const char *ev);  /* sync.apply do core */
+void chat_sync_apply(app_state_t *s, const struct jval *j);                    /* sync.apply de mensagem de outro aparelho */
 void groups_resend(app_state_t *s);                                            /* reenvia snapshots aos membros presentes (peer novo na sala) */
 void groups_tick(app_state_t *s);                                              /* grava o que os eventos deixaram pendente */
 void groups_sidebar(cui_ctx *ui, app_state_t *s, int gi);
@@ -318,6 +321,9 @@ void friends_dm_link(app_state_t *s, const char *fp, bool on);      /* evento ch
 void account_devices_get(app_state_t *s);                          /* pede ao core a lista de computadores da conta */
 void account_device_revoke(app_state_t *s, const char *peer_id);   /* revoga um computador (nunca o atual) */
 void ui_others_section(cui_ctx *ui, app_state_t *s);        /* "Sair dos outros computadores" (aba Conta) */
+void pair_core_event(app_state_t *s, const struct jval *j, const char *ev);
+void phrase_core_event(app_state_t *s, const struct jval *j, const char *ev);   /* frase automática: backup.auto / backup.file / backup.file.words */
+void phrase_on_backup_state(app_state_t *s);                                   /* chamado quando a situação da cópia chega (cria a frase sozinho se não há cópia) */   /* "Ligar celular": eventos pair.* do core */
 void ui_backup_section(cui_ctx *ui, app_state_t *s);        /* bloco para Configurações */
 void ui_backup_dialogs(cui_ctx *ui, app_state_t *s);        /* diálogos: frase nova, recuperar, apagar */        /* bloco "foto, nome e @" para o diálogo de Perfil */
 void account_import(app_state_t *s, bool apply);
@@ -330,6 +336,7 @@ void app_forward_message(app_state_t *s, bool to_group, int idx, const char *tex
 void app_create_group(app_state_t *s);
 void app_load_messages(app_state_t *s, const char *body);
 /* DM fora da sala de voz (1.4.1): o core abre um canal direto com o amigo (dmlink.rs); a UI cuida da entrega, do histórico local e do estado de cada mensagem */
+void chat_group_in(app_state_t *s, const struct jval *j);   /* group.chat do core: mensagem de canal de texto de grupo */
 bool chat_in_message(app_state_t *s, const struct jval *j, bool history);   /* chat.message / chat.history do core: grava (idempotente), mostra e avisa */
 void chat_in_pump(app_state_t *s);                                          /* app_pump: grava a próxima mensagem recebida no backend local */
 void chat_in_done(app_state_t *s);                                          /* a gravação terminou: recarrega a conversa aberta */

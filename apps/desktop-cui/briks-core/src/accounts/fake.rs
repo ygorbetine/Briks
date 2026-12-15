@@ -26,6 +26,9 @@ pub struct FakeUser {
 #[derive(Clone, Debug)]
 pub struct FakeKey { pub user: String, pub peer_id: String, pub name: String, pub created: u64, pub last_used: u64, pub revoked: bool }
 
+#[derive(Clone, Debug)]
+pub struct SyncRow { pub rev: u64, pub deleted: bool, pub blob: Value, pub seq: u64 }
+
 #[derive(Default)]
 pub struct FakeState {
     pub users: Vec<FakeUser>,
@@ -44,7 +47,9 @@ pub struct FakeState {
     /// simula um servidor sem a migração 0006 (as RPCs de bloqueio não existem)
     pub no_blocks_rpc: bool,
     /// presença (0007): user_id -> (último batimento em segundos, invisível)
-    presence: HashMap<String, (u64, bool)>,
+    presence: HashMap<String, (u64, bool, String)>,   // chave "<user>|<aparelho>"; 0015: valor = (batimento, invisível, "desktop"|"mobile")
+    /// simula servidor só com a 0007 (sem os parâmetros de aparelho da 0015)
+    pub presence_v1_only: bool,
     pub no_presence_rpc: bool,
     /// simula servidor só com a função de status de 1 argumento (0003, sem a 0012)
     pub status_v1_only: bool,
@@ -58,6 +63,15 @@ pub struct FakeState {
     /// computadores ligados às contas (profile_keys + 0009): usuário, peerId, nome, criado, último uso, revogado
     pub keys: Vec<FakeKey>,
     pub no_keys_rpc: bool,
+    /// sincronização de conta (0014): (conta, tipo, id cego) -> linha; contador `seq`; servidor sem a migração; teto de itens por tipo (0 = o do SQL)
+    pub sync: std::collections::BTreeMap<(String, String, String), SyncRow>,
+    pub sync_seq: u64,
+    pub no_sync_rpc: bool,
+    /// pareamentos de celular (0017): (conta, id, código, oferta, pedido, resposta, expira em s) e travas por conta (erros, desde quando)
+    devpairs: Vec<(String, String, String, Value, Value, Value, u64)>,
+    pair_guard: HashMap<String, (u32, u64)>,
+    pub no_pairing_rpc: bool,
+    pub sync_limit: usize,
     /// segundos "passados" para os testes envelhecerem os batimentos sem esperar
     pub clock_skew: u64,
     /// validade do access token em segundos (testes de renovação usam valores baixos)
@@ -86,6 +100,8 @@ fn iso(secs: u64) -> String {
 }
 
 impl FakeState {
+    #[cfg(test)]
+    pub fn devpairs_dump(&self) -> Vec<Value> { self.devpairs.iter().map(|p| json!([p.3, p.4, p.5])).collect() }
     /// O que a função livekit-token confere (`peerBelongsToUser`): o peerId está registrado para o usuário e NÃO foi revogado.
     pub fn peer_allowed(&self, user_id: &str, peer_id: &str) -> bool {
         self.keys.iter().any(|k| k.user == user_id && k.peer_id == peer_id && !k.revoked)
@@ -281,6 +297,24 @@ fn route(st: &mut FakeState, method: &str, path: &str, q: &HashMap<String, Strin
                 Some(_) => err("400 Bad Request", "bad_code_verifier", "code challenge does not match previously saved code verifier"),
                 None => err("404 Not Found", "flow_state_not_found", "invalid flow state, no valid flow state found"),
             },
+            "id_token" => {
+                // token falso: "mock:<email>"; o nonce precisa vir (o real exige o hash conferido pelo Google)
+                let (provider, tok) = (s("provider"), s("id_token"));
+                let Some(email) = tok.strip_prefix("mock:") else { return err("400 Bad Request", "bad_jwt", "Invalid ID token") };
+                if provider != "google" || s("nonce").is_empty() || email.is_empty() {
+                    return err("400 Bad Request", "validation_failed", "Bad ID token request");
+                }
+                let email = email.to_lowercase();
+                let id = match st.users.iter().find(|u| u.email == email) {
+                    Some(u) => u.id.clone(),
+                    None => {
+                        let id = uid();
+                        st.users.push(FakeUser { id: id.clone(), email, password: None, confirmed: true, name: "Conta Google".into(), provider });
+                        id
+                    }
+                };
+                ok(issue(st, &id))
+            }
             "password" => {
                 let email = s("email").to_lowercase();
                 match st.users.iter().find(|u| u.email == email && u.password.as_deref() == Some(&s("password"))).cloned() {
@@ -557,20 +591,32 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
         "presence_beat" | "presence_friends" | "presence_clear" if st.no_presence_rpc => {
             ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
         }
+        "presence_beat" | "presence_clear" if st.presence_v1_only && (b.get("p_device").is_some() || b.get("p_device_id").is_some()) => {
+            ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
+        }
         "presence_beat" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + st.clock_skew;
-            st.presence.insert(me.to_string(), (now, b["p_invisible"].as_bool().unwrap_or(false)));
+            let dev = if b["p_device"].as_str() == Some("mobile") { "mobile" } else { "desktop" };
+            let id = b["p_device_id"].as_str().filter(|s| !s.is_empty()).unwrap_or(dev);
+            st.presence.insert(format!("{me}|{id}"), (now, b["p_invisible"].as_bool().unwrap_or(false), dev.to_string()));
             ok(Value::Null)
         }
-        "presence_clear" => { st.presence.remove(me); ok(Value::Null) }
+        "presence_clear" => {
+            match b["p_device_id"].as_str() { Some(id) => { st.presence.remove(&format!("{me}|{id}")); } None => { st.presence.retain(|k, _| !k.starts_with(&format!("{me}|"))); } }
+            ok(Value::Null)
+        }
         "presence_friends" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + st.clock_skew;
             let v: Vec<Value> = st.requests.iter().filter(|r| r.3 && (r.1 == me || r.2 == me)).filter_map(|r| {
                 let other = if r.1 == me { &r.2 } else { &r.1 };
                 if st.blocks.iter().any(|x| (x.0 == me && &x.1 == other) || (&x.0 == other && x.1 == me)) { return None; }
-                let (seen, invisible) = *st.presence.get(other)?;
-                if invisible { return None; }
-                Some(json!({ "user_id": other, "last_seen": seen.to_string(), "online": now.saturating_sub(seen) < 120 }))
+                // um aparelho invisível não conta; online = algum aparelho com batimento < 2 min; "desktop" vence "mobile"
+                let rows: Vec<&(u64, bool, String)> = st.presence.iter().filter(|(k, v)| k.starts_with(&format!("{other}|")) && !v.1).map(|(_, v)| v).collect();
+                if rows.is_empty() { return None; }
+                let fresh = |v: &&(u64, bool, String)| now.saturating_sub(v.0) < 120;
+                let seen = rows.iter().map(|v| v.0).max().unwrap_or(0);
+                let device = if rows.iter().any(|v| fresh(v) && v.2 == "desktop") || !rows.iter().any(|v| fresh(v)) { "desktop" } else { "mobile" };
+                Some(json!({ "user_id": other, "last_seen": seen.to_string(), "online": rows.iter().any(fresh), "device": device }))
             }).collect();
             ok(json!(v))
         }
@@ -608,6 +654,101 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
                 json!({ "user_id": x.1, "nick": p["nick"], "display_name": p["display_name"], "blocked_at": "2026-01-01T00:00:00Z" })
             }).collect();
             ok(json!(v))
+        }
+        r if r.starts_with("pairing_") && st.no_pairing_rpc => {
+            ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
+        }
+        "pairing_create" | "pairing_take" | "pairing_request" | "pairing_poll" | "pairing_reply" | "pairing_fetch" | "pairing_cancel" => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + st.clock_skew;
+            st.devpairs.retain(|p| p.6 >= now);
+            let (id, code) = (b["p_id"].as_str().unwrap_or("").to_string(), b["p_code"].as_str().unwrap_or("").to_string());
+            match name {
+                "pairing_create" => {
+                    if st.devpairs.iter().filter(|p| p.0 == me).count() >= 3 { return pg("pairing_busy"); }
+                    if code.len() != 6 || id.len() < 8 { return pg("invalid_sync"); }
+                    st.devpairs.push((me.to_string(), id, code, b["p_offer"].clone(), Value::Null, Value::Null, now + 300));
+                    ok(json!({ "expires_in": 300 }))
+                }
+                "pairing_take" => {
+                    let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.1 == id && !p.3.is_null()) else { return pg("pairing_not_found") };
+                    let p = st.devpairs.remove(i);
+                    ok(p.3)
+                }
+                "pairing_request" => {
+                    let g = st.pair_guard.entry(me.to_string()).or_insert((0, now));
+                    if g.1 + 600 < now { *g = (0, now); }
+                    if g.0 >= 5 { return ok(json!({ "error": "locked" })); }
+                    let code = b["p_code"].as_str().unwrap_or("").to_string();
+                    let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.2 == code && p.4.is_null()) else {
+                        st.pair_guard.get_mut(me).unwrap().0 += 1;
+                        return ok(json!({ "error": "not_found" }));   // como o SQL: sem exceção, o contador persiste
+                    };
+                    st.devpairs[i].4 = b["p_req"].clone();
+                    st.pair_guard.insert(me.to_string(), (0, now));
+                    ok(json!({ "id": st.devpairs[i].1, "offer": st.devpairs[i].3 }))
+                }
+                "pairing_poll" => {
+                    let Some(p) = st.devpairs.iter().find(|p| p.0 == me && p.1 == id) else { return pg("pairing_not_found") };
+                    ok(json!({ "request": p.4, "replied": !p.5.is_null() }))
+                }
+                "pairing_reply" => {
+                    let Some(p) = st.devpairs.iter_mut().find(|p| p.0 == me && p.1 == id && !p.4.is_null() && p.5.is_null()) else { return pg("pairing_not_found") };
+                    p.5 = b["p_reply"].clone();
+                    ok(Value::Null)
+                }
+                "pairing_fetch" => {
+                    let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.1 == id) else { return pg("pairing_not_found") };
+                    if st.devpairs[i].5.is_null() { return ok(Value::Null); }
+                    ok(st.devpairs.remove(i).5)
+                }
+                _ => { st.devpairs.retain(|p| !(p.0 == me && p.1 == id)); ok(Value::Null) }
+            }
+        }
+        "account_sync_push" | "account_sync_pull" | "account_sync_wipe" if st.no_sync_rpc => {
+            ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
+        }
+        "account_sync_push" => {
+            let Some(items) = b["p_items"].as_array() else { return pg("invalid_sync") };
+            if items.len() > 50 { return pg("invalid_sync"); }
+            let is_hex32 = |s: &str| s.len() == 32 && s.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c));
+            let (mut accepted, mut stale) = (vec![], vec![]);
+            for it in items {
+                let (kind, id) = (it["kind"].as_str().unwrap_or(""), it["id"].as_str().unwrap_or(""));
+                let blob = &it["blob"];
+                let n_ok = blob["n"].as_str().is_some_and(|n| n.len() == 32 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+                let c_ok = blob["c"].as_str().is_some_and(|c| (22..=90000).contains(&c.len()));
+                if !["group", "message", "state"].contains(&kind) || !is_hex32(id) || !n_ok || !c_ok || blob.as_object().map(|o| o.len()) != Some(2) { return pg("invalid_sync"); }
+                let rev = match it["rev"].as_u64() { Some(r) if r >= 1 => r, _ => return pg("invalid_sync") };
+                let deleted = it["deleted"].as_bool().unwrap_or(false);
+                let k = (me.to_string(), kind.to_string(), id.to_string());
+                if let Some(cur) = st.sync.get(&k) {
+                    if rev <= cur.rev { stale.push(json!(id)); continue; }
+                } else {
+                    let cap = if st.sync_limit > 0 { st.sync_limit } else { match kind { "group" => 300, "message" => 50000, _ => 2000 } };
+                    if st.sync.iter().filter(|(kk, r)| kk.0 == me && kk.1 == kind && !r.deleted).count() >= cap { return pg("sync_quota"); }
+                }
+                st.sync_seq += 1;
+                let seq = st.sync_seq;
+                st.sync.insert(k, SyncRow { rev, deleted, blob: blob.clone(), seq });
+                accepted.push(json!(id));
+            }
+            let cursor = st.sync.iter().filter(|(k, _)| k.0 == me).map(|(_, r)| r.seq).max().unwrap_or(0);
+            ok(json!({ "accepted": accepted, "stale": stale, "cursor": cursor }))
+        }
+        "account_sync_pull" => {
+            let after = b["p_after"].as_u64().unwrap_or(0);
+            let lim = (b["p_limit"].as_u64().unwrap_or(200).clamp(1, 200)) as usize;
+            let mut rows: Vec<(&(String, String, String), &SyncRow)> = st.sync.iter().filter(|(k, r)| k.0 == me && r.seq > after).collect();
+            rows.sort_by_key(|(_, r)| r.seq);
+            let more = rows.len() > lim;
+            rows.truncate(lim);
+            let cursor = rows.last().map(|(_, r)| r.seq).unwrap_or(after);
+            let items: Vec<Value> = rows.iter().map(|(k, r)| json!({ "kind": k.1, "id": k.2, "rev": r.rev, "deleted": r.deleted, "blob": r.blob, "seq": r.seq })).collect();
+            ok(json!({ "items": items, "cursor": cursor, "more": more }))
+        }
+        "account_sync_wipe" => {
+            st.sync.retain(|k, _| k.0 != me);
+            ok(Value::Null)
         }
         "account_keys_list" | "account_key_register" | "revoke_key" if st.no_keys_rpc => {
             ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))

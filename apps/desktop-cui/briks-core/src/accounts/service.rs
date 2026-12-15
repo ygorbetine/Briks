@@ -16,6 +16,10 @@
 //!   report.submit {fp, name, reason, room, frame?} -> report.result {ok, evidence, message|error_code}   (0013: denúncia com quadro da transmissão; `frame` = arquivo de quadros)
 //!   account.devices -> account.devices {remote, current, devices:[{peer_id,device_name,created_at,last_used_at}]}   (0009: computadores ligados à conta)
 //!   account.device_revoke {peer_id} -> account.device_result {ok, peer_id, message|error_code} + account.devices
+//!   sync.* (sincronização de conta entre aparelhos, migração 0014; docs/plans/sincronizacao-conta.md):
+//!     sync.group.put {snapshot} | sync.group.delete {group_id} | sync.message.put {message} | sync.state.put {key, value, rev?}   -> registram no espelho local (sobem no próximo sync.run)
+//!     sync.run   -> eventos sync.apply {kind: group|group_removed|message|state, ...} (o app grava na base local) e, por fim, sync.result {ok, pushed, pulled, applied, rejected, undecryptable | error_code, message}
+//!     sync.status -> sync.state {pending:{groups,messages,states}, cursor}      sync.wipe -> sync.result {op:"wipe"} (apaga tudo do servidor)
 //!   local.credentials {email, password, name}      ponte com o banco local (nunca a senha da conta)
 //!   import.result   {state, friends, groups, messages, message}
 use std::path::PathBuf;
@@ -76,10 +80,140 @@ impl Runtime {
     }
 }
 
+type SyncSlot = Arc<std::sync::Mutex<Option<(String, String, crate::acctsync::SharedMirror)>>>;
+
+/// Espelho da conta logada com a identidade deste aparelho (reabre se a conta ou a identidade mudaram).
+fn sync_mirror(acc: &Accounts, slot: &SyncSlot, data_dir: &std::path::Path) -> Result<(crate::identity::Identity, crate::acctsync::SharedMirror), AccountError> {
+    let u = acc.user().ok_or_else(AccountError::session_expired)?;
+    let id = crate::ipc::load_or_create_identity(data_dir).map_err(|_| AccountError::new("sync", "Identidade deste aparelho indisponível."))?;
+    let mut g = slot.lock().unwrap();
+    if let Some((uid, fp, m)) = g.as_ref() {
+        if *uid == u.id && *fp == id.fingerprint() { return Ok((id, m.clone())); }
+    }
+    let m = crate::acctsync::shared(Some(data_dir.join("account-sync")), &id, &u.id);
+    *g = Some((u.id.clone(), id.fingerprint(), m.clone()));
+    Ok((id, m))
+}
+
+/// Registros no espelho (rápidos, sem rede): feitos na hora, na ordem em que chegam, antes de qualquer `sync.run` que venha depois.
+fn sync_put(cmd: &str, v: &Value, acc: &Accounts, slot: &SyncSlot, data_dir: &std::path::Path) -> Result<(), AccountError> {
+    let (_, mirror) = sync_mirror(acc, slot, data_dir)?;
+    let bad = |m: &str| AccountError::new("sync", m);
+    match cmd {
+        "sync.group.put" => {
+            let s: crate::group_sync::Snapshot = serde_json::from_value(v["snapshot"].clone()).map_err(|_| bad("grupo inválido"))?;
+            crate::group_sync::verify_signature(&s).map_err(|e| bad(&e.to_string()))?;   // só sobe o que está assinado e íntegro
+            let mut m = mirror.lock().unwrap();
+            m.put_group(&s);
+            m.save();
+        }
+        "sync.group.delete" => {
+            let g = v["group_id"].as_str().filter(|g| !g.is_empty()).ok_or_else(|| bad("grupo inválido"))?;
+            let mut m = mirror.lock().unwrap();
+            m.delete_group(g);
+            m.save();
+        }
+        "sync.message.put" => {
+            let w: crate::identity::ChatWire = serde_json::from_value(v["message"].clone()).map_err(|_| bad("mensagem inválida"))?;
+            let mut m = mirror.lock().unwrap();
+            m.put_message(&w);
+            m.save();
+        }
+        "sync.state.put" => {
+            let k = v["key"].as_str().filter(|k| !k.is_empty()).ok_or_else(|| bad("chave inválida"))?;
+            let rev = v["rev"].as_u64().unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1));
+            let mut m = mirror.lock().unwrap();
+            m.put_state(k, v["value"].clone(), rev);
+            m.save();
+        }
+        _ => return Err(bad("comando de sincronização desconhecido")),
+    }
+    Ok(())
+}
+
+async fn sync_command(cmd: &str, acc: &Arc<Accounts>, slot: &SyncSlot, data_dir: &std::path::Path, tx: &mpsc::Sender<Value>) -> Result<(), AccountError> {
+    let (id, mirror) = sync_mirror(acc, slot, data_dir)?;
+    match cmd {
+        "sync.status" => {
+            let ev = { let m = mirror.lock().unwrap(); json!({ "ev": "sync.state", "pending": m.pending(), "cursor": m.cursor() }) };
+            let _ = tx.send(ev).await;
+        }
+        "sync.wipe" => {
+            acc.sync_wipe().await?;
+            let _ = tx.send(json!({ "ev": "sync.result", "ok": true, "op": "wipe" })).await;
+        }
+        "sync.run" => {
+            let rep = acc.sync_run(&id, mirror).await?;
+            for a in &rep.applies { let _ = tx.send(a.to_json()).await; }
+            let _ = tx.send(rep.to_json()).await;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Sincronização automática (mesmo caminho no desktop e no Android): ~5 s depois de entrar, a cada 5 minutos, e logo que há algo novo
+/// para subir (mensagem do histórico ou `sync.*.put`, com 3 s de espera para juntar lotes). Falhas de rede e servidor sem a migração
+/// não incomodam a UI; `wrong_identity` é avisado uma vez por conta.
+async fn auto_sync(rt: Arc<Runtime>, acc: Arc<Accounts>, slot: SyncSlot, lock: Arc<tokio::sync::Mutex<()>>, tx: mpsc::Sender<Value>) {
+    let (mut last, mut warned, mut idle_ticks) = (std::time::Instant::now() - Duration::from_secs(3600), false, 0u32);
+    let mut backoff = 0u32;
+    loop {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if acc.user().is_none() { crate::acctsync::set_enabled(false); last = std::time::Instant::now() - Duration::from_secs(3600); warned = false; continue; }
+        if !cfg!(test) { crate::acctsync::set_enabled(true); }   // nos testes quem liga é o teste (a captura é global do processo)
+        if backoff > 0 { backoff -= 1; continue; }
+        let pending = crate::acctsync::tap_len() > 0 || slot.lock().unwrap().as_ref().is_some_and(|(_, _, m)| { let p = m.lock().unwrap().pending(); p.groups + p.messages + p.states > 0 });
+        idle_ticks += 1;
+        let due = last.elapsed() >= Duration::from_secs(300) || (idle_ticks >= 2 && pending);
+        if !due { continue; }
+        idle_ticks = 0;
+        let _g = lock.lock().await;
+        last = std::time::Instant::now();
+        let r = async { let (id, m) = sync_mirror(&acc, &slot, &rt.data_dir)?; acc.sync_run(&id, m).await }.await;
+        // diagnóstico: o resultado REAL de cada rodada vai à UI (que escreve no rede.log); antes os erros eram engolidos
+        let note = match &r {
+            Ok(rep) => format!("auto ok: enviou grupos={} mensagens={} estados={}, recebeu {}", rep.pushed_groups, rep.pushed_messages, rep.pushed_states, rep.applies.len()),
+            Err(e) => format!("auto ERRO code={} msg={}", e.code, e.message),
+        };
+        let _ = tx.send(json!({ "ev": "sync.log", "text": note })).await;
+        match r {
+            Ok(rep) => {
+                for a in &rep.applies { let _ = tx.send(a.to_json()).await; }
+                if !rep.applies.is_empty() || rep.pushed_groups + rep.pushed_messages + rep.pushed_states > 0 { let _ = tx.send(rep.to_json()).await; }
+            }
+            Err(e) if e.code == "wrong_identity" => {
+                backoff = 100;
+                if !warned { warned = true; let _ = tx.send(json!({ "ev": "sync.result", "ok": false, "error_code": e.code, "message": e.message })).await; }
+            }
+            Err(e) if e.is_auth() => {}
+            Err(e) if e.code == "server_not_ready" => backoff = 1200,   // ~1 h
+            Err(_) => backoff = 10,                                       // rede: tenta de novo em ~30 s
+        }
+    }
+}
+
+/// A identidade deste aparelho foi trocada (pareamento ou recuperação): a UI reabre a sessão P2P e o perfil anuncia a chave nova.
+async fn identity_adopted(acc: &Arc<Accounts>, data_dir: &std::path::Path, tx: &mpsc::Sender<Value>, fp: &str) {
+    let _ = tx.send(json!({ "ev": "identity.changed", "fingerprint": fp })).await;
+    if let Ok(id) = crate::ipc::load_or_create_identity(data_dir) {
+        let jwk = serde_json::to_value(id.public_jwk()).unwrap_or(Value::Null);
+        match acc.publish_identity(jwk, &id.fingerprint()).await {
+            Ok(p) => { let _ = tx.send(json!({ "ev": "account.profile", "nick": p.nick, "fingerprint": p.fingerprint, "display_name": p.display_name })).await; }
+            Err(e) => { let _ = tx.send(json!({ "ev": "account.notice", "error_code": e.code, "message": e.message })).await; }
+        }
+    }
+}
+
 /// Um por conexão de UI.
 pub struct Service {
     /// frase recém-gerada, esperando o "anotei" da pessoa; só existe na memória e some ao confirmar ou cancelar
     pending_phrase: Arc<std::sync::Mutex<Option<String>>>,
+    /// espelho da sincronização de conta (aberto sob demanda; troca quando a conta ou a identidade mudam)
+    sync: Arc<std::sync::Mutex<Option<(String, String, crate::acctsync::SharedMirror)>>>,
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
+    pair: super::pairing::Pairing,
+    auto_sync: Option<JoinHandle<()>>,
     rt: Arc<Runtime>,
     tx: mpsc::Sender<Value>,
     flow: Option<JoinHandle<()>>,
@@ -223,6 +357,14 @@ async fn backup_state(rt: &Runtime, acc: &Accounts) -> Value {
     }
 }
 
+/// Onde está o arquivo da frase (se há) e se ele ainda existe.
+fn phrase_file_event(rt: &Runtime) -> Value {
+    match super::phrasefile::recorded(&rt.data_dir) {
+        Some(p) => json!({ "ev": "backup.file", "path": p.to_string_lossy(), "exists": p.exists() }),
+        None => json!({ "ev": "backup.file", "path": "", "exists": false }),
+    }
+}
+
 fn backup_result(op: &str, r: Result<&str, AccountError>) -> Value {
     match r {
         Ok(m) => json!({ "ev": "backup.result", "op": op, "ok": true, "message": m }),
@@ -265,7 +407,10 @@ impl Service {
                 }
             })
         });
-        Service { pending_phrase: Default::default(), rt, tx, flow: None, refresher }
+        let sync: SyncSlot = Default::default();
+        let sync_lock: Arc<tokio::sync::Mutex<()>> = Default::default();
+        let auto = rt.acc.clone().map(|acc| tokio::spawn(auto_sync(rt.clone(), acc, sync.clone(), sync_lock.clone(), tx.clone())));
+        Service { pair: Default::default(), auto_sync: auto, pending_phrase: Default::default(), sync, sync_lock, rt, tx, flow: None, refresher }
     }
 
     fn start_flow<F>(&mut self, what: Value, f: F)
@@ -284,7 +429,7 @@ impl Service {
 
     /// Devolve true se o comando era deste módulo.
     pub fn command(&mut self, cmd: &str, v: &Value) -> bool {
-        if !(cmd.starts_with("account.") || cmd.starts_with("backup.") || cmd.starts_with("friends.") || cmd.starts_with("report.") || cmd.starts_with("group.invite.") || cmd.starts_with("import.") || cmd == "local.credentials") {
+        if !(cmd.starts_with("account.") || cmd.starts_with("pair.") || cmd.starts_with("backup.") || cmd.starts_with("friends.") || cmd.starts_with("report.") || cmd.starts_with("group.invite.") || cmd.starts_with("import.") || cmd.starts_with("sync.") || cmd == "local.credentials") {
             return false;
         }
         let (rt, tx) = (self.rt.clone(), self.tx.clone());
@@ -307,7 +452,37 @@ impl Service {
             "account.oauth" => {
                 let Some(p) = OAuthProvider::parse(&s("provider")) else { return true };
                 self.start_flow(json!({ "what": "oauth", "provider": p.as_str() }), async move {
+                    #[cfg(target_os = "android")]
+                    {
+                        let tx2 = tx.clone();
+                        tokio::spawn(async move {
+                            for _ in 0..300 {
+                                let pending = super::PENDING_URL.lock().unwrap().take();
+                                if let Some(u) = pending {
+                                    log::info!("login: enviando account.open_url para a Activity");
+                                    let _ = tx2.send(json!({ "ev": "account.open_url", "url": u })).await;
+                                    return;
+                                }
+                                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                            }
+                            log::error!("login: a URL de entrada não ficou pronta em 30 s");
+                        });
+                    }
                     match acc.sign_in_oauth(p).await {
+                        Ok(_) => signed_in(&rt, &acc, &tx, false).await,
+                        Err(e) => {
+                            #[cfg(target_os = "android")]
+                            log::error!("login: falhou ({}): {}", e.code, e.message);
+                            let _ = tx.send(failed(&rt, &e)).await;
+                        }
+                    }
+                })
+            }
+            "account.signin_idtoken" => {
+                let Some(p) = OAuthProvider::parse(&s("provider")) else { return true };
+                let (tok, nonce) = (s("id_token"), s("nonce"));
+                self.start_flow(json!({ "what": "oauth", "provider": p.as_str() }), async move {
+                    match acc.sign_in_id_token(p, &tok, &nonce).await {
                         Ok(_) => signed_in(&rt, &acc, &tx, false).await,
                         Err(e) => { let _ = tx.send(failed(&rt, &e)).await; }
                     }
@@ -462,6 +637,36 @@ impl Service {
                     }
                 });
             }
+            c if c.starts_with("sync.") => {
+                let (slot, data_dir, lock) = (self.sync.clone(), rt.data_dir.clone(), self.sync_lock.clone());
+                let cmd = c.to_string();
+                let fail = move |e: AccountError, tx: mpsc::Sender<Value>, rt: Arc<Runtime>| async move {
+                    let _ = tx.send(json!({ "ev": "sync.result", "ok": false, "error_code": e.code, "message": e.message })).await;
+                    if e.is_auth() { let _ = tx.send(failed(&rt, &AccountError::session_expired())).await; }
+                };
+                if cmd.contains(".put") || cmd == "sync.group.delete" {
+                    // registro imediato (mantém a ordem dos comandos); só a falha vira evento
+                    if let Err(e) = sync_put(&cmd, v, &acc, &slot, &data_dir) { tokio::spawn(fail(e, tx, rt)); }
+                } else {
+                    tokio::spawn(async move {
+                        let _g = lock.lock().await;   // uma sincronização por vez
+                        if let Err(e) = sync_command(&cmd, &acc, &slot, &data_dir, &tx).await { fail(e, tx.clone(), rt.clone()).await; }
+                    });
+                }
+            }
+            // "Ligar celular" (0017; docs/plans/ligar-celular-qr.md). Computador: pair.create / pair.approve {id, ok} / pair.cancel. Celular: pair.scan {text} / pair.request {code, name} / pair.cancel_phone.
+            "pair.create" => { let (p, dd) = (self.pair.clone(), rt.data_dir.clone()); tokio::spawn(async move { p.create(acc, dd, tx).await }); }
+            "pair.approve" => { let (p, dd, id, yes) = (self.pair.clone(), rt.data_dir.clone(), s("id"), v["ok"].as_bool().unwrap_or(false)); tokio::spawn(async move { p.approve(acc, dd, tx, &id, yes).await }); }
+            "pair.cancel" => { let p = self.pair.clone(); tokio::spawn(async move { p.cancel(acc, tx).await }); }
+            "pair.cancel_phone" => self.pair.cancel_phone(),
+            "pair.scan" | "pair.request" => {
+                let (p, dd, text, code, name) = (self.pair.clone(), rt.data_dir.clone(), s("text"), s("code"), s("name"));
+                let scan = cmd == "pair.scan";
+                tokio::spawn(async move {
+                    let fp = if scan { p.scan(acc.clone(), dd.clone(), tx.clone(), &text).await } else { p.request(acc.clone(), dd.clone(), tx.clone(), &code, &name).await };
+                    if let Some(fp) = fp { identity_adopted(&acc, &dd, &tx, &fp).await; }
+                });
+            }
             "backup.status" => {
                 tokio::spawn(async move {
                     let _ = tx.send(backup_state(&rt, &acc).await).await;
@@ -483,7 +688,15 @@ impl Service {
                 let phrase = self.pending_phrase.lock().unwrap().take();
                 tokio::spawn(async move {
                     let r = match (phrase, crate::ipc::load_or_create_identity(&rt.data_dir)) {
-                        (Some(ph), Ok(id)) => acc.backup_save(&id, &ph).await.map(|_| ()),
+                        (Some(ph), Ok(id)) => {
+                            let r = acc.backup_save(&id, &ph).await.map(|_| ());
+                            // frase trocada: o arquivo local (se existir) passa a ter a frase nova
+                            if r.is_ok() {
+                                if let Some(p) = super::phrasefile::recorded(&rt.data_dir) { if p.exists() { let _ = super::phrasefile::rewrite(&p, &ph, &id.fingerprint()); } }
+                                super::phrasefile::mark_auto_done(&rt.data_dir);
+                            }
+                            r
+                        }
                         (None, _) => Err(AccountError::new("backup", "A frase expirou. Gere uma nova.")),
                         (_, Err(_)) => Err(AccountError::new("backup", "Identidade deste aparelho indisponível.")),
                     };
@@ -523,7 +736,53 @@ impl Service {
                     let _ = tx.send(backup_state(&rt, &acc).await).await;
                 });
             }
+            // Frase automática (só desktop): sem cópia na nuvem e sem arquivo, gera a frase, guarda o arquivo legível em <dir>\Briks
+            // e só então envia a cópia cifrada. A frase nunca vai ao servidor em texto.
+            "backup.auto" => {
+                let dir = PathBuf::from(s("dir"));
+                tokio::spawn(async move {
+                    let r: Result<Option<(PathBuf, String)>, AccountError> = async {
+                        if super::phrasefile::auto_done(&rt.data_dir) { return Ok(None); }
+                        if let Some(p) = super::phrasefile::recorded(&rt.data_dir) { if p.exists() { return Ok(None); } }
+                        if dir.as_os_str().is_empty() { return Ok(None); }
+                        if acc.backup_fetch().await?.is_some() { return Ok(None); }   // já existe cópia (desta ou de outra identidade): nunca sobrescrever
+                        let id = crate::ipc::load_or_create_identity(&rt.data_dir).map_err(|_| AccountError::new("backup", "Identidade deste aparelho indisponível."))?;
+                        let phrase = backup::new_phrase();
+                        let path = super::phrasefile::write_new(&rt.data_dir, &dir, &phrase, &id.fingerprint())
+                            .map_err(|_| AccountError::new("backup_file", "Não foi possível gravar o arquivo da frase de recuperação."))?;
+                        if let Err(e) = acc.backup_save(&id, &phrase).await {   // sem a cópia na nuvem o arquivo não serve: desfaz
+                            let _ = std::fs::remove_file(&path); super::phrasefile::forget(&rt.data_dir);
+                            return Err(e);
+                        }
+                        super::phrasefile::mark_auto_done(&rt.data_dir);
+                        Ok(Some((path, phrase)))
+                    }.await;
+                    match r {
+                        Ok(Some((path, phrase))) => {
+                            let words: Vec<&str> = phrase.split(' ').collect();
+                            let _ = tx.send(json!({ "ev": "backup.auto", "path": path.to_string_lossy(), "words": words })).await;
+                            let _ = tx.send(backup_state(&rt, &acc).await).await;
+                        }
+                        Ok(None) => { let _ = tx.send(phrase_file_event(&rt)).await; }
+                        Err(e) => { let _ = tx.send(json!({ "ev": "backup.result", "op": "auto", "ok": false, "error_code": e.code, "message": e.message })).await; }
+                    }
+                });
+            }
+            "backup.file.status" => { let _ = self.tx.try_send(phrase_file_event(&self.rt)); }
+            "backup.file.show" => {
+                let ev = match super::phrasefile::recorded(&self.rt.data_dir).and_then(|p| super::phrasefile::read_words(&p)) {
+                    Some(w) => json!({ "ev": "backup.file.words", "words": w }),
+                    None => json!({ "ev": "backup.result", "op": "file", "ok": false, "error_code": "backup_file", "message": "O arquivo da frase não foi encontrado (foi movido ou apagado)." }),
+                };
+                let _ = self.tx.try_send(ev);
+            }
+            "backup.file.delete" => {
+                if let Some(p) = super::phrasefile::recorded(&self.rt.data_dir) { let _ = std::fs::remove_file(p); }
+                super::phrasefile::forget(&self.rt.data_dir);
+                let _ = self.tx.try_send(phrase_file_event(&self.rt));
+            }
             "backup.delete" => {
+                super::phrasefile::mark_auto_done(&rt.data_dir);   // o usuário apagou a cópia de propósito: não recriar sozinho
                 tokio::spawn(async move {
                     let r = acc.backup_delete().await;
                     let _ = tx.send(backup_result("delete", r.map(|_| "Cópia de segurança apagada do servidor."))).await;
@@ -596,10 +855,12 @@ impl Service {
             "presence.beat" | "presence.friends" | "presence.clear" => {
                 // batimento de presença (0007): o app manda a cada ~60 s; sem a RPC (`server_not_ready`) remote=false e a UI usa só "na chamada"
                 let (cmd, invisible) = (cmd.to_string(), v["invisible"].as_bool().unwrap_or(false));
+                // 0015: cada aparelho bate por si ("desktop" por padrão: clientes antigos não mandam o campo)
+                let (device, device_id): (String, String) = (if v["device"].as_str() == Some("mobile") { "mobile".into() } else { "desktop".into() }, v["device_id"].as_str().unwrap_or("").chars().take(64).collect());
                 tokio::spawn(async move {
                     let r = match cmd.as_str() {
-                        "presence.beat" => acc.presence_beat(invisible).await,
-                        "presence.clear" => { let _ = acc.presence_clear().await; return; }
+                        "presence.beat" => acc.presence_beat(invisible, &device, &device_id).await,
+                        "presence.clear" => { let _ = acc.presence_clear(&device, &device_id).await; return; }
                         _ => Ok(()),
                     };
                     let list = match r {
@@ -731,6 +992,9 @@ impl Drop for Service {
             t.abort();
         }
         if let Some(t) = self.refresher.take() {
+            t.abort();
+        }
+        if let Some(t) = self.auto_sync.take() {
             t.abort();
         }
     }

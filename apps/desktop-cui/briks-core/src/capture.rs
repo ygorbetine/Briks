@@ -7,15 +7,25 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::*;
+#[cfg(windows)]
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+#[cfg(windows)]
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
+#[cfg(windows)]
 use windows_capture::frame::Frame;
+#[cfg(windows)]
 use windows_capture::graphics_capture_api::InternalCaptureControl;
+#[cfg(windows)]
 use windows_capture::monitor::Monitor;
+#[cfg(windows)]
 use windows_capture::settings::{ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings};
+#[cfg(windows)]
 use windows_capture::window::Window;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,8 +193,10 @@ pub struct Capture {
     handle: Option<Handle>,
 }
 
+#[cfg(windows)]
 struct Handler { logged_start: bool, staging_dbg: (u32, u32, u32, u32), shared: Arc<Shared>, gpu: Option<crate::gpuconv::GpuConv>, staging: Option<(windows::Win32::Graphics::Direct3D11::ID3D11Texture2D, u32, u32)> }
 
+#[cfg(windows)]
 impl GraphicsCaptureApiHandler for Handler {
     type Flags = Arc<Shared>;
     type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -237,8 +249,10 @@ impl GraphicsCaptureApiHandler for Handler {
     fn on_closed(&mut self) -> Result<(), Self::Error> { self.shared.closed.store(true, Ordering::Relaxed); Ok(()) }
 }
 
+#[cfg(windows)]
 pub fn window_pid(hwnd: isize) -> u32 { Window::from_raw_hwnd(hwnd as *mut std::ffi::c_void).process_id().unwrap_or(0) }
 
+#[cfg(windows)]
 /// Quadro sintético: degradê + xadrez + barra móvel + contador em blocos (determinístico por `t`). BGRA.
 /// Trava dos testes automáticos: com `BRIKS_SHARE_NO_PRIMARY` definida, o MONITOR PRINCIPAL do usuário nunca é capturado (o core
 /// recusa o `share.start` e `Capture::start`), qualquer que seja o roteiro ou o clique que tenha escolhido a fonte.
@@ -317,6 +331,7 @@ pub fn read_stamp_scaled(rgba: &[u8], w: usize, src_w: usize) -> u32 {
     ms
 }
 
+#[cfg(windows)]
 impl Capture {
     /// `target_h` = altura de envio; `preview` = gerar a prévia local; `raw` = guardar o 1º quadro cru (provas).
     pub fn start(kind: SourceKind, fps: u32, target_h: usize, preview: bool, raw: bool) -> Result<Capture> {
@@ -442,9 +457,12 @@ impl Drop for Capture { fn drop(&mut self) { self.stop(); } }
 // ---------------------------------------------------------------------------------------------------------------------
 // Enumeração + miniaturas
 // ---------------------------------------------------------------------------------------------------------------------
+#[cfg(windows)]
 const THUMB_W: i32 = 320;
+#[cfg(windows)]
 const THUMB_H: i32 = 180;
 
+#[cfg(windows)]
 /// Copia `src` (DC) para uma miniatura THUMB_W x THUMB_H preservando a proporção (fundo escuro) e devolve RGBA.
 unsafe fn thumb_from(src_w: i32, src_h: i32, draw: impl FnOnce(HDC, i32, i32)) -> Option<Vec<u8>> {
     if src_w <= 0 || src_h <= 0 { return None; }
@@ -477,12 +495,14 @@ unsafe fn thumb_from(src_w: i32, src_h: i32, draw: impl FnOnce(HDC, i32, i32)) -
     Some(px)
 }
 
+#[cfg(windows)]
 fn save_png(path: &Path, rgba: Vec<u8>) -> Result<()> {
     let img = image::RgbaImage::from_raw(THUMB_W as u32, THUMB_H as u32, rgba).ok_or_else(|| anyhow!("png"))?;
     img.save_with_format(path, image::ImageFormat::Png)?;
     Ok(())
 }
 
+#[cfg(windows)]
 /// Telas e janelas capturáveis, com miniaturas PNG em `dir`. `me_exe` = nomes de processo a esconder (o próprio Briks).
 pub fn list_sources(dir: &Path) -> Value {
     let _ = std::fs::create_dir_all(dir);
@@ -521,7 +541,7 @@ pub fn list_sources(dir: &Path) -> Value {
     json!({ "screens": screens, "windows": windows })
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
@@ -546,7 +566,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod guard_tests {
     /// A trava impede capturar o monitor principal e deixa a 2ª tela passar. Só consulta os monitores (não captura nada).
     #[test]
@@ -637,3 +657,16 @@ mod pacing_tests {
         assert!(!accept_at(due, t0 + Duration::from_millis(5005), p).0, "sem rajada depois da pausa");
     }
 }
+
+// ---- Fora do Windows (Android): sem captura de tela/janela (no Android vem do MediaProjection, via Kotlin) ----
+#[cfg(not(windows))]
+impl Capture {
+    pub fn start(_kind: SourceKind, _fps: u32, _target_h: usize, _preview: bool, _raw: bool) -> Result<Capture> { Err(anyhow!("captura de tela indisponível nesta plataforma")) }
+    pub fn stop(&mut self) { self.stop.store(true, Ordering::Relaxed); if let Some(Handle::Cam(j)) = self.handle.take() { let _ = j.join(); } }
+}
+#[cfg(not(windows))]
+pub fn window_pid(_hwnd: isize) -> u32 { 0 }
+#[cfg(not(windows))]
+pub fn refuses_primary(_hm: isize) -> bool { false }
+#[cfg(not(windows))]
+pub fn list_sources(_dir: &Path) -> Value { json!({ "screens": [], "windows": [] }) }

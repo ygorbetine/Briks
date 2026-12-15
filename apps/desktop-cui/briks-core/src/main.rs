@@ -5,6 +5,7 @@
 //!   briks-core import-electron …  importação somente leitura do Briks antigo (import.rs)
 //!   briks-core mock-realtime [p]  servidor Phoenix/Realtime de teste em 127.0.0.1 (sem Supabase)
 mod accounts;
+mod acctsync;
 mod aec;
 mod dmlink;
 mod audio;
@@ -17,10 +18,12 @@ mod codec;
 mod fec;
 #[cfg(feature = "vpx")]
 mod vpx;
+#[cfg(windows)]
 mod gpuconv;
 mod friend_invite;
 mod group_sync;
 mod grouproster;
+mod groupchat;
 mod ice;
 mod atrest;
 mod history;
@@ -99,6 +102,9 @@ async fn main() -> Result<()> {
 
 /// O core nunca sobrevive à UI: se `BRIKS_PARENT_PID` veio no ambiente, uma thread espera esse processo terminar e encerra este
 /// (captura, áudio e rede param junto). Cobre o caso em que a UI morre à força e o Job Object não pôde ser aplicado.
+#[cfg(not(windows))]
+fn watch_parent() {}
+#[cfg(windows)]
 fn watch_parent() {
     let Some(pid) = std::env::var("BRIKS_PARENT_PID").ok().and_then(|p| p.parse::<u32>().ok()) else { return };
     std::thread::spawn(move || unsafe {
@@ -136,6 +142,8 @@ mod tests_sfukick;
 mod tests_sfuapps;
 #[cfg(test)]
 mod tests_sfu;
+#[cfg(test)]
+mod tests_groupchat;
 #[cfg(test)]
 mod tests_dm;
 #[cfg(test)]

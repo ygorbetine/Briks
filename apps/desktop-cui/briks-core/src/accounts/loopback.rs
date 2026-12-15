@@ -42,6 +42,20 @@ fn page(title: &str, text: &str) -> String {
     )
 }
 
+/// Android: a mesma página, mais o retorno ao app (deep link `app.briks.mobile://oauth-done`): redireciona sozinha e deixa um botão grande
+/// como alternativa, porque o Chrome só aceita abrir outro app sem toque em certas condições. Nos demais sistemas é a página de sempre.
+fn page_back(title: &str, text: &str) -> String {
+    #[cfg(target_os = "android")]
+    {
+        let extra = "<div style=\"position:fixed;left:0;right:0;bottom:36px;text-align:center\">\
+<a href=\"intent://oauth-done#Intent;scheme=app.briks.mobile;package=app.briks.mobile;end\" style=\"display:inline-block;padding:18px 44px;border-radius:18px;background:#6d5ef0;color:#fff;font-size:20px;font-weight:600;text-decoration:none\">Voltar ao Briks</a></div>\
+<script>setTimeout(function(){location.href='intent://oauth-done#Intent;scheme=app.briks.mobile;package=app.briks.mobile;end'},250)</script>";
+        return page(title, text).replace("</body>", &format!("{extra}</body>"));
+    }
+    #[cfg(not(target_os = "android"))]
+    page(title, text)
+}
+
 async fn respond(s: &mut tokio::net::TcpStream, status: &str, body: &str) {
     let r = format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}", body.len());
     let _ = s.write_all(r.as_bytes()).await;
@@ -88,11 +102,11 @@ impl Loopback {
             let q = parse_query(query);
             let get = |k: &str| q.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
             if let Some(code) = get("code") {
-                respond(&mut s, "200 OK", &page("Tudo certo!", "Você já pode fechar esta aba e voltar para o Briks.")).await;
+                respond(&mut s, "200 OK", &page_back("Tudo certo!", "Você já pode fechar esta aba e voltar para o Briks.")).await;
                 return Ok(code);
             }
             if let Some(err) = get("error").or_else(|| get("error_code")) {
-                respond(&mut s, "200 OK", &page("Login não concluído", "Você pode fechar esta aba e tentar de novo no Briks.")).await;
+                respond(&mut s, "200 OK", &page_back("Login não concluído", "Você pode fechar esta aba e tentar de novo no Briks.")).await;
                 let desc = get("error_description").unwrap_or_default().to_lowercase();
                 return Err(if err == "access_denied" && !desc.contains("expired") && !desc.contains("invalid") {
                     AccountError::new("cancelled", "Login cancelado.")

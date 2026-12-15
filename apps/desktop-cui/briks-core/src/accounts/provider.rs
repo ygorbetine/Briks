@@ -125,7 +125,12 @@ pub struct Presence {
     pub online: bool,
     #[serde(default)]
     pub last_seen: Option<String>,
+    /// Onde a pessoa está online: "desktop" ou "mobile". O desktop vence: só vale "mobile" quando o celular é o único aparelho com batimento recente.
+    /// Servidor sem a 0015 não manda o campo: vira "desktop" (clientes antigos ignoram o campo).
+    #[serde(default = "default_device")]
+    pub device: String,
 }
+fn default_device() -> String { "desktop".to_string() }
 
 /// Uma instalação (computador) ligada à conta: linha de `profile_keys` (migração 0009 acrescenta nome e último uso).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -172,6 +177,8 @@ pub trait AuthProvider: Send + Sync {
     /// URL que o navegador abre para o login social com PKCE.
     fn oauth_url(&self, provider: OAuthProvider, redirect_to: &str, challenge: &str) -> String;
     fn exchange_code(&self, code: &str, verifier: &str) -> AResult<Session>;
+    /// Login nativo (Android): troca o ID token do provedor por uma sessão (`grant_type=id_token`).
+    fn sign_in_id_token(&self, _provider: OAuthProvider, _id_token: &str, _nonce: &str) -> AResult<Session> { Err(AccountError::new("server_not_ready", "Login nativo indisponível neste servidor.")) }
     fn sign_in_password(&self, email: &str, password: &str) -> AResult<Session>;
     fn sign_up(&self, email: &str, password: &str, display_name: &str, redirect_to: &str, challenge: &str) -> AResult<SignUp>;
     /// Envia o e-mail de recuperação de senha. Não revela se o e-mail existe.
@@ -195,6 +202,8 @@ pub trait AuthProvider: Send + Sync {
     fn backup_put(&self, access_token: &str, blob: &Value) -> AResult<()>;
     fn backup_get(&self, access_token: &str) -> AResult<Option<Value>>;
     fn backup_delete(&self, access_token: &str) -> AResult<()>;
+    /// Pareamento de celular (0017): `pairing_create|take|request|poll|reply|fetch|cancel`. Sem a migração: `server_not_ready`.
+    fn pairing_call(&self, _access_token: &str, _rpc: &str, _args: &Value) -> AResult<Value> { Err(AccountError::new("server_not_ready", "Ligar celular ainda não está disponível no servidor (migração 0017).")) }
     fn friends(&self, access_token: &str) -> AResult<Vec<Friend>>;
     fn friend_request(&self, access_token: &str, nick: &str) -> AResult<()>;
     fn friend_respond(&self, access_token: &str, request_id: &str, accept: bool) -> AResult<()>;
@@ -208,15 +217,22 @@ pub trait AuthProvider: Send + Sync {
     /// Status personalizado (texto até 64, emoji, validade em segundos; 0 = sem validade). Sem a 0012 só o texto sobe (função de 1 argumento da 0003).
     fn set_status(&self, _access_token: &str, _status: &str, _emoji: &str, _ttl_seconds: u32) -> AResult<()> { Err(AccountError::new("server_not_ready", "Status ainda não disponível no servidor.")) }
     /// Presença por batimento (migração 0007). Sem a RPC o erro é `server_not_ready` e a UI mantém só "na chamada".
-    fn presence_beat(&self, _access_token: &str, _invisible: bool) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
+    fn presence_beat(&self, _access_token: &str, _invisible: bool, _device: &str, _device_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
     fn presence_friends(&self, _access_token: &str) -> AResult<Vec<Presence>> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
-    fn presence_clear(&self, _access_token: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
+    fn presence_clear(&self, _access_token: &str, _device: &str, _device_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Presença ainda não disponível no servidor.")) }
     /// Bloqueio (migração 0006). Sem a RPC no servidor o erro é `server_not_ready` e quem chama cai para a lista local.
     fn friend_block(&self, _access_token: &str, _user_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Bloqueio ainda não disponível no servidor.")) }
     fn friend_unblock(&self, _access_token: &str, _user_id: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "Bloqueio ainda não disponível no servidor.")) }
     fn blocks(&self, _access_token: &str) -> AResult<Vec<Friend>> { Err(AccountError::new("server_not_ready", "Bloqueio ainda não disponível no servidor.")) }
     /// Denúncia (migração 0013): grava a denúncia e, se vier, um quadro JPEG da transmissão como prova. Sem a RPC: `server_not_ready`.
     fn report_submit(&self, _access_token: &str, _user_id: &str, _report: &Report, _evidence: Option<&[u8]>) -> AResult<()> { Err(AccountError::new("server_not_ready", "Denúncias ainda não disponíveis no servidor.")) }
+
+    /// Sincronização de conta entre aparelhos (0014): sobe um lote de envelopes cifrados e devolve `{accepted, stale, cursor}`. Sem a RPC: `server_not_ready`.
+    fn sync_push(&self, _access_token: &str, _items: &Value) -> AResult<Value> { Err(AccountError::new("server_not_ready", "A sincronização de conta ainda não está disponível no servidor (migração 0014).")) }
+    /// Itens com `seq > after`: `{items, cursor, more}`.
+    fn sync_pull(&self, _access_token: &str, _after: u64, _limit: u32) -> AResult<Value> { Err(AccountError::new("server_not_ready", "A sincronização de conta ainda não está disponível no servidor (migração 0014).")) }
+    /// Apaga tudo o que a conta sincronizou (desligar a sincronização).
+    fn sync_wipe(&self, _access_token: &str) -> AResult<()> { Err(AccountError::new("server_not_ready", "A sincronização de conta ainda não está disponível no servidor (migração 0014).")) }
 
     /// Computadores ligados à conta (0009). Sem a RPC: `server_not_ready`.
     fn keys_list(&self, _access_token: &str) -> AResult<Vec<DeviceKey>> { Err(AccountError::new("server_not_ready", "A lista de computadores ainda não está disponível no servidor.")) }

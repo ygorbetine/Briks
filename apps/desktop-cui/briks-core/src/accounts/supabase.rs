@@ -20,12 +20,43 @@ fn now() -> u64 {
 
 impl SupabaseProvider {
     pub fn new(url: &str, anon_key: &str) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(20)).redirects(0).build();
+        let b = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(20)).redirects(0);
+        // Android: o app passa a maior parte do tempo em segundo plano (o login sai para o navegador) e o sistema derruba as conexões
+        // ociosas ("Software caused connection abort", os error 103). Sem reaproveitar conexão, cada chamada abre a sua.
+        #[cfg(target_os = "android")]
+        let b = b.max_idle_connections(0).max_idle_connections_per_host(0);
+        let agent = b.build();
         SupabaseProvider { base: url.trim().trim_end_matches('/').to_string(), key: anon_key.trim().to_string(), agent }
     }
 
+    /// Android: com o app em segundo plano (o login sai para o navegador) o sistema corta a rede dele por instantes, e a chamada falha
+    /// ("No address associated with hostname" / "connection abort"). O retorno do navegador traz o app à frente logo em seguida, então
+    /// a falha de rede é tentada de novo por alguns segundos antes de virar erro. Nos outros sistemas é uma tentativa só.
     fn call(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
-        if crate::netmode::deny_url(&self.base).is_some() { return Err(AccountError::network()); }
+        #[cfg(target_os = "android")]
+        {
+            let mut tentativa = 0;
+            loop {
+                match self.call_once(method, path, bearer, body.clone()) {
+                    Err(e) if e.code == "network" && tentativa < 8 => {
+                        tentativa += 1;
+                        log::info!("supabase: sem rede, tentando de novo ({tentativa}/8)");
+                        std::thread::sleep(Duration::from_millis(1500));
+                    }
+                    r => return r,
+                }
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        self.call_once(method, path, bearer, body)
+    }
+
+    fn call_once(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<Value>) -> AResult<Value> {
+        if crate::netmode::deny_url(&self.base).is_some() {
+            #[cfg(target_os = "android")]
+            log::error!("supabase: bloqueado por netmode::deny_url");
+            return Err(AccountError::network());
+        }
         let req = self.agent.request(method, &format!("{}{}", self.base, path))
             .set("apikey", &self.key)
             .set("Authorization", &format!("Bearer {}", bearer.unwrap_or(&self.key)))
@@ -44,6 +75,8 @@ impl SupabaseProvider {
                 Err(map_error(status, &serde_json::from_str::<Value>(&text).unwrap_or(Value::Null)))
             }
             Err(ureq::Error::Transport(t)) => {
+                #[cfg(target_os = "android")]
+                log::error!("supabase: falha de transporte em {} {}: {}", method, path.split('?').next().unwrap_or(""), t);
                 // sem o texto técnico (pode conter o endereço): só a diferença entre "demorou" e "sem conexão"
                 let slow = t.to_string().to_lowercase().contains("timed out") || t.to_string().to_lowercase().contains("timeout");
                 Err(if slow { AccountError::new("timeout", "O servidor de contas demorou demais para responder. Tente de novo em instantes.") } else { AccountError::network() })
@@ -76,6 +109,12 @@ pub fn map_error(status: u16, v: &Value) -> AccountError {
         "already_requested" => return e("already_requested", "Já existe um pedido de amizade pendente com essa pessoa."),
         "too_many_requests" => return e("rate_limited", "Você tem pedidos de amizade demais em aberto. Aguarde as respostas."),
         "invalid_public_key" | "invalid_fingerprint" => return e("server", "O servidor recusou a chave pública deste aparelho."),
+        "invalid_sync" => return e("sync", "O servidor recusou os dados de sincronização."),
+        "sync_quota" => return e("sync_quota", "A sincronização de conta atingiu o limite de espaço do servidor."),
+        "pairing_not_found" => return e("pair_not_found", "Pareamento não encontrado: o código está errado, venceu (5 minutos) ou já foi usado."),
+        "pairing_locked" => return e("pair_locked", "Muitas tentativas erradas. Espere alguns minutos e gere um pareamento novo."),
+        "pairing_busy" => return e("pair_busy", "Já existem pareamentos abertos demais. Feche os anteriores ou espere vencerem."),
+        "pairing_too_big" => return e("pair", "O servidor recusou o pareamento."),
         "invalid_backup" => return e("invalid_backup", "O servidor recusou a cópia de segurança."),
         "invalid_avatar" => return e("avatar", "O servidor recusou o endereço da foto."),
         "invalid_display_name" => return e("invalid_name", "O nome deve ter de 1 a 64 caracteres."),
@@ -192,6 +231,11 @@ impl AuthProvider for SupabaseProvider {
     fn exchange_code(&self, code: &str, verifier: &str) -> AResult<Session> {
         session_of(&self.call("POST", "/auth/v1/token?grant_type=pkce", None, Some(json!({ "auth_code": code, "code_verifier": verifier })))?)
     }
+    fn sign_in_id_token(&self, provider: OAuthProvider, id_token: &str, nonce: &str) -> AResult<Session> {
+        let mut b = json!({ "provider": provider.as_str(), "id_token": id_token });
+        if !nonce.is_empty() { b["nonce"] = json!(nonce); }
+        session_of(&self.call("POST", "/auth/v1/token?grant_type=id_token", None, Some(b))?)
+    }
     fn sign_in_password(&self, email: &str, password: &str) -> AResult<Session> {
         session_of(&self.call("POST", "/auth/v1/token?grant_type=password", None, Some(json!({ "email": email, "password": password })))?)
     }
@@ -271,6 +315,16 @@ impl AuthProvider for SupabaseProvider {
         let v = self.rpc(access_token, "identity_backup_get", json!({}))?;
         Ok(if v.is_null() { None } else { Some(v) })
     }
+    fn pairing_call(&self, access_token: &str, rpc: &str, args: &Value) -> AResult<Value> {
+        if !["pairing_create", "pairing_take", "pairing_request", "pairing_poll", "pairing_reply", "pairing_fetch", "pairing_cancel"].contains(&rpc) { return Err(AccountError::new("pair", "Operação de pareamento desconhecida.")); }
+        let v = self.rpc(access_token, rpc, args.clone())?;
+        // `pairing_request` devolve {"error": ...} (sem exceção) para o contador de erros persistir.
+        match v.get("error").and_then(|x| x.as_str()) {
+            Some("locked") => Err(AccountError::new("pair_locked", "Muitas tentativas erradas. Espere alguns minutos e gere um pareamento novo.")),
+            Some(_) => Err(AccountError::new("pair_not_found", "Pareamento não encontrado: o código está errado, venceu (5 minutos) ou já foi usado.")),
+            None => Ok(v),
+        }
+    }
     fn backup_delete(&self, access_token: &str) -> AResult<()> {
         self.rpc(access_token, "identity_backup_delete", json!({})).map(|_| ())
     }
@@ -310,16 +364,27 @@ impl AuthProvider for SupabaseProvider {
             r => r.map(|_| ()),
         }
     }
-    fn presence_beat(&self, access_token: &str, invisible: bool) -> AResult<()> {
-        self.rpc(access_token, "presence_beat", json!({ "p_invisible": invisible })).map(|_| ())
+    fn presence_beat(&self, access_token: &str, invisible: bool, device: &str, device_id: &str) -> AResult<()> {
+        let device = if device == "mobile" { "mobile" } else { "desktop" };
+        let args = json!({ "p_invisible": invisible, "p_device": device, "p_device_id": if device_id.is_empty() { device } else { device_id } });
+        match self.rpc(access_token, "presence_beat", args) {
+            // servidor sem a 0015: só o batimento antigo (uma linha por pessoa). O celular não bate aí para não apagar/mascarar o desktop da mesma conta.
+            Err(e) if e.code == "server_not_ready" => if device == "mobile" { Ok(()) } else { self.rpc(access_token, "presence_beat", json!({ "p_invisible": invisible })).map(|_| ()) },
+            r => r.map(|_| ()),
+        }
     }
     fn presence_friends(&self, access_token: &str) -> AResult<Vec<Presence>> {
         let v = self.rpc(access_token, "presence_friends", json!({}))?;
         if v.is_null() { return Ok(vec![]); }
         serde_json::from_value(v).map_err(|_| AccountError::new("server", "Resposta inesperada do servidor de contas."))
     }
-    fn presence_clear(&self, access_token: &str) -> AResult<()> {
-        self.rpc(access_token, "presence_clear", json!({})).map(|_| ())
+    fn presence_clear(&self, access_token: &str, device: &str, device_id: &str) -> AResult<()> {
+        let device = if device == "mobile" { "mobile" } else { "desktop" };
+        match self.rpc(access_token, "presence_clear", json!({ "p_device_id": if device_id.is_empty() { device } else { device_id } })) {
+            // servidor sem a 0015: o celular não tem linha própria; o desktop apaga a antiga
+            Err(e) if e.code == "server_not_ready" => if device == "mobile" { Ok(()) } else { self.rpc(access_token, "presence_clear", json!({})).map(|_| ()) },
+            r => r.map(|_| ()),
+        }
     }
     fn report_submit(&self, access_token: &str, user_id: &str, r: &super::provider::Report, evidence: Option<&[u8]>) -> AResult<()> {
         // A prova é opcional: se o envio do quadro falhar (bucket ausente, rede), a denúncia segue sem ela.
@@ -340,6 +405,15 @@ impl AuthProvider for SupabaseProvider {
     }
     fn friend_unblock(&self, access_token: &str, user_id: &str) -> AResult<()> {
         self.rpc(access_token, "friend_unblock", json!({ "p_user": user_id })).map(|_| ())
+    }
+    fn sync_push(&self, access_token: &str, items: &Value) -> AResult<Value> {
+        self.rpc(access_token, "account_sync_push", json!({ "p_items": items }))
+    }
+    fn sync_pull(&self, access_token: &str, after: u64, limit: u32) -> AResult<Value> {
+        self.rpc(access_token, "account_sync_pull", json!({ "p_after": after, "p_limit": limit }))
+    }
+    fn sync_wipe(&self, access_token: &str) -> AResult<()> {
+        self.rpc(access_token, "account_sync_wipe", json!({})).map(|_| ())
     }
     fn keys_list(&self, access_token: &str) -> AResult<Vec<DeviceKey>> {
         let v = self.rpc(access_token, "account_keys_list", json!({}))?;
