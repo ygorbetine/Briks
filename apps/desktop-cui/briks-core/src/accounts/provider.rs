@@ -202,6 +202,8 @@ pub trait AuthProvider: Send + Sync {
     fn backup_put(&self, access_token: &str, blob: &Value) -> AResult<()>;
     fn backup_get(&self, access_token: &str) -> AResult<Option<Value>>;
     fn backup_delete(&self, access_token: &str) -> AResult<()>;
+    /// Pareamento de celular (0016): `pairing_create|take|request|poll|reply|fetch|cancel`. Sem a migração: `server_not_ready`.
+    fn pairing_call(&self, _access_token: &str, _rpc: &str, _args: &Value) -> AResult<Value> { Err(AccountError::new("server_not_ready", "Ligar celular ainda não está disponível no servidor (migração 0016).")) }
     fn friends(&self, access_token: &str) -> AResult<Vec<Friend>>;
     fn friend_request(&self, access_token: &str, nick: &str) -> AResult<()>;
     fn friend_respond(&self, access_token: &str, request_id: &str, accept: bool) -> AResult<()>;

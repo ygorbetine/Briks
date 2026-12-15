@@ -193,6 +193,18 @@ async fn auto_sync(rt: Arc<Runtime>, acc: Arc<Accounts>, slot: SyncSlot, lock: A
     }
 }
 
+/// A identidade deste aparelho foi trocada (pareamento ou recuperação): a UI reabre a sessão P2P e o perfil anuncia a chave nova.
+async fn identity_adopted(acc: &Arc<Accounts>, data_dir: &std::path::Path, tx: &mpsc::Sender<Value>, fp: &str) {
+    let _ = tx.send(json!({ "ev": "identity.changed", "fingerprint": fp })).await;
+    if let Ok(id) = crate::ipc::load_or_create_identity(data_dir) {
+        let jwk = serde_json::to_value(id.public_jwk()).unwrap_or(Value::Null);
+        match acc.publish_identity(jwk, &id.fingerprint()).await {
+            Ok(p) => { let _ = tx.send(json!({ "ev": "account.profile", "nick": p.nick, "fingerprint": p.fingerprint, "display_name": p.display_name })).await; }
+            Err(e) => { let _ = tx.send(json!({ "ev": "account.notice", "error_code": e.code, "message": e.message })).await; }
+        }
+    }
+}
+
 /// Um por conexão de UI.
 pub struct Service {
     /// frase recém-gerada, esperando o "anotei" da pessoa; só existe na memória e some ao confirmar ou cancelar
@@ -200,6 +212,7 @@ pub struct Service {
     /// espelho da sincronização de conta (aberto sob demanda; troca quando a conta ou a identidade mudam)
     sync: Arc<std::sync::Mutex<Option<(String, String, crate::acctsync::SharedMirror)>>>,
     sync_lock: Arc<tokio::sync::Mutex<()>>,
+    pair: super::pairing::Pairing,
     auto_sync: Option<JoinHandle<()>>,
     rt: Arc<Runtime>,
     tx: mpsc::Sender<Value>,
@@ -389,7 +402,7 @@ impl Service {
         let sync: SyncSlot = Default::default();
         let sync_lock: Arc<tokio::sync::Mutex<()>> = Default::default();
         let auto = rt.acc.clone().map(|acc| tokio::spawn(auto_sync(rt.clone(), acc, sync.clone(), sync_lock.clone(), tx.clone())));
-        Service { auto_sync: auto, pending_phrase: Default::default(), sync, sync_lock, rt, tx, flow: None, refresher }
+        Service { pair: Default::default(), auto_sync: auto, pending_phrase: Default::default(), sync, sync_lock, rt, tx, flow: None, refresher }
     }
 
     fn start_flow<F>(&mut self, what: Value, f: F)
@@ -408,7 +421,7 @@ impl Service {
 
     /// Devolve true se o comando era deste módulo.
     pub fn command(&mut self, cmd: &str, v: &Value) -> bool {
-        if !(cmd.starts_with("account.") || cmd.starts_with("backup.") || cmd.starts_with("friends.") || cmd.starts_with("report.") || cmd.starts_with("group.invite.") || cmd.starts_with("import.") || cmd.starts_with("sync.") || cmd == "local.credentials") {
+        if !(cmd.starts_with("account.") || cmd.starts_with("pair.") || cmd.starts_with("backup.") || cmd.starts_with("friends.") || cmd.starts_with("report.") || cmd.starts_with("group.invite.") || cmd.starts_with("import.") || cmd.starts_with("sync.") || cmd == "local.credentials") {
             return false;
         }
         let (rt, tx) = (self.rt.clone(), self.tx.clone());
@@ -632,6 +645,19 @@ impl Service {
                         if let Err(e) = sync_command(&cmd, &acc, &slot, &data_dir, &tx).await { fail(e, tx.clone(), rt.clone()).await; }
                     });
                 }
+            }
+            // "Ligar celular" (0016; docs/plans/ligar-celular-qr.md). Computador: pair.create / pair.approve {id, ok} / pair.cancel. Celular: pair.scan {text} / pair.request {code, name} / pair.cancel_phone.
+            "pair.create" => { let (p, dd) = (self.pair.clone(), rt.data_dir.clone()); tokio::spawn(async move { p.create(acc, dd, tx).await }); }
+            "pair.approve" => { let (p, dd, id, yes) = (self.pair.clone(), rt.data_dir.clone(), s("id"), v["ok"].as_bool().unwrap_or(false)); tokio::spawn(async move { p.approve(acc, dd, tx, &id, yes).await }); }
+            "pair.cancel" => { let p = self.pair.clone(); tokio::spawn(async move { p.cancel(acc, tx).await }); }
+            "pair.cancel_phone" => self.pair.cancel_phone(),
+            "pair.scan" | "pair.request" => {
+                let (p, dd, text, code, name) = (self.pair.clone(), rt.data_dir.clone(), s("text"), s("code"), s("name"));
+                let scan = cmd == "pair.scan";
+                tokio::spawn(async move {
+                    let fp = if scan { p.scan(acc.clone(), dd.clone(), tx.clone(), &text).await } else { p.request(acc.clone(), dd.clone(), tx.clone(), &code, &name).await };
+                    if let Some(fp) = fp { identity_adopted(&acc, &dd, &tx, &fp).await; }
+                });
             }
             "backup.status" => {
                 tokio::spawn(async move {

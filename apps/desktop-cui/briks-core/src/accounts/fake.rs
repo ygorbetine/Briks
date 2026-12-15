@@ -67,6 +67,10 @@ pub struct FakeState {
     pub sync: std::collections::BTreeMap<(String, String, String), SyncRow>,
     pub sync_seq: u64,
     pub no_sync_rpc: bool,
+    /// pareamentos de celular (0016): (conta, id, código, oferta, pedido, resposta, expira em s) e travas por conta (erros, desde quando)
+    devpairs: Vec<(String, String, String, Value, Value, Value, u64)>,
+    pair_guard: HashMap<String, (u32, u64)>,
+    pub no_pairing_rpc: bool,
     pub sync_limit: usize,
     /// segundos "passados" para os testes envelhecerem os batimentos sem esperar
     pub clock_skew: u64,
@@ -96,6 +100,8 @@ fn iso(secs: u64) -> String {
 }
 
 impl FakeState {
+    #[cfg(test)]
+    pub fn devpairs_dump(&self) -> Vec<Value> { self.devpairs.iter().map(|p| json!([p.3, p.4, p.5])).collect() }
     /// O que a função livekit-token confere (`peerBelongsToUser`): o peerId está registrado para o usuário e NÃO foi revogado.
     pub fn peer_allowed(&self, user_id: &str, peer_id: &str) -> bool {
         self.keys.iter().any(|k| k.user == user_id && k.peer_id == peer_id && !k.revoked)
@@ -648,6 +654,55 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
                 json!({ "user_id": x.1, "nick": p["nick"], "display_name": p["display_name"], "blocked_at": "2026-01-01T00:00:00Z" })
             }).collect();
             ok(json!(v))
+        }
+        r if r.starts_with("pairing_") && st.no_pairing_rpc => {
+            ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))
+        }
+        "pairing_create" | "pairing_take" | "pairing_request" | "pairing_poll" | "pairing_reply" | "pairing_fetch" | "pairing_cancel" => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + st.clock_skew;
+            st.devpairs.retain(|p| p.6 >= now);
+            let (id, code) = (b["p_id"].as_str().unwrap_or("").to_string(), b["p_code"].as_str().unwrap_or("").to_string());
+            match name {
+                "pairing_create" => {
+                    if st.devpairs.iter().filter(|p| p.0 == me).count() >= 3 { return pg("pairing_busy"); }
+                    if code.len() != 6 || id.len() < 8 { return pg("invalid_sync"); }
+                    st.devpairs.push((me.to_string(), id, code, b["p_offer"].clone(), Value::Null, Value::Null, now + 300));
+                    ok(json!({ "expires_in": 300 }))
+                }
+                "pairing_take" => {
+                    let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.1 == id && !p.3.is_null()) else { return pg("pairing_not_found") };
+                    let p = st.devpairs.remove(i);
+                    ok(p.3)
+                }
+                "pairing_request" => {
+                    let g = st.pair_guard.entry(me.to_string()).or_insert((0, now));
+                    if g.1 + 600 < now { *g = (0, now); }
+                    if g.0 >= 5 { return pg("pairing_locked"); }
+                    let code = b["p_code"].as_str().unwrap_or("").to_string();
+                    let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.2 == code && p.4.is_null()) else {
+                        st.pair_guard.get_mut(me).unwrap().0 += 1;
+                        return pg("pairing_not_found");
+                    };
+                    st.devpairs[i].4 = b["p_req"].clone();
+                    st.pair_guard.insert(me.to_string(), (0, now));
+                    ok(json!({ "id": st.devpairs[i].1, "offer": st.devpairs[i].3 }))
+                }
+                "pairing_poll" => {
+                    let Some(p) = st.devpairs.iter().find(|p| p.0 == me && p.1 == id) else { return pg("pairing_not_found") };
+                    ok(json!({ "request": p.4, "replied": !p.5.is_null() }))
+                }
+                "pairing_reply" => {
+                    let Some(p) = st.devpairs.iter_mut().find(|p| p.0 == me && p.1 == id && !p.4.is_null() && p.5.is_null()) else { return pg("pairing_not_found") };
+                    p.5 = b["p_reply"].clone();
+                    ok(Value::Null)
+                }
+                "pairing_fetch" => {
+                    let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.1 == id) else { return pg("pairing_not_found") };
+                    if st.devpairs[i].5.is_null() { return ok(Value::Null); }
+                    ok(st.devpairs.remove(i).5)
+                }
+                _ => { st.devpairs.retain(|p| !(p.0 == me && p.1 == id)); ok(Value::Null) }
+            }
         }
         "account_sync_push" | "account_sync_pull" | "account_sync_wipe" if st.no_sync_rpc => {
             ("404 Not Found", String::new(), json!({ "code": "PGRST202", "message": "Could not find the function" }))

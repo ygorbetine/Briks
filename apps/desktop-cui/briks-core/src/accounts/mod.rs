@@ -13,6 +13,7 @@ pub mod fake;
 pub mod invite_code;
 pub mod legacy;
 pub mod loopback;
+pub mod pairing;
 pub mod pkce;
 pub mod provider;
 pub mod service;
@@ -21,6 +22,8 @@ pub mod supabase;
 pub mod turn;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod pairing_tests;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -395,6 +398,12 @@ impl Accounts {
             p.backup_put(&tok, &serde_json::to_value(&blob).unwrap_or(Value::Null))?;
             Ok(blob)
         }).await
+    }
+    /// Pareamento de celular (0016): uma função do servidor por vez; só repassa texto cifrado.
+    pub async fn pairing_call(&self, rpc: &str, args: Value) -> AResult<Value> {
+        let tok = self.access_token().await?;
+        let (p, rpc) = (self.provider.clone(), rpc.to_string());
+        blk(move || p.pairing_call(&tok, &rpc, &args)).await
     }
     /// A cópia guardada (sem abrir) e quando foi gravada. `None` = não há.
     pub async fn backup_fetch(&self) -> AResult<Option<(backup::Blob, String)>> {
