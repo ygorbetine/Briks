@@ -534,6 +534,7 @@ bool account_handle_event(app_state_t *s, const char *line) {
         s->backup_known = !jbool(j, "exists") ? BKP_NONE : jbool(j, "matches") ? BKP_OK : BKP_OTHER;
         const char *d = json_str(j, "updated_at", "");   /* 2026-11-10T... -> 10/11/2026 */
         if (strlen(d) >= 10) snprintf(s->backup_date, sizeof s->backup_date, "%.2s/%.2s/%.4s", d + 8, d + 5, d); else s->backup_date[0] = 0;
+        phrase_on_backup_state(s);
         if (json_str(j, "message", "")[0]) copy(s->backup_msg, sizeof s->backup_msg, json_str(j, "message", ""));
     } else if (!strcmp(ev, "backup.phrase")) {
         const jval *w = json_get(j, "words");
@@ -606,6 +607,7 @@ bool account_handle_event(app_state_t *s, const char *line) {
     }
     else if (!strncmp(ev, "group.", 6)) groups_core_event(s, j, ev);
     else if (!strncmp(ev, "pair.", 5)) pair_core_event(s, j, ev);
+    else if (!strcmp(ev, "backup.auto") || !strncmp(ev, "backup.file", 11)) phrase_core_event(s, j, ev);
     else if (!strncmp(ev, "sync.", 5)) groups_sync_event(s, j, ev);   /* sincronização de conta entre aparelhos */
     else if (!strcmp(ev, "friend.result")) friends_p2p_event(s, j);
     else if (!strcmp(ev, "friends.result")) {

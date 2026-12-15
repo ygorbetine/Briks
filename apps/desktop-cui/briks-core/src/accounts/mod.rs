@@ -14,6 +14,7 @@ pub mod invite_code;
 pub mod legacy;
 pub mod loopback;
 pub mod pairing;
+pub mod phrasefile;
 pub mod pkce;
 pub mod provider;
 pub mod service;

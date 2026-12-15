@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include <windows.h>
+#include <shlobj.h>
 #include <stdlib.h>
 #include "core.h"
 #include "json.h"
@@ -188,6 +189,150 @@ static void ui_pair_dialogs(cui_ctx *ui, app_state_t *s) {
     if (!g_pair.open && g_pair.tex) { cui_image_destroy(ui, g_pair.tex); g_pair.tex = 0; }
 }
 
+/* ---- frase de recuperação guardada sozinha (core: backup.auto; docs/plans/frase-automatica.md) ----
+ * No primeiro login sem cópia o core gera a frase, grava Documentos\Briks\frase-de-recuperacao.txt e só então envia a cópia cifrada.
+ * A frase nunca vai ao servidor em texto; aqui ela só existe na memória enquanto o aviso está aberto. */
+static struct {
+    bool asked, auto_sent, notice_open, view_open, delete_open;
+    bool has_path, file_ok;
+    char path[520];
+    char words[12][24]; int nwords;
+    char msg[200];
+} g_phr;
+
+static void phr_wipe(void) { memset(g_phr.words, 0, sizeof g_phr.words); g_phr.nwords = 0; }
+static void phr_copy(char *d, size_t n, const char *x) { snprintf(d, n, "%s", x ? x : ""); }
+static void phr_words(const struct jval *w) {
+    phr_wipe();
+    for (int i = 0; i < 12 && i < json_len(w); i++) { const jval *x = json_at(w, i); phr_copy(g_phr.words[i], sizeof g_phr.words[i], x && x->type == J_STR ? x->str : ""); }
+    g_phr.nwords = 12;
+}
+static void phr_clip(const char *utf8) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0); if (n <= 0) return;
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, (size_t)n * sizeof(wchar_t)); if (!h) return;
+    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, (wchar_t *)GlobalLock(h), n); GlobalUnlock(h);
+    if (OpenClipboard(NULL)) { EmptyClipboard(); if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h); CloseClipboard(); } else GlobalFree(h);
+}
+static void phr_copy_words(void) {
+    char t[400]; t[0] = 0;
+    for (int i = 0; i < g_phr.nwords; i++) { if (i) strcat(t, " "); strncat(t, g_phr.words[i], sizeof t - strlen(t) - 1); }
+    phr_clip(t); memset(t, 0, sizeof t);
+}
+static void phr_open_folder(void) {
+    if (!g_phr.path[0]) return;
+    wchar_t w[540], arg[600];
+    if (!MultiByteToWideChar(CP_UTF8, 0, g_phr.path, -1, w, 540)) return;
+    swprintf(arg, 600, L"/select,\"%ls\"", w);
+    ShellExecuteW(NULL, L"open", L"explorer.exe", arg, NULL, SW_SHOWNORMAL);
+}
+static void phr_print(void) {
+    wchar_t w[540];
+    if (g_phr.path[0] && MultiByteToWideChar(CP_UTF8, 0, g_phr.path, -1, w, 540)) ShellExecuteW(NULL, L"print", w, NULL, NULL, SW_HIDE);
+}
+static void phr_documents(char *out, size_t n) {
+    wchar_t w[MAX_PATH]; out[0] = 0;
+    if (SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, w) == S_OK) WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)n, NULL, NULL);
+}
+
+void phrase_on_backup_state(app_state_t *s) {
+    if (getenv("BRIKS_DEV_PHRASE") && !g_phr.notice_open && !g_phr.asked) {   /* teste visual: abre o aviso com palavras de mentira, sem tocar na cópia real */
+        static const char *demo[12] = { "abacate", "bondade", "cabana", "dinheiro", "elefante", "fazenda", "girafa", "hotel", "irmao", "janela", "kiwi", "lago" };
+        for (int i = 0; i < 12; i++) phr_copy(g_phr.words[i], sizeof g_phr.words[i], demo[i]);
+        g_phr.nwords = 12; phr_copy(g_phr.path, sizeof g_phr.path, "C:\\Users\\voce\\Documents\\Briks\\frase-de-recuperacao.txt");
+        g_phr.has_path = g_phr.file_ok = g_phr.notice_open = true; g_phr.asked = true; return;
+    }
+    if (!g_phr.asked) { g_phr.asked = true; core_send("{\"cmd\":\"backup.file.status\"}"); }
+    if (s->backup_known == BKP_NONE && !g_phr.auto_sent && core_state() == CORE_READY) {
+        char dir[MAX_PATH * 3], esc[MAX_PATH * 3 + 64], line[MAX_PATH * 3 + 128];
+        phr_documents(dir, sizeof dir);
+        if (!dir[0]) return;
+        g_phr.auto_sent = true;
+        json_escape(dir, esc, sizeof esc);
+        snprintf(line, sizeof line, "{\"cmd\":\"backup.auto\",\"dir\":\"%s\"}", esc);
+        core_send(line);
+    }
+}
+
+void phrase_core_event(app_state_t *s, const struct jval *j, const char *ev) {
+    cui_request_redraw(cui_app_ui(s->app));
+    if (!strcmp(ev, "backup.auto")) {
+        phr_copy(g_phr.path, sizeof g_phr.path, json_str(j, "path", "")); g_phr.has_path = g_phr.path[0] != 0; g_phr.file_ok = g_phr.has_path;
+        phr_words(json_get(j, "words")); g_phr.notice_open = true; g_phr.msg[0] = 0;
+    } else if (!strcmp(ev, "backup.file")) {
+        phr_copy(g_phr.path, sizeof g_phr.path, json_str(j, "path", "")); g_phr.has_path = g_phr.path[0] != 0; { const jval *ex = json_get(j, "exists"); g_phr.file_ok = ex && ex->type == J_BOOL && ex->b; }
+    } else if (!strcmp(ev, "backup.file.words")) {
+        phr_words(json_get(j, "words")); g_phr.view_open = true;
+    }
+}
+
+static void phr_words_grid(cui_ctx *ui) {
+    for (int row = 0; row < 4; row++) {
+        cui_row(ui, .gap = 8, .width = CUI_FILL) {
+            for (int col = 0; col < 3; col++) {
+                const int i = row * 3 + col;
+                cui_push_id_int(ui, 4300 + i);
+                cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .gap = 8, .radius = 12, .bg = B_GLASS_CARD, .border = 1, .border_color = B_GLASS_BORDER, .align = CUI_ALIGN_CENTER) {
+                    char n[8]; snprintf(n, sizeof n, "%d", i + 1);
+                    cui_text(ui, n, .size = 11, .color = B_MUTED);
+                    cui_text(ui, g_phr.words[i], .font = CUI_FONT_MEDIUM, .nowrap = true);
+                }
+                cui_pop_id(ui);
+            }
+        }
+    }
+}
+
+static void phr_actions(cui_ctx *ui) {
+    cui_row(ui, .gap = 8) {
+        if (cui_button(ui, "Abrir pasta", .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) phr_open_folder();
+        if (cui_button(ui, "Copiar frase", .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) phr_copy_words();
+        if (cui_button(ui, "Imprimir", .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) phr_print();
+    }
+}
+
+static void ui_phrase_dialogs(cui_ctx *ui, app_state_t *s) {
+    (void)s;
+    cui_vec2 vp = cui_viewport_size(ui);
+    cui_dialog(ui, "Guardamos sua frase de recuperação", &g_phr.notice_open, .width = fminf(540.0f, fmaxf(vp.x - 48.0f, 300.0f))) {
+        cui_text(ui, "Sua conta agora tem uma cópia de segurança da identidade, cifrada por esta frase de 12 palavras. Se você perder tudo (PC formatado, celular novo), é ela que reabre a conta.", .color = B_MUTED, .width = CUI_FILL);
+        phr_words_grid(ui);
+        cui_text(ui, "Arquivo guardado em:", .size = 12, .color = B_MUTED);
+        cui_text(ui, g_phr.path, .size = 12, .width = CUI_FILL);
+        phr_actions(ui);
+        cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 12, .bg = CUI_RGBA(0xe8c46a1c), .border = 1, .border_color = CUI_RGBA(0xe8c46a55)) {
+            cui_text(ui, "Quem tiver este arquivo abre a sua conta em outro aparelho. Guarde uma cópia em lugar seguro (pendrive, papel) e não envie a ninguém. Em Conta você pode ver a frase de novo, trocá-la ou apagar o arquivo.", .size = 12, .color = CUI_RGB(0xf0d79a), .width = CUI_FILL);
+        }
+    }
+    if (!g_phr.notice_open && !g_phr.view_open) phr_wipe();
+    cui_dialog(ui, "Sua frase de recuperação", &g_phr.view_open, .width = fminf(540.0f, fmaxf(vp.x - 48.0f, 300.0f))) {
+        phr_words_grid(ui);
+        phr_actions(ui);
+        cui_text(ui, "Quem tiver estas palavras abre a sua conta. Não compartilhe.", .size = 12, .color = B_MUTED, .width = CUI_FILL);
+    }
+    cui_dialog(ui, "Apagar o arquivo da frase", &g_phr.delete_open, .width = fminf(440.0f, fmaxf(vp.x - 48.0f, 300.0f))) {
+        cui_text(ui, "O arquivo é apagado deste computador. A cópia cifrada na sua conta continua, mas sem a frase (e sem outra cópia dela) ninguém consegue abri-la. Só apague se a frase estiver guardada em outro lugar.", .color = B_MUTED, .width = CUI_FILL);
+        cui_dialog_footer(ui) {
+            if (cui_button(ui, "Apagar arquivo", .variant = CUI_BUTTON_DANGER)) { core_send("{\"cmd\":\"backup.file.delete\"}"); g_phr.delete_open = false; }
+        }
+    }
+}
+
+static void ui_phrase_file_row(cui_ctx *ui) {
+    if (!g_phr.has_path) return;
+    if (g_phr.file_ok) {
+        cui_text(ui, "Frase guardada neste computador em:", .size = 12, .color = B_MUTED);
+        cui_text(ui, g_phr.path, .size = 12, .width = CUI_FILL);
+        cui_row(ui, .gap = 8) {
+            if (cui_button(ui, "Ver de novo", .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) core_send("{\"cmd\":\"backup.file.show\"}");
+            if (cui_button(ui, "Abrir pasta", .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) phr_open_folder();
+            if (cui_button(ui, "Apagar arquivo", .variant = CUI_BUTTON_LINK, .size = CUI_SIZE_SM)) g_phr.delete_open = true;
+        }
+    } else {
+        cui_text(ui, "O arquivo da frase não está mais em:", .size = 12, .color = CUI_RGB(0xf0d79a));
+        cui_text(ui, g_phr.path, .size = 12, .width = CUI_FILL);
+    }
+}
+
 void ui_backup_section(cui_ctx *ui, app_state_t *s) {
     ui_pair_section(ui, s);
     cui_text(ui, "Cópia de segurança da identidade", .font = CUI_FONT_MEDIUM);
@@ -206,6 +351,7 @@ void ui_backup_section(cui_ctx *ui, app_state_t *s) {
                 if (cui_button(ui, "Trocar frase", .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM)) account_backup_create(s);
                 if (cui_button(ui, "Apagar cópia", .variant = CUI_BUTTON_LINK, .size = CUI_SIZE_SM)) s->backup_delete_open = true;
             }
+            ui_phrase_file_row(ui);
         } else {
             cui_text(ui, "Esta conta tem uma cópia de outra identidade (de outro computador). Recupere-a aqui para seus amigos reconhecerem você.", .size = 13, .color = B_MUTED, .width = CUI_FILL);
             cui_row(ui, .gap = 8) {
@@ -220,6 +366,7 @@ void ui_backup_section(cui_ctx *ui, app_state_t *s) {
 
 void ui_backup_dialogs(cui_ctx *ui, app_state_t *s) {
     ui_pair_dialogs(ui, s);
+    ui_phrase_dialogs(ui, s);
     cui_vec2 vp = cui_viewport_size(ui);
     /* fechar o diálogo da frase sem confirmar descarta a frase (nada foi enviado) */
     static bool phrase_was_open;
