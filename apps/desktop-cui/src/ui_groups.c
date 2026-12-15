@@ -485,23 +485,29 @@ char *groups_room_roster(app_state_t *s, const char *room, char *gid, size_t gca
  * (b) grupos criados antes dos grupos assinados não têm "briksSnap", então nunca havia o que subir. O dono (ou administrador) assina o estado
  *     atual UM grupo por vez, em silêncio (sem janela de erro; quem não tem todas as identidades publicadas fica de fora e tenta-se de novo
  *     na próxima abertura), e o resultado entra pelo caminho normal (op "sign" -> grava o briksSnap -> relê a lista -> groups_sync_put_all). */
+static void gsync_log(const char *m) { char lg[400]; snprintf(lg, sizeof lg, "sync de grupos: %s", m); dmcall_log(lg); }
 static void groups_sync_tick(app_state_t *s) {
-    static char who[48]; static ULONGLONG last_put, last_mig; static char tried[MAX_GROUPS][48]; static int ntried;
-    if (core_state() != CORE_READY || !s->acct_user_id[0] || s->acct_demo) { who[0] = 0; return; }
+    static char who[48]; static ULONGLONG last_put, last_mig, last_log; static char tried[MAX_GROUPS][48]; static int ntried;
     const ULONGLONG now = GetTickCount64();
-    if (strcmp(who, s->acct_user_id) || now - last_put > 120000ull) { snprintf(who, sizeof who, "%s", s->acct_user_id); last_put = now; groups_sync_put_all(s); }
+    const bool ready = core_state() == CORE_READY && s->acct_user_id[0] && !s->acct_demo;
+    if (now - last_log > 20000ull) {   /* batida de diagnóstico: o que o tick enxerga */
+        last_log = now;
+        char st[200]; snprintf(st, sizeof st, "tick, %d grupos, core=%d conta=%d demo=%d fp=%d busy=%d", s->group_count, (int)core_state(), s->acct_user_id[0] != 0, (int)s->acct_demo, s->rtc_fp[0] != 0, (int)s->busy); gsync_log(st);
+    }
+    if (!ready) { who[0] = 0; return; }
+    if (strcmp(who, s->acct_user_id) || now - last_put > 120000ull) { snprintf(who, sizeof who, "%s", s->acct_user_id); last_put = now; groups_sync_put_all(s); { char m[80]; snprintf(m, sizeof m, "reenvio dos snapshots confiados (%d grupos)", s->group_count); gsync_log(m); } }
     if (s->busy || !s->rtc_fp[0] || s->ginv_wait || now - last_mig < 1500ull) return;
     for (int i = 0; i < s->group_count; i++) {
         group_t *g = &s->groups[i];
-        if (!g->can_moderate) continue;
         bool done = false; for (int k = 0; k < ntried; k++) if (!strcmp(tried[k], g->id)) done = true;
         if (done) continue;
         char *st = stored_snap(g, NULL); const bool has = st != NULL; free(st);
         if (has) continue;
         if (ntried < MAX_GROUPS) snprintf(tried[ntried++], sizeof tried[0], "%s", g->id);
+        if (!g->can_moderate) { { char m[200]; snprintf(m, sizeof m, "'%.60s' fica de fora: você não é dono nem administrador (%d membros)", g->name, g->nm); gsync_log(m); } continue; }
         char why[120]; char *snap = snap_build(s, g, 1, why, sizeof why);
-        if (!snap) { char lg[300]; snprintf(lg, sizeof lg, "sync de grupos: '%s' sem snapshot: %s", g->name, why); dmcall_log(lg); continue; }
-        send_obj("group.sign", snap, NULL, NULL); free(snap);
+        if (!snap) { char m[260]; snprintf(m, sizeof m, "'%.60s' sem snapshot: %s", g->name, why); gsync_log(m); continue; }
+        { char m[200]; snprintf(m, sizeof m, "assinando '%.60s' (%d membros)", g->name, g->nm); gsync_log(m); } send_obj("group.sign", snap, NULL, NULL); free(snap);
         last_mig = now; return;   /* um por vez */
     }
 }
@@ -525,7 +531,6 @@ void groups_tick(app_state_t *s) {
         free(text);
         if (s->busy) break;   /* um POST por quadro */
     }
-    groups_sync_tick(s);
 }
 
 /* convida: entra na lista (precisa ter publicado a identidade) e o core assina; o código volta no evento */
@@ -674,6 +679,7 @@ static void groups_chat_watch_tick(app_state_t *s) {
 }
 void groups_roster_reset(void) { memset(g_rw, 0, sizeof g_rw); memset(g_cw, 0, sizeof g_cw); }   /* o core reiniciou: nada do que foi pedido vale mais */
 void groups_roster_tick(app_state_t *s) {
+    groups_sync_tick(s);   /* todo quadro (groups_dialogs só roda quando a tela de grupos é desenhada) */
     if (!s->rtc_session_ready) return;
     groups_chat_watch_tick(s);
     int slot = 0;
