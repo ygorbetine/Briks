@@ -26,16 +26,16 @@ class GroupVoiceTest {
     private val out = File(System.getenv("RENDER_OUT") ?: "A:/BRiskCall/downloads-samsung/pc-render/voz-grupo").apply { mkdirs() }
 
     class Host(override val activity: Activity) : UiHost {
-        var joined: String? = null; var left = 0; var calls = 0; var room = ""
+        var joined: String? = null; var left = 0; var allow = true; var calls = 0; var room = ""
         override val myName = "Ygor Betine"; override val myFp = "fp-eu"; override val myNick = "ygor"; override val myStatus = ""; override val myAvatarUrl = ""
         override val friends = emptyList<Friend>()
         override fun messages(fp: String) = emptyList<Msg>()
         override val status = "ok"; override val netMode = "p2p"; override val sfuConfigured = true
         override val inRoom get() = room.isNotEmpty(); override val activeMode = ""; override val roomName get() = room
-        override val peers = emptyList<Peer>(); override val myLevel = 0f; override val micOn = true; override val deaf = false; override val log = emptyList<String>(); override val versionName = "t"
+        override val peers = emptyList<Peer>(); override val myLevel = 0f; override var micOn = true; override val deaf = false; override val log = emptyList<String>(); override val versionName = "t"
         override fun openChat(f: Friend) {}; override fun closeChat() {}; override fun sendMessage(fp: String, text: String) {}; override fun setNetMode(mode: String) {}
-        override fun joinRoom(room: String) { joined = room; this.room = room }; override fun leaveRoom() { left++; room = "" }; override fun showCall() { calls++ }
-        override fun setMic(on: Boolean) {}; override fun setDeaf(on: Boolean) {}; override fun logout() {}
+        override fun joinRoom(room: String) { if (!allow) return; joined = room; this.room = room }; override fun leaveRoom() { left++; room = "" }; override fun showCall() { calls++ }
+        override fun setMic(on: Boolean) { micOn = on }; override fun setDeaf(on: Boolean) {}; override fun logout() {}
         override fun saveName(name: String) {}; override fun saveNick(nick: String) {}; override fun pickPhoto(camera: Boolean) {}; override fun resetPhoto() {}
         override fun saveStatus(text: String) {}; override fun toast(msg: String) {}; override fun themeChanged() {}
     }
@@ -67,28 +67,34 @@ class GroupVoiceTest {
         val host = Host(act); val screen = GroupsScreen(host); screen.open(g)
         val fl = android.widget.FrameLayout(act).apply { addView(screen.view) }
         val w = (411 * act.resources.displayMetrics.density).toInt(); val h = (891 * act.resources.displayMetrics.density).toInt()
-        screen.tab = "members"; screen.refresh(); shot("canais-vazio", fl, w, h)
+        screen.tab = "voice"; screen.refresh(); shot("canais-vazio", fl, w, h)
         // observa a presença de voz do grupo com a lista de membros
         val watch = sent.first { it.first == "group.roster.watch" }.second
         assertEquals("g1", watch.getString("group")); assertEquals(3, watch.getJSONArray("members").length())
-        assertTrue(texts(fl).contains("Ninguém na sala"))
+        assertTrue(texts(fl).contains("Ninguém na sala")); assertFalse(texts(fl).any { it.contains("chega em breve") })
 
         // o PC mostra quem está na sala; o celular lista
         assertTrue(GroupVoice.onEvent(JSONObject().put("ev", "group.roster").put("group", "g1").put("room", "vr-123").put("total", 2)
             .put("members", JSONArray().put(JSONObject().put("fp", "fp1").put("name", "Caroline").put("live", false)).put(JSONObject().put("fp", "fp2").put("name", "Enzo")))))
         screen.refresh(); assertTrue(texts(fl).any { it.contains("Caroline") && it.contains("Enzo") }); shot("canais-com-gente", fl, w, h)
 
-        // Entrar: sala "g-vr-123", anuncia presença, leva à aba Chamada
-        sent.clear(); assertTrue(click(fl, "Entrar"))
+        // sem permissão de microfone: não entra; ao conceder, entra sozinho na sala tocada
+        host.allow = false; sent.clear(); assertTrue(click(fl, "Sala de voz")); assertNull(host.joined); assertEquals(0, host.calls)
+        host.allow = true; GroupVoice.permissionResult(true)
         assertEquals("g-vr-123", host.joined); assertEquals(1, host.calls)
         val here = sent.first { it.first == "group.roster.here" }.second
         assertEquals("vr-123", here.getString("room")); assertEquals("g1", here.getString("group"))
-        screen.refresh(); assertTrue(texts(fl).contains("Sair")); assertTrue(texts(fl).any { it.contains("Ygor Betine (você)") }); shot("canais-na-sala", fl, w, h)
+        screen.refresh(); assertTrue(texts(fl).any { it.contains("Você está aqui") }); assertTrue(texts(fl).contains("Mutar")); assertTrue(texts(fl).contains("Sair")); shot("canais-na-sala", fl, w, h)
 
-        // sai: o "here" some quando o app avisa (MainActivity.leaveRoom -> GroupVoice.leftRoom)
+        // mutar pelo botão da linha
+        assertTrue(click(fl, "Mutar")); assertFalse(host.micOn); screen.refresh(); assertTrue(texts(fl).contains("Ativar mic"))
+        // tocar de novo na sala em que já está leva à aba Chamada; tocar em outra avisa
+        val calls0 = host.calls; assertTrue(click(fl, "Sala de voz")); assertEquals(calls0 + 1, host.calls)
+        assertTrue(click(fl, "Jogos")); assertEquals("g-vr-123", host.joined)
+
+        // sair pelo botão da linha; o app avisa o GroupVoice (MainActivity.leaveRoom -> leftRoom)
         sent.clear(); assertTrue(click(fl, "Sair")); assertEquals(1, host.left)
         GroupVoice.leftRoom(); assertEquals("", sent.first { it.first == "group.roster.here" }.second.getString("room"))
-        // sala vazia some da lista
         GroupVoice.onEvent(JSONObject().put("ev", "group.roster").put("group", "g1").put("room", "vr-123").put("members", JSONArray()))
         assertTrue(GroupVoice.who("vr-123").isEmpty())
         GroupVoice.forget(); GroupStore.clear()

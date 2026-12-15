@@ -45,6 +45,7 @@ class GroupsScreen(private val host: UiHost) {
         sv.addView(list, ViewGroupLP.match())
         listPane.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
         view.addView(listPane, FrameLayout.LayoutParams(-1, -1)); view.addView(detail, FrameLayout.LayoutParams(-1, -1))
+        GroupVoice.install(host)
         GroupStore.onChange = { c.runOnUiThread { refresh() } }
         GroupStore.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
         IdentityAdopt.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
@@ -209,7 +210,7 @@ class GroupsScreen(private val host: UiHost) {
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(12)) }
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
         sv.addView(col, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
-        fun row(icon: String, name: String, sub: String, n: Int, active: Boolean, tapIt: () -> Unit): View {
+        fun row(icon: String, name: String, sub: String, n: Int, active: Boolean, extra: List<View> = emptyList(), tapIt: () -> Unit): View {
             val r = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12)); background = c.ripple(c.glass(16f), 16f); tap { tapIt() } }
             r.addView(c.label(icon, 18f, if (active) Brand.INK else Brand.DIM, medium = true), LinearLayout.LayoutParams(c.dp(26), -2))
             val t = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(8), 0, c.dp(8), 0) }
@@ -217,6 +218,7 @@ class GroupsScreen(private val host: UiHost) {
             if (sub.isNotEmpty()) t.addView(c.label(sub, 12f, Brand.DIM).apply { setPadding(0, c.dp(2), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
             if (n > 0) r.addView(badge(n))
+            for (v in extra) r.addView(v)
             return r.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) } }
         }
         if (!voice) {
@@ -229,12 +231,17 @@ class GroupsScreen(private val host: UiHost) {
         return }
         col.addView(c.sectionTitle("Canais de voz · ${g.voiceChannels.size}"))
         if (g.voiceChannels.isEmpty()) col.addView(c.label("Sem canais de voz.", 14f, Brand.DIM))
+        GroupVoice.watch(g)   // presença de voz do grupo (quem está em cada sala), a mesma do PC
         for (ch in g.voiceChannels) {
             val id = ch.optString("id"); val who = GroupVoiceBridge.occupants(g.id, id)
             val here = GroupVoiceBridge.currentChannel() == id
             val sub = when { here -> "Você está aqui" + if (who.isNotEmpty()) " · " + who.joinToString(", ") else ""; who.isNotEmpty() -> who.joinToString(", "); else -> "Ninguém na sala" }
-            col.addView(row("🔊", ch.optString("name"), sub, 0, here) {
-                if (!GroupVoiceBridge.connected) host.toast("A voz do grupo chega em breve. Por enquanto use a aba Chamada.") else GroupVoiceBridge.onVoiceChannelTap(g, ch)
+            // dentro da sala: botões de mutar e de sair direto na linha
+            val extra = if (!here) emptyList() else listOf(
+                c.glassButton(if (host.micOn) "Mutar" else "Ativar mic", radius = 14f) { host.setMic(!host.micOn); GroupStore.onChange() }.apply { minHeight = c.dp(40) },
+                c.glassButton("Sair", radius = 14f, textColor = 0xFFFF6B6B.toInt()) { GroupVoice.leaveCurrent() }.apply { minHeight = c.dp(40) })
+            col.addView(row("🔊", ch.optString("name"), sub, 0, here, extra) {
+                if (!GroupVoiceBridge.connected) host.toast("A voz do grupo não está disponível.") else GroupVoiceBridge.onVoiceChannelTap(g, ch)
             })
         }
     }
@@ -288,7 +295,6 @@ class GroupsScreen(private val host: UiHost) {
             row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
             col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) })
         }
-        GroupVoicePanel.addTo(col, host, g)
         col.addView(c.space(h = 12))
         col.addView(c.primaryButton("Convidar (copiar código)") { GroupStore.requestCode(g) })
         col.addView(c.space(h = 8))

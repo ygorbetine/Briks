@@ -125,6 +125,10 @@ class MainActivity : Activity(), UiHost {
         inRoomV = true; statusV = "Entrando na sala $room (${if (netModeV == "sfu") "Servidor" else "Direto"})…"
     }
     override fun showCall() { shell?.showTab("call") }
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        if (code == 1) app.briks.mobile.ui.GroupVoice.permissionResult(res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED)
+    }
     override fun leaveRoom() { app.briks.mobile.call.CallService.stop(this); app.briks.mobile.ui.GroupVoice.leftRoom(); app.briks.mobile.stream.ScreenShareService.stop(this); app.briks.mobile.stream.StreamHub.onRoom(false); Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
     override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)); updatePip(); app.briks.mobile.call.CallService.refresh(this) }
     /** "Grupo · canal" para a notificação da chamada. */
