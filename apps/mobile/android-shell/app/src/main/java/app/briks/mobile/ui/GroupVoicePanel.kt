@@ -3,7 +3,6 @@ package app.briks.mobile.ui
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import app.briks.mobile.Core
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -30,7 +29,7 @@ object GroupVoice {
         if (watched[g.id] == sig) return
         if (watched.size >= 4 && !watched.containsKey(g.id)) return
         watched[g.id] = sig
-        Core.send("group.roster.watch", JSONObject().put("group", g.id).put("members", JSONArray(ms.map { JSONObject().put("fp", it.optString("fp")).put("name", it.optString("name")) })))
+        GroupStore.sender("group.roster.watch", JSONObject().put("group", g.id).put("members", JSONArray(ms.map { JSONObject().put("fp", it.optString("fp")).put("name", it.optString("name")) })))
         if (hereGroup == g.id && hereRoom.isNotEmpty()) here(g.id, hereRoom)
     }
     fun leftRoom() { if (hereGroup.isNotEmpty()) here(hereGroup, "") }
@@ -39,7 +38,7 @@ object GroupVoice {
     /** Anuncia (ou tira, com sala vazia) a minha presença na sala de voz do grupo. */
     fun here(group: String, room: String) {
         hereGroup = if (room.isEmpty()) "" else group; hereRoom = room
-        Core.send("group.roster.here", JSONObject().put("group", group).put("room", room).put("live", false))
+        GroupStore.sender("group.roster.here", JSONObject().put("group", group).put("room", room).put("live", false))
     }
 
     /** Eventos do core; true se era do assunto. */
