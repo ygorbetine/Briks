@@ -88,9 +88,10 @@ class GroupsRenderTest {
         var tapped = ""
         GroupVoiceBridge.connected = true; GroupVoiceBridge.onVoiceChannelTap = { _, ch -> tapped = ch.optString("id") }
         GroupVoiceBridge.occupants = { _, ch -> if (ch == "voz-g1") listOf("Caroline", "Enzo") else emptyList() }
-        screen.tab = "channels"; screen.refresh(); shot("grupo-canais", fl, w, h)
+        screen.tab = "text"; screen.textOpen = false; screen.refresh(); shot("grupo-canais-texto", fl, w, h)
+        screen.tab = "voice"; screen.refresh(); shot("grupo-canais", fl, w, h)
         GroupVoiceBridge.currentChannel = { "voz-g1" }; screen.refresh(); shot("grupo-canais-na-voz", fl, w, h)
-        screen.tab = "chat"; screen.refresh(); shot("grupo-conversa-canais", fl, w, h)
+        screen.tab = "text"; screen.textOpen = true; screen.refresh(); shot("grupo-conversa-canais", fl, w, h)
         assertEquals(0, GroupStore.unread("geral-g1"))   // abrir a conversa marcou o canal aberto como lido
         assertEquals(2, GroupStore.unread("memes-g1"))
         GroupVoiceBridge.currentChannel = { null }; GroupVoiceBridge.connected = false
