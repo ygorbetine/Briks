@@ -32,7 +32,60 @@ object GroupVoice {
         GroupStore.sender("group.roster.watch", JSONObject().put("group", g.id).put("members", JSONArray(ms.map { JSONObject().put("fp", it.optString("fp")).put("name", it.optString("name")) })))
         if (hereGroup == g.id && hereRoom.isNotEmpty()) here(g.id, hereRoom)
     }
-    fun leftRoom() { if (hereGroup.isNotEmpty()) here(hereGroup, "") }
+    // ---- ligação com a tela de Grupos (GroupVoiceBridge) ----
+    private var pend: Triple<String, String, String>? = null   // (grupo, chave da sala, nome da sala) à espera da permissão do microfone
+    private var hostRef: UiHost? = null
+
+    /** Liga os ganchos da [GroupVoiceBridge]: toque na sala entra/sai, ocupantes vêm da presença do core. */
+    fun install(host: UiHost) {
+        hostRef = host
+        GroupVoiceBridge.occupants = { _, ch -> occupantsOf(ch) }
+        GroupVoiceBridge.currentChannel = { currentChannelId() }
+        GroupVoiceBridge.onVoiceChannelTap = { g, ch -> tap(g, ch) }
+        GroupVoiceBridge.connected = true
+    }
+
+    private fun chanById(id: String): Pair<GroupStore.Group, JSONObject>? {
+        for (g in GroupStore.all()) for (ch in g.voiceChannels) if (ch.optString("id") == id) return g to ch
+        return null
+    }
+    private fun occupantsOf(chId: String): List<String> {
+        val (_, ch) = chanById(chId) ?: return emptyList()
+        val me = hostRef?.myFp ?: ""
+        return who(roomKey(ch)).filter { it.fp != me }.map { it.name }
+    }
+    private fun currentChannelId(): String? {
+        val h = hostRef ?: return null
+        if (!h.inRoom) return null
+        for (g in GroupStore.all()) for (ch in g.voiceChannels) if (roomName(ch) == h.roomName) return ch.optString("id")
+        return null
+    }
+
+    /** Toque na sala: entra (pede o microfone se faltar); se já está nela, leva à aba Chamada (mutar, ensurdecer, sair). */
+    fun tap(g: GroupStore.Group, ch: JSONObject) {
+        val h = hostRef ?: return
+        val rn = roomName(ch)
+        if (h.inRoom && h.roomName == rn) { h.showCall(); return }
+        if (h.inRoom) { h.toast("Você já está em outra sala. Saia dela antes."); return }
+        pend = Triple(g.id, roomKey(ch), rn)
+        h.joinRoom(rn)
+        commitPending()
+    }
+    /** Se a entrada aconteceu, anuncia a presença e abre a aba Chamada; senão (sem permissão) mantém pendente. */
+    private fun commitPending() {
+        val h = hostRef ?: return; val p = pend ?: return
+        if (!h.inRoom || h.roomName != p.third) return
+        pend = null; here(p.first, p.second); h.showCall(); GroupStore.onChange()
+    }
+    /** O Android respondeu ao pedido do microfone: se foi concedido e havia uma sala esperando, entra agora. */
+    fun permissionResult(granted: Boolean) {
+        val h = hostRef ?: return; val p = pend ?: return
+        if (!granted) { pend = null; h.toast("Sem o microfone não dá para entrar na sala de voz."); return }
+        h.joinRoom(p.third); commitPending()
+    }
+    fun leaveCurrent() { val h = hostRef ?: return; if (h.inRoom) { h.leaveRoom(); GroupStore.onChange() } }
+
+    fun leftRoom() { pend = null; if (hereGroup.isNotEmpty()) here(hereGroup, "") }
     fun forget() { synchronized(this) { roster.clear() }; watched.clear(); hereGroup = ""; hereRoom = "" }
 
     /** Anuncia (ou tira, com sala vazia) a minha presença na sala de voz do grupo. */
