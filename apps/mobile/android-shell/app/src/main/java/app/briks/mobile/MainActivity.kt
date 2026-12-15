@@ -161,6 +161,7 @@ class MainActivity : Activity(), UiHost {
         root = FrameLayout(this).apply { setBackgroundColor(Brand.NIGHT) }
         setContentView(root)
         show("login")
+        if (b == null) app.briks.mobile.ui.IntroSound.play(this)   // abertura: só na criação nova (não ao girar a tela)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
         Thread {
@@ -213,7 +214,7 @@ class MainActivity : Activity(), UiHost {
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED) else registerReceiver(pipReceiver, f)
     }
     override fun onStop() { try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}; super.onStop() }
-    override fun onDestroy() { mainH.removeCallbacks(presenceLoop); super.onDestroy() }
+    override fun onDestroy() { mainH.removeCallbacks(presenceLoop); if (isFinishing) app.briks.mobile.ui.IntroSound.stop(); super.onDestroy() }
 
     // ---------------------------------------------------------------- eventos do core
     private fun note(s: String) { logQ.addLast(s); while (logQ.size > 40) logQ.removeFirst() }

@@ -71,6 +71,13 @@ class RenderTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()   // o trilho lateral (paisagem) é aplicado num post
         shell.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         shell.view.layout(0, 0, w, h)
+        repeat(2) {   // o recuo sob a barra é calculado depois do layout: repete até estabilizar
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            fun force(v: View) { v.forceLayout(); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) force(v.getChildAt(i)) }
+            force(shell.view)
+            shell.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            shell.view.layout(0, 0, w, h)
+        }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         shell.view.draw(Canvas(bmp))
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
