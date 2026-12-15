@@ -124,6 +124,22 @@ pub fn store(dir: &Path, user_id: &str, bytes: &[u8]) -> AResult<PathBuf> {
     Ok(path)
 }
 
+/// Miniatura da imagem de um grupo para a sincronização de conta (cabe no limite de 4 KB de um item de estado): JPEG quadrado pequeno em base64.
+/// `None` se não há imagem; tenta tamanhos e qualidades menores até caber em `max_b64` caracteres.
+pub fn group_thumb_b64(file: &Path, max_b64: usize) -> Option<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = std::fs::read(file).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    for (side, q) in [(72u32, 70u8), (64, 62), (56, 55), (48, 50), (40, 45)] {
+        let small = img.resize_exact(side, side, image::imageops::FilterType::Lanczos3).to_rgb8();
+        let mut out = Vec::new();
+        if image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, q).encode_image(&small).is_err() { continue; }
+        let b = STANDARD.encode(&out);
+        if b.len() <= max_b64 { return Some(b); }
+    }
+    None
+}
+
 /// @nick provisório para mostrar enquanto o servidor não devolve o definitivo: derivado do NOME, nunca do e-mail.
 pub fn nick_hint(display_name: &str) -> String {
     let mut out = String::new();
@@ -147,4 +163,26 @@ pub fn nick_hint(display_name: &str) -> String {
     }
     let out = out.trim_end_matches('_').to_string();
     if out.len() < 3 { String::new() } else { out }
+}
+
+#[cfg(test)]
+mod thumb_tests {
+    use super::*;
+    #[test]
+    fn group_thumb_fits_state_limit() {
+        let dir = std::env::temp_dir().join(format!("briks-thumb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // imagem "ruidosa" 256x256 (pior caso para o JPEG)
+        let mut img = image::RgbImage::new(256, 256);
+        for (x, y, p) in img.enumerate_pixels_mut() { *p = image::Rgb([(x * 7 + y * 13) as u8, (x ^ y) as u8, (x * y) as u8]); }
+        let f = dir.join("g.jpg");
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88).encode_image(&img).unwrap();
+        std::fs::write(&f, &out).unwrap();
+        let b = group_thumb_b64(&f, 3400).expect("cabe");
+        assert!(b.len() <= 3400);
+        assert!(serde_json::json!({ "j": b }).to_string().len() <= 4096);
+        assert!(group_thumb_b64(&dir.join("nao-existe.jpg"), 3400).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

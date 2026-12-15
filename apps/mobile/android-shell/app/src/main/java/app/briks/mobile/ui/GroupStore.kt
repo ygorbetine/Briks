@@ -23,6 +23,13 @@ object GroupStore {
         val channels: List<JSONObject> get() = snap.optJSONArray("channels").let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }
         val textChannels get() = channels.filter { it.optString("kind") != "voice" }
         val voiceChannels get() = channels.filter { it.optString("kind") == "voice" }
+        fun member(fp: String) = members.firstOrNull { it.optString("fp") == fp }
+        val isOwner get() = ownerFp.isNotEmpty() && ownerFp == myFp
+        /** Dono ou administrador: as mesmas permissões do PC (convidar, expulsar, mudar o grupo). */
+        val canModerate get() = isOwner || (myFp.isNotEmpty() && member(myFp)?.optBoolean("admin") == true)
+        /** Mesmas regras do PC: só o dono muda cargos; moderador expulsa quem não é o dono nem outro administrador (o dono expulsa administradores). */
+        fun canChangeRole(fp: String) = isOwner && fp != ownerFp && fp != myFp
+        fun canKick(fp: String) = canModerate && fp != ownerFp && fp != myFp && (isOwner || member(fp)?.optBoolean("admin") != true)
     }
 
     /** Envio ao core; os testes no PC trocam por um que não faz nada. */
@@ -34,6 +41,47 @@ object GroupStore {
     private var dir: File? = null
     @Volatile var myFp = ""
     var watching = false
+    // ----- alterações do grupo (cargos, expulsão, convite): o core assina o novo snapshot e ele sobe pela sincronização de conta,
+    // que é o mesmo caminho que o PC usa. O PC (e quem estiver online) aceita se a assinatura e a autoridade conferem.
+    class Invite(val groupId: String, val fp: String, val name: String) { var longCode = "" }
+    private class PendingSign(val groupId: String, val notice: String, val invite: Invite? = null)
+    @Volatile private var pendingSign: PendingSign? = null
+    @Volatile private var pendingInvite: Invite? = null
+    /** Convite a amigo pronto: (convite, código curto ou longo). A tela manda pela conversa direta. */
+    @Volatile var onFriendInvite: (Invite, String) -> Unit = { _, _ -> }
+    private fun imgFile(gid: String) = File(dir ?: File("."), "grp-" + gid.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64) + ".jpg")
+    /** Foto do grupo vinda do PC (miniatura sincronizada); "" se o PC não tem imagem. */
+    fun imagePath(gid: String): String = imgFile(gid).takeIf { dir != null && it.exists() }?.absolutePath ?: ""
+    fun editMembers(g: Group, notice: String, invite: Invite? = null, change: (MutableList<JSONObject>) -> Unit) {
+        if (!g.canModerate) { onNotice("Só o dono e os administradores mudam o grupo."); return }
+        val list = g.members.map { JSONObject(it.toString()) }.toMutableList()
+        change(list)
+        val s = JSONObject(g.snap.toString())
+        s.put("members", JSONArray(list)); s.put("version", g.snap.optLong("version") + 1); s.put("signature", ""); s.put("signer_fp", "")
+        pendingSign = PendingSign(g.id, notice, invite)
+        send("group.sign", JSONObject().put("snapshot", s))
+    }
+    /** Promove ou rebaixa (só o dono). O administrador precisa da chave pública: vem do amigo; sem ela o core recusa. */
+    fun setAdmin(g: Group, fp: String, on: Boolean, jwk: JSONObject?) {
+        if (!g.canChangeRole(fp)) { onNotice("Só o dono muda os cargos."); return }
+        if (on && jwk == null) { onNotice("Ainda não tenho a chave dessa pessoa. Ela precisa ser sua amiga e abrir o Briks uma vez."); return }
+        editMembers(g, if (on) "Agora administrador." else "Não é mais administrador.") { l ->
+            val i = l.indexOfFirst { it.optString("fp") == fp }; if (i < 0) return@editMembers
+            l[i].put("admin", on); if (on) l[i].put("jwk", jwk) else l[i].remove("jwk")
+        }
+    }
+    fun kick(g: Group, fp: String) {
+        if (!g.canKick(fp)) { onNotice("Você não pode expulsar essa pessoa."); return }
+        editMembers(g, "Membro expulso.") { l -> l.removeAll { it.optString("fp") == fp } }
+    }
+    /** Convida um amigo: entra na lista do grupo (se ainda não está), o core assina, e o código curto vai para ele pela conversa direta. */
+    fun inviteFriend(g: Group, fp: String, name: String, jwk: JSONObject?) {
+        if (!g.canModerate) { onNotice("Só o dono e os administradores podem convidar."); return }
+        val inv = Invite(g.id, fp, name)
+        if (g.member(fp) != null) { pendingInvite = inv; send("group.code", JSONObject().put("snapshot", g.snap)); return }
+        editMembers(g, "", inv) { l -> l.add(JSONObject().put("fp", fp).put("name", name).put("admin", false)) }
+    }
+    private fun requestShort(inv: Invite, longCode: String) { inv.longCode = longCode; pendingInvite = inv; send("group.invite.short", JSONObject().put("package", longCode)) }
     /** A tela se registra aqui; chamado na thread do IPC (a tela passa para a thread principal). */
     @Volatile var onChange: () -> Unit = {}
     /** Aviso curto para o usuário (resultado de entrar por convite, sair...). */
@@ -112,6 +160,12 @@ object GroupStore {
             "session.ready" -> { myFp = e.optString("fingerprint"); watchAll(); onChange(); return true }
             "sync.apply" -> when (e.optString("kind")) {
                 "group" -> { e.optJSONObject("snapshot")?.let { accept(it, false) }; return true }
+                "state" -> {
+                    val k = e.optString("key"); if (!k.startsWith("gimg:")) return false
+                    val gid = k.removePrefix("gimg:"); val b = e.optJSONObject("value")?.optString("j").orEmpty()
+                    try { if (b.isEmpty()) imgFile(gid).delete() else if (dir != null) imgFile(gid).writeBytes(android.util.Base64.decode(b, android.util.Base64.DEFAULT)) } catch (_: Exception) {}
+                    onChange(); return true
+                }
                 "group_removed" -> { val id = e.optString("group_id"); synchronized(this) { groups.remove(id); saveGroups() }; send("group.chat.unwatch", JSONObject().put("group", id)); onChange(); return true }
                 "message" -> {
                     if (!e.optString("peer_fp").startsWith("g:")) return false
@@ -121,6 +175,12 @@ object GroupStore {
                 }
             }
             "group.chat" -> { if (addMessage(e.optString("channel"), GMsg(e.optString("id"), e.optString("from_fp"), e.optString("author"), e.optString("content"), e.optLong("ts")))) onChange(); return true }
+            "group.invite.short" -> {
+                val pi = pendingInvite ?: return false; pendingInvite = null
+                if (e.optBoolean("ok")) onFriendInvite(pi, e.optString("code"))
+                else { onNotice("Código curto indisponível agora. Copiei o convite completo: cole numa mensagem para ${pi.name}."); onCode(pi.groupId, pi.longCode) }
+                return true
+            }
             "group.chat.sent" -> { if (!e.optBoolean("ok", true)) onNotice("Mensagem do grupo não enviada: ${e.optString("message").ifEmpty { "sem conexão" }}"); return true }
             "group.result" -> {
                 when (e.optString("op")) {
@@ -130,7 +190,22 @@ object GroupStore {
                         if (e.optString("decision") == "removed") { onNotice("Esse convite remove você do grupo."); return true }
                         accept(sn, true); send("sync.group.put", JSONObject().put("snapshot", sn)); return true
                     }
-                    "code" -> { if (e.optBoolean("ok")) onCode(e.optString("group_id"), e.optString("code")) else onNotice(e.optString("message").ifEmpty { "Não foi possível gerar o convite." }); return true }
+                    "code" -> {
+                        val pi = pendingInvite
+                        if (pi != null && pi.groupId == e.optString("group_id")) { if (e.optBoolean("ok")) requestShort(pi, e.optString("code")) else { pendingInvite = null; onNotice(e.optString("message").ifEmpty { "Não foi possível gerar o convite." }) }; return true }
+                        if (e.optBoolean("ok")) onCode(e.optString("group_id"), e.optString("code")) else onNotice(e.optString("message").ifEmpty { "Não foi possível gerar o convite." }); return true
+                    }
+                    "sign" -> {
+                        val ps = pendingSign ?: return false
+                        if (ps.groupId != e.optString("group_id")) return false
+                        pendingSign = null
+                        if (!e.optBoolean("ok")) { onNotice(e.optString("message").ifEmpty { "Não foi possível alterar o grupo." }); return true }
+                        val sn = e.optJSONObject("snapshot") ?: return true
+                        accept(sn, false); send("sync.group.put", JSONObject().put("snapshot", sn)); send("sync.run", JSONObject())
+                        if (ps.notice.isNotEmpty()) onNotice(ps.notice)
+                        ps.invite?.let { requestShort(it, e.optString("code")) }
+                        return true
+                    }
                 }
             }
         }

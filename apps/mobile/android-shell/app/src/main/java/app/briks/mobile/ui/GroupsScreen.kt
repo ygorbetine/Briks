@@ -51,6 +51,7 @@ class GroupsScreen(private val host: UiHost) {
         IdentityAdopt.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
         IdentityAdopt.onNeeded = { c.runOnUiThread { PairActivity.open(c) } }
         GroupStore.onCode = { gid, code -> c.runOnUiThread { shareCode(gid, code) } }
+        GroupStore.onFriendInvite = { inv, code -> c.runOnUiThread { host.sendMessage(inv.fp, "Convite para o grupo " + (GroupStore.get(inv.groupId)?.name ?: "") + ": " + code + "\nNo Briks: Grupos > Entrar com convite e cole este código."); host.toast("Convite enviado para ${inv.name}.") } }
         refresh()
     }
 
@@ -88,7 +89,7 @@ class GroupsScreen(private val host: UiHost) {
 
     private fun groupCard(g: GroupStore.Group): View {
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12)); background = c.ripple(c.glass(18f), 18f); tap { open(g) } }
-        row.addView(c.avatar(48, g.name))
+        row.addView(c.avatar(48, g.name, GroupStore.imagePath(g.id)))
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
         col.addView(c.label(g.name, 16f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         val last = g.textChannels.flatMap { GroupStore.messages(it.optString("id")) }.maxByOrNull { it.at }
@@ -130,11 +131,12 @@ class GroupsScreen(private val host: UiHost) {
         val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(8), c.dp(10), c.dp(16), c.dp(10)) }
         val back = CircleButton(c, 44, R.drawable.ic_back, Brand.INK).onTap { back() }; back.set(Brand.GLASS, stroke = Brand.GLASS_STROKE); back.contentDescription = "Voltar"
         bar.addView(back)
-        bar.addView(c.avatar(40, g.name), LinearLayout.LayoutParams(c.dp(40), c.dp(40)).apply { marginStart = c.dp(12) })
+        bar.addView(c.avatar(40, g.name, GroupStore.imagePath(g.id)), LinearLayout.LayoutParams(c.dp(40), c.dp(40)).apply { marginStart = c.dp(12) })
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(12), 0, 0, 0) }
         col.addView(c.label(g.name, 18f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         col.addView(c.label("${g.members.size} membros", 12f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
         bar.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        if (g.canModerate) bar.addView(c.glassButton("Convidar", radius = 16f) { inviteDialog(g) }.apply { minHeight = c.dp(44) })
         detail.addView(bar)
         val pf = profileFp
         if (pf != null) { memberProfile(g, pf); return }
@@ -269,8 +271,45 @@ class GroupsScreen(private val host: UiHost) {
         if (status.isNotEmpty()) col.addView(c.label(status, 15f, Brand.INK).apply {
             gravity = Gravity.CENTER; setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(12)); background = c.glass(16f)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(16) })
+        val manage = GroupStore.get(g.id)
         if (f != null) col.addView(c.primaryButton("Mandar mensagem") { host.openChat(f) }, LinearLayout.LayoutParams(-1, c.dp(52)).apply { topMargin = c.dp(22) })
         else if (!me) col.addView(c.label("Para conversar em privado, adicione essa pessoa como amigo no Briks.", 13f, Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(c.dp(8), c.dp(18), c.dp(8), 0) })
+        // moderação (mesmas regras do PC): só o dono muda cargos; quem tem permissão expulsa; quem não tem, não vê nada disso
+        if (manage != null && (manage.canChangeRole(fp) || manage.canKick(fp))) {
+            col.addView(c.sectionTitle("Gerenciar").apply { setPadding(c.dp(4), c.dp(24), 0, c.dp(4)) }, LinearLayout.LayoutParams(-1, -2))
+            if (manage.canChangeRole(fp)) {
+                val isAdmin = m.optBoolean("admin")
+                col.addView(c.glassButton(if (isAdmin) "Tornar membro comum" else "Promover a administrador") {
+                    if (!isAdmin && f?.jwk == null) host.toast("Ainda não tenho a chave dessa pessoa. Ela precisa ser sua amiga e abrir o Briks uma vez.")
+                    else GroupStore.setAdmin(manage, fp, !isAdmin, f?.jwk ?: m.optJSONObject("jwk"))
+                }, LinearLayout.LayoutParams(-1, c.dp(52)).apply { topMargin = c.dp(8) })
+            }
+            if (manage.canKick(fp)) col.addView(c.glassButton("Expulsar do grupo", textColor = 0xFFFF6B6B.toInt()) { confirmKick(manage, fp, name) }, LinearLayout.LayoutParams(-1, c.dp(52)).apply { topMargin = c.dp(8) })
+        }
+    }
+
+    private fun confirmKick(g: GroupStore.Group, fp: String, name: String) {
+        android.app.AlertDialog.Builder(c).setTitle("Expulsar $name?").setMessage("${name} sai de ${g.name} em todos os aparelhos. Para voltar, alguém precisa convidar de novo.")
+            .setPositiveButton("Expulsar") { _, _ -> profileFp = null; GroupStore.kick(g, fp) }.setNegativeButton("Cancelar", null).show()
+    }
+
+    /** Convidar: um amigo da lista (o convite segue pela conversa direta) ou copiar o código. */
+    private fun inviteDialog(g: GroupStore.Group) {
+        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(8), c.dp(20), 0) }
+        var dlg: android.app.AlertDialog? = null
+        val friends = host.friends.filter { it.fp.isNotEmpty() }.sortedBy { it.name.lowercase() }
+        if (friends.isEmpty()) box.addView(c.label("Você ainda não tem amigos na lista. Use o código do convite.", 14f, Brand.DIM))
+        for (f in friends.take(30)) {
+            val inGroup = g.member(f.fp) != null
+            val r = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(6), c.dp(8), c.dp(6), c.dp(8)); background = c.ripple(c.glass(14f), 14f)
+                tap { dlg?.dismiss(); GroupStore.inviteFriend(g, f.fp, f.name, f.jwk); host.toast("Preparando o convite para ${f.name}…") } }
+            r.addView(c.avatar(36, f.name, f.avatarUrl))
+            r.addView(c.label(f.name + if (inGroup) "  ·  já está" else "", 15f, Brand.INK).apply { setPadding(c.dp(12), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+            box.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(6) })
+        }
+        val sv = ScrollView(c).apply { addView(box) }
+        dlg = android.app.AlertDialog.Builder(c).setTitle("Convidar para ${g.name}").setView(sv)
+            .setPositiveButton("Copiar código") { _, _ -> GroupStore.requestCode(g) }.setNegativeButton("Fechar", null).show()
     }
 
     private fun membersPane(g: GroupStore.Group) {

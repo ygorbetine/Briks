@@ -365,6 +365,7 @@ void groups_sync_put_all(app_state_t *s) {
         char *sn = stored_snap(&s->groups[i], NULL); if (!sn) continue;
         sbuf b = { 0 }; sb_put(&b, "{\"cmd\":\"sync.group.put\",\"snapshot\":"); sb_put(&b, sn); sb_put(&b, "}");
         core_send(b.p); free(b.p); free(sn);
+        { char im[160]; snprintf(im, sizeof im, "{\"cmd\":\"sync.group.image.put\",\"group_id\":\"%.60s\"}", s->groups[i].id); core_send(im); }   /* miniatura da imagem do grupo para o celular (só sobe se mudou) */
     }
 }
 
@@ -412,6 +413,7 @@ void groups_core_event(app_state_t *s, const jval *j, const char *ev) {
         cui_ctx *ui = cui_app_ui(s->app);
         if (g_gimg[i].tex) { cui_image_destroy(ui, g_gimg[i].tex); g_gimg[i].tex = 0; }
         const char *p = json_str(j, "path", ""); if (p[0]) { int w = 0, h = 0; g_gimg[i].tex = cui_image_load(ui, p, &w, &h); }
+        if (s->acct_user_id[0]) { char im[160]; snprintf(im, sizeof im, "{\"cmd\":\"sync.group.image.put\",\"group_id\":\"%.60s\"}", json_str(j, "group_id", "")); core_send(im); core_send("{\"cmd\":\"sync.run\"}"); }   /* imagem trocada ou removida: o celular recebe a nova */
         cui_request_redraw(ui);
         return;
     }

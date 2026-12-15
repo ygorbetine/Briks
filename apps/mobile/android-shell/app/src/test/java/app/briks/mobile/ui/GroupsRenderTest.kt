@@ -26,7 +26,8 @@ class GroupsRenderTest {
     class Host(override val activity: Activity) : UiHost {
         private fun fr(id: String, nick: String, name: String, on: Boolean, fp: String) = Friend(JSONObject().put("user_id", id).put("nick", nick).put("display_name", name).put("fingerprint", fp), on)
         override val myName = "Ygor Betine"; override val myFp = "fp-eu"; override val myNick = "ygor"; override val myStatus = ""; override val myAvatarUrl = ""
-        override val friends = listOf(fr("1", "luchiin", "Caroline Pereira", true, "fp1"), fr("2", "diozne", "Enzo Benvengo", false, "fp2"))
+        override val friends = listOf(fr("1", "luchiin", "Caroline Pereira", true, "fp1"), fr("2", "diozne", "Enzo Benvengo", false, "fp2").also { it.json.put("public_key", JSONObject().put("x", "xx2").put("y", "yy2")) },
+            fr("3", "wesley", "Wesley", true, "fp3"))
         override fun messages(fp: String) = emptyList<Msg>()
         override val status = "ok"; override val netMode = "p2p"; override val sfuConfigured = true; override val inRoom = false; override val activeMode = ""; override val roomName = ""
         override val peers = emptyList<Peer>(); override val myLevel = 0f; override val micOn = true; override val deaf = false; override val log = emptyList<String>(); override val versionName = "t"
@@ -108,5 +109,64 @@ class GroupsRenderTest {
         assertEquals(1, GroupStore.all().size)
         assertTrue(screen.back() || !screen.isOpen)
         GroupStore.clear()
+    }
+
+    @Test fun groupModerationInviteAndImage() {
+        RuntimeEnvironment.setQualifiers("+w411dp-h891dp-xxhdpi")
+        val act = Robolectric.buildActivity(Activity::class.java).create().get()
+        Themes.update { themeId = "becine"; mode = "dark" }; Themes.apply(act)
+        val sent = mutableListOf<Pair<String, JSONObject>>()
+        GroupStore.sender = { c, j -> sent.add(c to j) }
+        GroupStore.clear(); GroupStore.init(act); GroupStore.myFp = "fp-eu"
+        val d = act.resources.displayMetrics.density; val w = (411 * d).toInt(); val h = (891 * d).toInt()
+        val host = Host(act)
+        val sn = snap("g2", "Mod").put("owner_fp", "fp-eu")
+        sn.getJSONArray("members").getJSONObject(0).put("admin", true).put("jwk", JSONObject().put("kty", "EC").put("crv", "P-256").put("x", "a").put("y", "b"))
+        sn.getJSONArray("members").getJSONObject(1).put("admin", true).put("jwk", JSONObject().put("kty", "EC").put("crv", "P-256").put("x", "c").put("y", "d"))
+        assertTrue(GroupStore.onEvent(JSONObject().put("ev", "sync.apply").put("kind", "group").put("snapshot", sn)))
+        val g = GroupStore.get("g2")!!
+        assertTrue(g.isOwner); assertTrue(g.canModerate)
+        assertTrue(g.canChangeRole("fp2")); assertFalse(g.canChangeRole("fp-eu")); assertTrue(g.canKick("fp1")); assertFalse(g.canKick("fp-eu"))
+        val screen = GroupsScreen(host); screen.open(g); val fl = android.widget.FrameLayout(act).apply { addView(screen.view) }
+        screen.tab = "members"; screen.refresh(); shot("grupo-dono-membros", fl, w, h)
+        screen.profileFp = "fp2"; screen.refresh(); shot("grupo-perfil-gerenciar", fl, w, h)
+        // promover o Enzo: o core recebe o snapshot v2 com ele administrador e a chave pública do amigo
+        GroupStore.setAdmin(g, "fp2", true, host.friends[1].jwk)
+        val sign = sent.last { it.first == "group.sign" }.second.getJSONObject("snapshot")
+        assertEquals(2L, sign.getLong("version"))
+        val enzo = (0 until sign.getJSONArray("members").length()).map { sign.getJSONArray("members").getJSONObject(it) }.first { it.getString("fp") == "fp2" }
+        assertTrue(enzo.getBoolean("admin")); assertEquals("xx2", enzo.getJSONObject("jwk").getString("x"))
+        assertTrue(GroupStore.onEvent(JSONObject().put("ev", "group.result").put("op", "sign").put("ok", true).put("group_id", "g2").put("snapshot", sign).put("code", "briks-grp1.x")))
+        assertTrue(GroupStore.get("g2")!!.member("fp2")!!.optBoolean("admin"))
+        assertTrue(sent.any { it.first == "sync.group.put" })
+        // expulsar o fp9: sai da lista
+        GroupStore.kick(GroupStore.get("g2")!!, "fp9")
+        val sign2 = sent.last { it.first == "group.sign" }.second.getJSONObject("snapshot")
+        assertEquals(3L, sign2.getLong("version")); assertEquals(3, sign2.getJSONArray("members").length())
+        GroupStore.onEvent(JSONObject().put("ev", "group.result").put("op", "sign").put("ok", true).put("group_id", "g2").put("snapshot", sign2).put("code", "briks-grp1.y"))
+        assertNull(GroupStore.get("g2")!!.member("fp9"))
+        // convite a um amigo que ainda não está: entra na lista, assina, pede o código curto e manda
+        var got = ""
+        GroupStore.onFriendInvite = { inv, code -> got = inv.fp + ":" + code }
+        GroupStore.inviteFriend(GroupStore.get("g2")!!, "fp3", "Wesley", null)
+        val sign3 = sent.last { it.first == "group.sign" }.second.getJSONObject("snapshot")
+        assertEquals(4, sign3.getJSONArray("members").length())
+        GroupStore.onEvent(JSONObject().put("ev", "group.result").put("op", "sign").put("ok", true).put("group_id", "g2").put("snapshot", sign3).put("code", "briks-grp1.z"))
+        assertEquals("briks-grp1.z", sent.last { it.first == "group.invite.short" }.second.getString("package"))
+        GroupStore.onEvent(JSONObject().put("ev", "group.invite.short").put("ok", true).put("code", "BRK-ABCD-EFGH"))
+        assertEquals("fp3:BRK-ABCD-EFGH", got)
+        // quem não é dono nem administrador não tem as ações
+        val plain = snap("g3", "Comum")
+        GroupStore.onEvent(JSONObject().put("ev", "sync.apply").put("kind", "group").put("snapshot", plain))
+        val p = GroupStore.get("g3")!!
+        assertFalse(p.canModerate); assertFalse(p.canKick("fp2")); assertFalse(p.canChangeRole("fp2"))
+        screen.profileFp = null; screen.open(p); screen.tab = "members"; screen.profileFp = "fp2"; screen.refresh(); shot("grupo-perfil-sem-permissao", fl, w, h)
+        // foto do grupo vinda do PC (miniatura sincronizada)
+        assertEquals("", GroupStore.imagePath("g2"))
+        assertTrue(GroupStore.onEvent(JSONObject().put("ev", "sync.apply").put("kind", "state").put("key", "gimg:g2").put("value", JSONObject().put("j", "YWJj"))))
+        assertTrue(GroupStore.imagePath("g2").endsWith(".jpg"))
+        GroupStore.onEvent(JSONObject().put("ev", "sync.apply").put("kind", "state").put("key", "gimg:g2").put("value", JSONObject().put("j", "")))
+        assertEquals("", GroupStore.imagePath("g2"))
+        screen.back(); screen.open(GroupStore.get("g2")!!); screen.refresh(); shot("grupo-dono-cabecalho", fl, w, h)
     }
 }
