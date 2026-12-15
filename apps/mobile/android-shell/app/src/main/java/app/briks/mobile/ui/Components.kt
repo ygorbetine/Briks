@@ -209,3 +209,11 @@ class MaxWidthFrame(c: Context) : FrameLayout(c) {
         super.onMeasure(if (size > max) MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY) else w, h)
     }
 }
+
+/** Texto de estado para o usuário: esconde versão do core e mensagens técnicas (o original fica em Ajustes > Diagnóstico). */
+fun friendlyStatus(raw: String): String = when {
+    raw.isEmpty() || raw.startsWith("Iniciando") -> "Conectando ao Briks…"
+    raw.startsWith("Core ") && raw.endsWith("pronto") -> "Pronto para entrar numa sala"
+    raw.startsWith("Core desconectado") -> "Sem conexão com o Briks. Reabra o app."
+    else -> raw
+}

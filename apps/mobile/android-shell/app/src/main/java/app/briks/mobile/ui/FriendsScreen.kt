@@ -44,6 +44,14 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         view.addView(search, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16) })
 
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
+        // não refaz a lista no meio do dedo: reconstruir os itens durante a rolagem cancela o gesto ("às vezes não desliza")
+        sv.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> touching = true
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { touching = false; if (dirty) sv.post { fill() } }
+            }
+            false
+        }
         sv.addView(list, ViewGroupLP.match())
         view.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
         refresh()
@@ -54,11 +62,23 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
     fun refresh() {
         hello.text = "Olá, ${host.myName.trim().split(" ").firstOrNull().orEmpty().ifEmpty { "você" }}"
         me.name = host.myName; me.photoUrl = host.myAvatarUrl; me.presence = 1
-        sub.text = host.status
+        sub.text = when {
+            host.inRoom -> "Em chamada · ${host.roomName}"
+            host.status.startsWith("Core desconectado") || host.status.startsWith("Erro") -> friendlyStatus(host.status)
+            host.status.startsWith("Iniciando") -> "Conectando ao Briks…"
+            host.myStatus.isNotEmpty() -> host.myStatus
+            else -> "Online no celular"
+        }
         fill()
     }
 
+    private var touching = false; private var dirty = false; private var lastSig = ""
+
     private fun fill() {
+        val sig = query + "|" + host.friends.joinToString(";") { "${it.fp},${it.name},${it.nick},${it.online},${it.statusText},${it.avatarUrl}" }
+        if (sig == lastSig && list.childCount > 0) { dirty = false; return }   // nada mudou: não mexe na lista
+        if (touching) { dirty = true; return }
+        lastSig = sig; dirty = false
         list.removeAllViews()
         val all = host.friends
         if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_people, "Nenhum amigo por aqui ainda", "Adicione amigos pelo Briks no computador. Eles aparecem aqui na hora.")); return }

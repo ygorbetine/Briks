@@ -118,7 +118,7 @@ class CallScreen(private val host: UiHost) {
         val inRoom = host.inRoom
         lobby.visibility = if (inRoom) View.GONE else View.VISIBLE
         live.visibility = if (inRoom) View.VISIBLE else View.GONE
-        statusLine.text = host.status; statusLine.setTextColor(Brand.DIM)
+        statusLine.text = friendlyStatus(host.status); statusLine.setTextColor(Brand.DIM)
         modeChips()
         if (inRoom) {
             roomTitle.text = host.roomName.ifEmpty { "Sala" }

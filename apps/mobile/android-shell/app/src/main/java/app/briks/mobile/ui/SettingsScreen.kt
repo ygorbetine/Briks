@@ -42,6 +42,20 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
         at.addView(c.label("Aparência", 16f, Brand.INK, medium = true)); at.addView(c.label("Tema ${Themes.find(Themes.prefs.themeId).name} · cores, texto, densidade", 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
         ap.addView(at, LinearLayout.LayoutParams(0, -2, 1f)); ap.addView(c.icon(R.drawable.ic_chevron, Brand.DIM, 22))
         col.addView(ap, LinearLayout.LayoutParams(-1, -2))
+        col.addView(c.space(8))
+        val snd = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(16), c.dp(12), c.dp(14), c.dp(12)); background = c.glass(18f) }
+        val st = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        st.addView(c.label("Som de abertura", 16f, Brand.INK, medium = true)); st.addView(c.label("Toca ao abrir o app, como no Briks do computador. Não toca no modo silencioso.", 13f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
+        snd.addView(st, LinearLayout.LayoutParams(0, -2, 1f))
+        val sw2 = Switch(c).apply {
+            isChecked = IntroSound.enabled(c); contentDescription = "Som de abertura"
+            val on = intArrayOf(android.R.attr.state_checked); val off = intArrayOf()
+            thumbTintList = android.content.res.ColorStateList(arrayOf(on, off), intArrayOf(Brand.ON_ACCENT, Brand.DIM))
+            trackTintList = android.content.res.ColorStateList(arrayOf(on, off), intArrayOf(Brand.BLUE, Brand.GLASS_STROKE))
+            setOnCheckedChangeListener { _, v -> IntroSound.setEnabled(c, v) }
+        }
+        snd.addView(sw2)
+        col.addView(snd, LinearLayout.LayoutParams(-1, -2))
 
         // rede
         col.addView(c.sectionTitle("Rede das chamadas"))
@@ -58,9 +72,10 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
         col.addView(c.sectionTitle("Diagnóstico"))
         val dg = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14)); background = c.glass(18f) }
         val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tap { logOpen = !logOpen; refresh() } }
-        head.addView(c.label("Estado: ${host.status}", 14f, Brand.INK).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(c.label("Conexão: ${friendlyStatus(host.status)}", 14f, Brand.INK).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(c.label(if (logOpen) "Ocultar" else "Detalhes avançados", 13f, Brand.LINK, medium = true))
         dg.addView(head)
+        if (logOpen) dg.addView(c.label("Detalhe técnico: ${host.status}", 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setTextIsSelectable(true) })
         if (logOpen && host.myFp.isNotEmpty()) dg.addView(c.label("Código técnico: ${host.myFp}", 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setTextIsSelectable(true) })
         if (logOpen) dg.addView(c.label(host.log.takeLast(12).joinToString("\n").ifEmpty { "Nada registrado ainda." }, 11f, Brand.DIM).apply { setPadding(0, c.dp(10), 0, 0); setLineSpacing(0f, 1.1f) })
         col.addView(dg, LinearLayout.LayoutParams(-1, -2))

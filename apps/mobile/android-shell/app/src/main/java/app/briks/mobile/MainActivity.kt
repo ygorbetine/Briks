@@ -197,6 +197,7 @@ class MainActivity : Activity(), UiHost {
         root = FrameLayout(this).apply { setBackgroundColor(Brand.NIGHT) }
         setContentView(root)
         show("login")
+        if (b == null) app.briks.mobile.ui.IntroSound.play(this)   // abertura: só na criação nova (não ao girar a tela)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
         GroupStore.init(this)
@@ -257,7 +258,7 @@ class MainActivity : Activity(), UiHost {
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, f, RECEIVER_NOT_EXPORTED) else registerReceiver(pipReceiver, f)
     }
     override fun onStop() { app.briks.mobile.overlay.OverlayHub.appVisible = false; app.briks.mobile.overlay.OverlayHub.sync(this); try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}; super.onStop() }
-    override fun onDestroy() { app.briks.mobile.overlay.OverlayHub.unregister(this); mainH.removeCallbacks(presenceLoop); if (isFinishing) presenceBye(); super.onDestroy() }
+    override fun onDestroy() { app.briks.mobile.overlay.OverlayHub.unregister(this); mainH.removeCallbacks(presenceLoop); if (isFinishing) { presenceBye(); app.briks.mobile.ui.IntroSound.stop() }; super.onDestroy() }
 
     // ---------------------------------------------------------------- eventos do core
     private fun note(s: String) { logQ.addLast(s); while (logQ.size > 40) logQ.removeFirst() }
@@ -431,7 +432,7 @@ class MainActivity : Activity(), UiHost {
         else { val sh = AppShell(this); shell = sh; root.addView(sh.view, FrameLayout.LayoutParams(-1, -1)); Core.send("presence.friends") }
     }
 
-    private fun refreshStatus() { statusView?.text = statusV; shell?.onStatus() }
+    private fun refreshStatus() { statusView?.text = app.briks.mobile.ui.friendlyStatus(statusV); shell?.onStatus() }
 
     private var emailOpen = false
     private var signupMode = false
@@ -445,7 +446,7 @@ class MainActivity : Activity(), UiHost {
 
     // A aparência da tela vive em LoginScreen.kt; aqui ficam só a validação e os envios ao Core.
     private fun loginScreen() {
-        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, statusV,
+        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, app.briks.mobile.ui.friendlyStatus(statusV),
             onOAuth = { startOAuth(it) },
             onEmailOpen = { emailOpen = it },
             onSignupMode = { signupMode = it; loginMsg = "" },
