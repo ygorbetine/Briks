@@ -164,3 +164,6 @@ Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; 
 - Grupos: a conversa não se refaz mais a cada mensagem nova (só as bolhas), mantendo o teclado aberto. Só verificado em PC; ver com mensagem real no aparelho.
 - "busy" cru no login: já tratado (MainActivity ignora busy/working/pending).
 - Ainda pendente de aparelho: tudo da lista anterior.
+
+## Integracao 2026-12-15 (so PC)
+Mescladas em briks-mobile: presenca 86ffe74, chat-voz 192a871, grupos 7128137+, ui-app (4 abas, fade da barra), stream d21a225. Testes JVM/render: BUILD SUCCESSFUL, 0 erros de render. 3 ABIs compilam. Nada testado no aparelho.
