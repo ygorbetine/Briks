@@ -420,8 +420,14 @@ impl AuthProvider for SupabaseProvider {
         if v.is_null() { return Ok(vec![]); }
         serde_json::from_value(v).map_err(|_| AccountError::new("server", "Resposta inesperada do servidor de contas."))
     }
-    fn key_register(&self, access_token: &str, peer_id: &str, public_key: &Value, device_name: &str) -> AResult<()> {
-        self.rpc(access_token, "account_key_register", json!({ "p_peer_id": peer_id, "p_public_key": public_key, "p_device_name": device_name })).map(|_| ())
+    fn key_register(&self, access_token: &str, peer_id: &str, public_key: &Value, device_name: &str, device_kind: &str) -> AResult<()> {
+        let kind = if device_kind == "mobile" { "mobile" } else { "desktop" };
+        let args = json!({ "p_peer_id": peer_id, "p_public_key": public_key, "p_device_name": device_name, "p_device_kind": kind });
+        match self.rpc(access_token, "account_key_register", args) {
+            // servidor só com a 0009 (sem a 0016): registra sem o tipo, como os clientes 1.6.19
+            Err(e) if e.code == "server_not_ready" => self.rpc(access_token, "account_key_register", json!({ "p_peer_id": peer_id, "p_public_key": public_key, "p_device_name": device_name })).map(|_| ()),
+            r => r.map(|_| ()),
+        }
     }
     fn key_revoke(&self, access_token: &str, peer_id: &str) -> AResult<()> {
         self.rpc(access_token, "revoke_key", json!({ "p_peer_id": peer_id })).map(|_| ())

@@ -139,12 +139,15 @@ static bool in_call(const app_state_t *s, const person_t *p) {   /* está na sua
 }
 
 /* online = batimento recente no servidor (0007) ou está na sua chamada agora (vale mesmo se o servidor ainda não tem a 0007) */
-bool friends_online(const app_state_t *s, const person_t *p) {
-    if (in_call(s, p)) return true;
-    if (ppres_online(p->id)) return true;   /* o amigo me avisou (ppres.c): vale sem servidor de presença */
-    if (s->pres_remote) for (int i = 0; i < s->pres_n; i++) if (s->pres[i].online && !strcmp(s->pres[i].id, p->id)) return true;
-    return false;
+int friends_state(const app_state_t *s, const person_t *p) {
+    bool desk = false, mob = false;
+    const int pp = ppres_state(p->id);   /* o amigo me avisou (ppres.c): vale sem servidor de presença */
+    if (pp == PRES_DESKTOP) desk = true; else if (pp == PRES_MOBILE) mob = true;
+    if (s->pres_remote) for (int i = 0; i < s->pres_n; i++) if (s->pres[i].online && !strcmp(s->pres[i].id, p->id)) { if (s->pres[i].mobile) mob = true; else desk = true; }
+    if (!desk && !mob && in_call(s, p)) desk = true;   /* na chamada comigo e nenhuma outra fonte diz onde: conta como online normal */
+    return ppres_combine(desk, mob);   /* o PC sobrepõe o celular: só mostra "celular" quando é o único aparelho online */
 }
+bool friends_online(const app_state_t *s, const person_t *p) { return friends_state(s, p) != PRES_OFF; }
 
 /* ---- avisos de amigo (FriendNotifyPanel): quem ficou online ou entrou na chamada; a faixa aparece no topo da tela e some sozinha ---- */
 static char fn_text[100]; static ULONGLONG fn_until;
@@ -224,8 +227,8 @@ static bool row_narrow(void) { return g_panel_w < 330.0f; }
 static bool row_tiny(void) { return g_panel_w < 240.0f; }
 #define ROW_BEGIN(ui, p) \
     cui_box((ui), .id = "fr", .dir = CUI_ROW, .width = CUI_FILL, .pad_x = row_narrow() ? 8 : 12, .pad_y = row_narrow() ? 6 : 8, .gap = row_narrow() ? 8 : 12, .radius = 14, .bg = B_GLASS_CARD, .border = 1, .border_color = B_GLASS_BORDER_SOFT, .align = CUI_ALIGN_CENTER)
-static void row_ident(cui_ctx *ui, const person_t *p, const char *sub_override, int online) {   /* online: 1 verde, 0 cinza, -1 sem estado (pedidos: ainda não são amigos) */
-    if (online < 0) briks_avatar(ui, p->name, row_narrow() ? 32 : 36, friend_photo(p->id)); else briks_avatar_status(ui, p->name, row_narrow() ? 32 : 36, friend_photo(p->id), online);   /* bolinha no avatar: verde = online, cinza = offline */
+static void row_ident(cui_ctx *ui, const person_t *p, const char *sub_override, int online) {   /* online: 2 verde + celular, 1 verde, 0 cinza, -1 sem estado (pedidos: ainda não são amigos) */
+    if (online < 0) briks_avatar(ui, p->name, row_narrow() ? 32 : 36, friend_photo(p->id)); else briks_avatar_state(ui, p->name, row_narrow() ? 32 : 36, friend_photo(p->id), online);   /* bolinha no avatar: verde = online, cinza = offline */
     cui_column(ui, .gap = 1, .width = CUI_FILL) {
         cui_row(ui, .gap = 6, .align = CUI_ALIGN_CENTER) {
             cui_text(ui, p->name, .nowrap = true);
@@ -331,13 +334,13 @@ static void friend_row(cui_ctx *ui, app_state_t *s, int i) {
     cui_push_id_int(ui, 9000 + i);
     ROW_BEGIN(ui, p) {
         if (row_narrow()) {
-            cui_box(ui, .id = "who", .dir = CUI_ROW, .gap = 8, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .clip = true) { row_ident(ui, p, NULL, friends_online(s, p)); }
+            cui_box(ui, .id = "who", .dir = CUI_ROW, .gap = 8, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .clip = true) { row_ident(ui, p, NULL, friends_state(s, p)); }
             if (briks_hover(ui, "who")) briks_tip("Abrir a conversa");
             const bool hov = briks_hover(ui, "fr") || s->active_friend == i;   /* muito estreito: as ações aparecem só com o mouse em cima ou com a conversa aberta */
             if (!row_tiny() || hov) cui_menu(ui, "Mais", .icon = CUI_ICON_ELLIPSIS, .icon_only = true, .placement = CUI_PLACE_BOTTOM_END) { friend_menu_items(ui, s, i, p, true); }
             if (briks_clicked_r(ui, "who", 12.0f)) app_open_friend(s, i);
         } else {
-            row_ident(ui, p, NULL, friends_online(s, p));
+            row_ident(ui, p, NULL, friends_state(s, p));
             if (cui_icon_button(ui, CUI_ICON_MESSAGE_SQUARE, .tooltip = "Mensagem")) app_open_friend(s, i);
             { const bool off = friends_bell_off(s, p->id);   /* AMI-15: sino por amigo */
               if (cui_icon_button(ui, off ? CUI_ICON_VOLUME_X : CUI_ICON_BELL, .tooltip = off ? "Avisos desligados: ligar" : "Avisar quando ficar online")) friends_bell_set(s, p->id, !off); }

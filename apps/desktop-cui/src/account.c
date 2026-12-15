@@ -139,7 +139,7 @@ void account_retry(app_state_t *s) { s->acct_asked = false; s->acct_state = ACCT
 
 void account_logout(app_state_t *s) {
     chat_dm_reset(s);
-    if (core_state() == CORE_READY) { core_send("{\"cmd\":\"presence.clear\"}"); core_send("{\"cmd\":\"account.logout\"}"); s->pres_n = 0; ppres_reset(); }
+    if (core_state() == CORE_READY) { core_send("{\"cmd\":\"presence.clear\",\"device\":\"desktop\"}"); core_send("{\"cmd\":\"account.logout\"}"); s->pres_n = 0; ppres_reset(); }
     s->acct_state = ACCT_OUT; s->acct_view = AV_MAIN; s->acct_bridge = BRIDGE_NONE;
     s->acct_user_id[0] = s->acct_nick[0] = s->acct_error[0] = s->acct_info[0] = 0;
     s->user_nick[0] = 0; set_photo(s, NULL);
@@ -301,6 +301,7 @@ static void on_devices(app_state_t *s, const jval *j) {
         const jval *e = json_at(d, i); int k = s->dev_n++;
         copy(s->devs[k].peer, sizeof s->devs[k].peer, json_str(e, "peer_id", ""));
         copy(s->devs[k].name, sizeof s->devs[k].name, json_str(e, "device_name", ""));
+        s->devs[k].mobile = !strcmp(json_str(e, "device_kind", "desktop"), "mobile");   /* servidor sem a 0016 não manda o campo: computador */
         iso_date(s->devs[k].created, sizeof s->devs[k].created, json_str(e, "created_at", ""));
         iso_date(s->devs[k].used, sizeof s->devs[k].used, json_str(e, "last_used_at", ""));
     }
@@ -452,7 +453,7 @@ static void on_presence(app_state_t *s, const jval *j) {
     for (int i = 0; i < json_len(f) && s->pres_n < MAX_FRIENDS; i++) {
         const jval *p = json_at(f, i);
         copy(s->pres[s->pres_n].id, sizeof s->pres[0].id, json_str(p, "user_id", ""));
-        s->pres[s->pres_n].online = jbool(p, "online"); s->pres_n++;
+        s->pres[s->pres_n].online = jbool(p, "online"); s->pres[s->pres_n].mobile = !strcmp(json_str(p, "device", ""), "mobile"); s->pres_n++;   /* sem "device" (servidor sem a 0015) = PC */
     }
     cui_request_redraw(cui_app_ui(s->app));
 }
@@ -469,7 +470,7 @@ void account_presence_tick(app_state_t *s) {
     last_list = now;
     if (!changed && !s->pres_remote && last && now - last < 300000) return;   /* servidor sem a 0007: só tenta de novo a cada 5 min */
     last = now; inv_sent = s->invisible; copy(who, sizeof who, s->acct_user_id);
-    char line[96]; snprintf(line, sizeof line, "{\"cmd\":\"presence.beat\",\"invisible\":%s}", s->invisible ? "true" : "false");
+    char line[96]; snprintf(line, sizeof line, "{\"cmd\":\"presence.beat\",\"device\":\"desktop\",\"invisible\":%s}", s->invisible ? "true" : "false");
     core_send(line);
 }
 

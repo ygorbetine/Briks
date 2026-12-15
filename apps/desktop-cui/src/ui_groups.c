@@ -1101,8 +1101,8 @@ bool groups_members_panel(cui_ctx *ui, app_state_t *s) {
         for (int i = 0; i < g->nm; i++) {
             gmember_t *m = &g->m[i]; const bool owner = !strcmp(m->id, g->owner), me = !strcmp(m->id, s->user_id);
             const bool manage = !owner && !me && g->can_moderate && (g->is_owner || !m->admin);
-            bool online = me;
-            for (int f = 0; !online && f < s->friend_count; f++) if (!strcmp(s->friends[f].id, m->id)) online = friends_online(s, &s->friends[f]);
+            bool online = me; int dev = me ? 1 : 0;   /* dev: 1 online no PC, 2 só no celular */
+            for (int f = 0; !online && f < s->friend_count; f++) if (!strcmp(s->friends[f].id, m->id)) { dev = friends_state(s, &s->friends[f]); online = dev != 0; }
             cui_push_id_int(ui, 7600 + i);
             cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .pad_x = 8, .pad_y = 6, .gap = 10, .radius = 14, .align = CUI_ALIGN_CENTER) {
                 briks_avatar(ui, m->name, 34, person_photo(s, m->id, m->name));
@@ -1112,7 +1112,7 @@ bool groups_members_panel(cui_ctx *ui, app_state_t *s) {
                         if (owner) role_pill(ui, "DONO", B_C3);
                         else if (m->admin) role_pill(ui, "ADMIN", B_C1);
                         if (me) role_pill(ui, "VOCÊ", B_ONLINE);
-                        if (online && !me) cui_text(ui, "online", .size = 11.5f, .color = B_ONLINE);
+                        if (online && !me) cui_text(ui, dev == 2 ? "online no celular" : "online", .size = 11.5f, .color = B_ONLINE);
                     }
                 }
                 if (manage) {

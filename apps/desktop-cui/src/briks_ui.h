@@ -121,7 +121,7 @@ typedef struct {
     int friends_tab; char friends_q[64];                            /* aba do hub de Amigos (0 todos, 1 online, 2 pendentes, 3 bloqueados, 4 adicionar) e a busca */
     bool chan_open, members_open, gren_open, gleave_open; char chan_name[48], grp_name_edit[96], gchan_id[48]; int chan_kind;   /* grupos (ui_groups.c) */
     bool unfriend_open; char unfriend_id[48], unfriend_name[96]; bool blocked_loaded;
-    struct { char id[48]; bool online; } pres[MAX_FRIENDS]; int pres_n; bool pres_remote;   /* presença por batimento (0007): quem está online; pres_remote=false = servidor sem a 0007 */
+    struct { char id[48]; bool online, mobile; } pres[MAX_FRIENDS]; int pres_n; bool pres_remote;   /* presença por batimento (0007): quem está online; pres_remote=false = servidor sem a 0007 */
     char my_jwk[260];                                                                         /* minha chave pública (session.ready), compacta */
     bool join_open, ginv_open, ginv_wait; char join_err[160]; char *ginv_code; char join_code[32768]; char ginv_short[24], ginv_short_msg[200], ginv_err[240]; int ginv_short_st; unsigned long long ginv_short_t0;   /* 1.4.1: código curto BRK-XXXX-XXXX (0=ainda não, 1=pedindo, 2=pronto, 3=indisponível) */   /* convite de grupo: colar e entrar / mostrar o código */
     char gnick[32], gnick_msg[140]; person_t gnick_hit; bool gnick_found;                       /* convite por @nick (friends.lookup): busca e resultado */
@@ -206,7 +206,7 @@ typedef struct {
     int hk_status[4];                                          /* HKS_* (hotkeys.h): mutar, ensurdecer, transmissão, parar transmissão */
     char *amg_code; char amg_in[1024], amg_msg[200]; bool amg_wait; int amg_pend;   /* amigo P2P por código assinado (friends_code_card) */
     /* PRF-12: computadores ligados ao @nick (core: account.devices / account.device_revoke; migração 0009) */
-    struct { char peer[48]; char name[72]; char created[16]; char used[16]; } devs[12];
+    struct { char peer[48]; char name[72]; char created[16]; char used[16]; bool mobile; } devs[12];   /* mobile: aparelho do tipo celular (0016) */
     int dev_n; bool dev_remote, dev_have; char dev_current[48], dev_msg[160], dev_confirm[48]; unsigned long long dev_asked_at;
     /* AMI-16: "Desconectar P2P" (fecha só o chat privado com um amigo; a chamada e a amizade ficam) */
     char dmoff[8][160]; int dmoff_n; bool dmdisc_open; char dmdisc_fp[160], dmdisc_name[96];
@@ -393,6 +393,7 @@ size_t profile_clean_text(char *t, size_t max_chars);   /* texto de usuário (st
 #define STATUS_MAX_CHARS 64                                      /* limite do status (o servidor e o core cortam em 64) */
 void friends_notify_tick(app_state_t *s);                       /* detecta amigo que ficou online / entrou na chamada */
 void friends_notify_banner(cui_ctx *ui, app_state_t *s);        /* faixa de aviso (some sozinha em ~7 s) */
+int friends_state(const app_state_t *s, const person_t *p);   /* 0 offline, 1 online no PC (ou na chamada), 2 online só pelo celular */
 bool friends_online(const app_state_t *s, const person_t *p);   /* online de verdade (batimento) ou na sua chamada agora */
 void account_presence_tick(app_state_t *s);                      /* batimento de ~60 s (account.c) */                              /* perfil local: presença do programa em uso, persistência (profile.c) */
 void rtc_set_mic(app_state_t *s, bool on);
@@ -600,8 +601,40 @@ static inline void briks_avatar_online(cui_ctx *ui, const char *name, float size
         }
     }
 }
+/* glifo de celular (contorno + botão) do tamanho de um ícone de 16px, para listas (a fonte de ícones só tem monitor e telefone de chamada) */
+static inline void briks_phone_glyph(cui_ctx *ui, float h, cui_color col) {
+    const float w = h * 0.62f;
+    cui_box(ui, .width = CUI_PX(w), .height = CUI_PX(h), .radius = w * 0.24f, .border = 2, .border_color = col, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_bottom = 2.0f) {
+        cui_box(ui, .width = CUI_PX(w * 0.3f), .height = CUI_PX(2.0f), .radius = 1.0f, .bg = col) {}
+    }
+}
 /* avatar de AMIGO com a bolinha de estado sempre visível: verde = online, cinza = offline */
+static inline void briks_avatar_phone(cui_ctx *ui, float size) {   /* ícone de celular (corpo, tela e botão) à esquerda da bolinha, só quando o celular é o único aparelho online */
+    const float d = size < 30.0f ? 10.0f : size < 60.0f ? 12.0f : 16.0f, w = d * 0.66f, h = d * 1.08f;
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_END, .pad_right = d + 1.0f) {
+        cui_box(ui, .width = CUI_PX(w), .height = CUI_PX(h), .radius = w * 0.28f, .bg = B_ONLINE, .border = 2, .border_color = CUI_RGB(0x17101f), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+            cui_box(ui, .width = CUI_PX(w * 0.52f), .height = CUI_PX(h * 0.5f), .radius = 1.5f, .bg = CUI_RGB(0x17101f)) {}
+        }
+    }
+}
+/* st: 0 offline (cinza), 1 online, 2 online só no celular (bolinha verde + ícone de celular) */
+static inline void briks_avatar_state(cui_ctx *ui, const char *name, float size, cui_texture photo, int st);
 static inline void briks_avatar_status(cui_ctx *ui, const char *name, float size, cui_texture photo, bool online) {
+    briks_avatar_state(ui, name, size, photo, online ? 1 : 0);
+}
+static inline void briks_avatar_state(cui_ctx *ui, const char *name, float size, cui_texture photo, int st) {
+    if (st == 2) {
+        const float d = size < 30.0f ? 10.0f : size < 60.0f ? 12.0f : 16.0f;
+        cui_box(ui, .dir = CUI_STACK, .width = CUI_PX(size), .height = CUI_PX(size)) {
+            briks_avatar(ui, name, size, photo);
+            cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_END) {
+                cui_box(ui, .width = CUI_PX(d), .height = CUI_PX(d), .radius = d * 0.5f, .bg = B_ONLINE, .border = 2, .border_color = CUI_RGB(0x17101f)) {}
+            }
+            briks_avatar_phone(ui, size);
+        }
+        return;
+    }
+    const bool online = st == 1;
     if (online) { briks_avatar_online(ui, name, size, photo, true); return; }
     const float d = size < 30.0f ? 10.0f : size < 60.0f ? 12.0f : 16.0f;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_PX(size), .height = CUI_PX(size)) {

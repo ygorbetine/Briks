@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static struct { char id[48]; ULONGLONG last, replied; bool reply_due; } g_pp[MAX_FRIENDS];
+static struct { char id[48]; ULONGLONG last, last_mob, replied; bool reply_due; } g_pp[MAX_FRIENDS];
 static ULONGLONG g_sent;          /* último anúncio meu */
 static bool g_sent_invisible;     /* o que anunciei na última vez */
 static char g_who[48];
@@ -19,11 +19,14 @@ static int slot_for(const char *id, bool create) {
     return freeslot;
 }
 
-bool ppres_online(const char *friend_id) {
-    if (!friend_id || !friend_id[0]) return false;
+int ppres_state(const char *friend_id) {   /* PRES_OFF / PRES_DESKTOP / PRES_MOBILE: cada aparelho tem o seu prazo; um expirar não derruba o outro */
+    if (!friend_id || !friend_id[0]) return PRES_OFF;
     const int i = slot_for(friend_id, false);
-    return i >= 0 && ppres_fresh(g_pp[i].last, GetTickCount64());
+    if (i < 0) return PRES_OFF;
+    const ULONGLONG now = GetTickCount64();
+    return ppres_combine(ppres_fresh(g_pp[i].last, now), ppres_fresh(g_pp[i].last_mob, now));
 }
+bool ppres_online(const char *friend_id) { return ppres_state(friend_id) != PRES_OFF; }
 
 void ppres_event(app_state_t *s, const jval *j) {
     const char *fp = json_str(j, "fp", ""), *kind = json_str(j, "kind", "");
@@ -32,16 +35,17 @@ void ppres_event(app_state_t *s, const jval *j) {
     for (int i = 0; i < s->friend_count; i++) if (!strcmp(s->friends[i].fp, fp)) { f = &s->friends[i]; break; }
     if (!f || friends_blocked(s, f->id)) return;                          /* só de amigo, e não bloqueado */
     const int k = slot_for(f->id, true); if (k < 0) return;
-    if (!strcmp(kind, "bye")) { g_pp[k].last = 0; cui_request_redraw(cui_app_ui(s->app)); return; }
     const jval *ack = json_get(j, "data"); const jval *a = ack ? json_get(ack, "ack") : NULL;
-    g_pp[k].last = GetTickCount64();
+    const bool mob = !strcmp(json_str(ack, "device", ""), "mobile");   /* sem o campo (cliente antigo) = PC */
+    if (!strcmp(kind, "bye")) { if (mob) g_pp[k].last_mob = 0; else g_pp[k].last = 0; cui_request_redraw(cui_app_ui(s->app)); return; }
+    if (mob) g_pp[k].last_mob = GetTickCount64(); else g_pp[k].last = GetTickCount64();
     if (!(a && a->type == J_BOOL && a->b)) g_pp[k].reply_due = true;     /* ele acabou de entrar: eu respondo que estou aqui */
     cui_request_redraw(cui_app_ui(s->app));
 }
 
 static void send_hello(const char *kind, bool ack, const char (*ids)[48], int n) {
     if (n <= 0) return;
-    char line[128 + 128 * 52]; int w = snprintf(line, sizeof line, "{\"cmd\":\"presence.hello\",\"kind\":\"%s\",\"ack\":%s,\"friends\":[", kind, ack ? "true" : "false");
+    char line[128 + 128 * 52]; int w = snprintf(line, sizeof line, "{\"cmd\":\"presence.hello\",\"device\":\"desktop\",\"kind\":\"%s\",\"ack\":%s,\"friends\":[", kind, ack ? "true" : "false");
     for (int i = 0; i < n && w < (int)sizeof line - 64; i++) w += snprintf(line + w, sizeof line - w, "%s\"%s\"", i ? "," : "", ids[i]);
     snprintf(line + w, sizeof line - w, "]}");
     core_send(line);
