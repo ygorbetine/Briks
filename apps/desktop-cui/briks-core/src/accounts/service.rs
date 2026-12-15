@@ -234,10 +234,38 @@ pub fn install_id(dir: &std::path::Path) -> String {
     id
 }
 fn new_install_id(dir: &std::path::Path) -> String { let _ = std::fs::remove_file(dir.join("install-id")); install_id(dir) }
+/// Nome e tipo deste aparelho para a lista "aparelhos ligados à conta". O app Android manda o modelo (`device.info`);
+/// no PC vale o nome do computador (COMPUTERNAME, senão o comando `hostname`).
+static DEVICE_INFO: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
+pub fn set_device_info(kind: &str, name: &str) {
+    let k = if kind == "mobile" { "mobile" } else { "desktop" };
+    let n: String = name.trim().chars().take(64).collect();
+    if let Ok(mut g) = DEVICE_INFO.lock() { *g = (k.to_string(), n); }
+}
+fn device_kind() -> String {
+    let k = DEVICE_INFO.lock().map(|g| g.0.clone()).unwrap_or_default();
+    if !k.is_empty() { k } else if cfg!(target_os = "android") { "mobile".into() } else { "desktop".into() }
+}
+fn host_name() -> String {
+    for var in ["COMPUTERNAME", "HOSTNAME"] {
+        let n = std::env::var(var).unwrap_or_default();
+        if !n.trim().is_empty() { return n; }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(o) = std::process::Command::new("hostname").creation_flags(0x0800_0000).output() {
+            let n = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if !n.is_empty() { return n; }
+        }
+    }
+    String::new()
+}
 fn computer_name() -> String {
-    let n = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let given = DEVICE_INFO.lock().map(|g| g.1.clone()).unwrap_or_default();
+    let n = if !given.is_empty() { given } else { host_name() };
     let n: String = n.trim().chars().take(64).collect();
-    if n.is_empty() { "Este computador".into() } else { n }
+    if !n.is_empty() { n } else if device_kind() == "mobile" { "Celular".into() } else { "Este computador".into() }
 }
 
 /// Lista os computadores da conta para a UI. `remote=false`: o servidor ainda não tem a 0009 (a UI esconde o cartão).
@@ -274,10 +302,10 @@ async fn signed_in_ex(rt: &Runtime, acc: &Accounts, tx: &mpsc::Sender<Value>, re
             let _ = tx.send(json!({ "ev": "account.profile", "nick": p.nick, "fingerprint": p.fingerprint, "display_name": p.display_name })).await;
             // liga este computador à conta (profile_keys): sem a 0009 no servidor, segue sem a lista de computadores
             let jwk = serde_json::to_value(id.public_jwk()).unwrap_or(Value::Null);
-            let mut r = acc.key_register(&install_id(&rt.data_dir), jwk.clone(), &computer_name()).await;
+            let mut r = acc.key_register_kind(&install_id(&rt.data_dir), jwk.clone(), &computer_name(), &device_kind()).await;
             if matches!(&r, Err(e) if e.code == "key_revoked") && explicit {
                 // entrou de novo de propósito neste computador: ele ganha uma instalação nova (a revogada continua revogada)
-                r = acc.key_register(&new_install_id(&rt.data_dir), jwk, &computer_name()).await;
+                r = acc.key_register_kind(&new_install_id(&rt.data_dir), jwk, &computer_name(), &device_kind()).await;
             }
             if let Err(e) = r {
                 if e.code == "key_revoked" { let _ = tx.send(json!({ "ev": "account.notice", "error_code": e.code, "message": e.message })).await; }
@@ -407,6 +435,11 @@ impl Service {
         }
         let (rt, tx) = (self.rt.clone(), self.tx.clone());
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        if cmd == "account.device_info" {
+            // o app diz o tipo e o nome do aparelho ("mobile", "Samsung SM-S731B") antes de entrar na conta
+            set_device_info(&s("kind"), &s("name"));
+            return true;
+        }
         let Some(acc) = rt.acc.clone() else {
             let ev = with(base(&rt, "signed_out"), json!({ "error_code": "not_configured", "message": rt.reason }));
             tokio::spawn(async move {

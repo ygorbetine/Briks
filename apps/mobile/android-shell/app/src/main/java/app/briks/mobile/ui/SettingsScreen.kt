@@ -62,6 +62,8 @@ class SettingsScreen(private val host: UiHost, private val onAppearance: () -> U
 
         // conta
         col.addView(c.sectionTitle("Conta"))
+        host.loadDevices()
+        devicesCard(c, { host.revokeDevice(it) }) { refresh() }?.let { col.addView(it, LinearLayout.LayoutParams(-1, -2)); col.addView(c.space(12)) }
         col.addView(c.glassButton("Sair da conta", Brand.DANGER) { host.logout() }.apply {
             background = c.ripple(c.rounded(0x22E95555, 18f, 0x66E95555), 18f)
         }, LinearLayout.LayoutParams(-1, c.dp(52)))
