@@ -29,6 +29,8 @@ class GroupsScreen(private val host: UiHost) {
     var tab = "text"   // text (canais de texto) | voice (canais de voz) | members
     /** Dentro de "Canais de texto": true = conversa do canal aberta; false = lista de canais. */
     var textOpen = false
+    /** Perfil de um membro aberto (fp), por cima das abas. */
+    var profileFp: String? = null
     private val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
     private var draft = ""
     private var emojiOpen = false
@@ -100,7 +102,7 @@ class GroupsScreen(private val host: UiHost) {
 
     fun open(g: GroupStore.Group) { openId = g.id; channelId = g.textChannels.firstOrNull()?.optString("id"); tab = "text"; textOpen = g.textChannels.size <= 1; draft = ""; showDetail(g) }
     /** Botão Voltar: fecha o grupo aberto. */
-    fun back(): Boolean { if (openId == null) return false; openId = null; channelId = null; showList(); return true }
+    fun back(): Boolean { if (openId == null) return false; if (profileFp != null) { profileFp = null; refresh(); return true }; openId = null; channelId = null; showList(); return true }
 
     // ----- membros, com foto e @ quando é um amigo
     private fun friendOf(fp: String) = host.friends.firstOrNull { it.fp == fp }
@@ -133,6 +135,8 @@ class GroupsScreen(private val host: UiHost) {
         col.addView(c.label("${g.members.size} membros", 12f, Brand.DIM).apply { setPadding(0, c.dp(3), 0, 0) })
         bar.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         detail.addView(bar)
+        val pf = profileFp
+        if (pf != null) { memberProfile(g, pf); return }
         // abas Canais de texto | Canais de voz | Membros
         val tabs = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
         val un = GroupStore.unread(g)
@@ -235,6 +239,33 @@ class GroupsScreen(private val host: UiHost) {
         }
     }
 
+    /** Perfil de um membro: foto grande, nome, @, cargo, status, presença e "Mandar mensagem" (só para amigos: a DM do app é por amigo). */
+    private fun memberProfile(g: GroupStore.Group, fp: String) {
+        val m = g.members.firstOrNull { it.optString("fp") == fp }
+        if (m == null) { profileFp = null; showDetail(g); return }
+        val me = isMe(g, m); val f = if (me) null else friendOf(fp)
+        val name = if (me) host.myName.ifEmpty { m.optString("name") } else f?.name ?: m.optString("name").ifEmpty { "Membro" }
+        val nick = (if (me) host.myNick else f?.nick ?: "").removePrefix("@")
+        val role = when { fp == g.ownerFp -> "Dono"; m.optBoolean("admin") -> "Administrador"; else -> "Membro" }
+        val status = if (me) host.myStatus else f?.statusText ?: ""
+        val online = me || f?.online == true
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(c.dp(20), c.dp(8), c.dp(20), c.dp(16)) }
+        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        sv.addView(col, ViewGroup.LayoutParams(-1, -2)); detail.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(c.avatar(112, name, if (me) host.myAvatarUrl else f?.avatarUrl ?: "", if (online) 1 else 0), LinearLayout.LayoutParams(c.dp(112), c.dp(112)))
+        col.addView(c.label(name + if (me) " (você)" else "", 22f, Brand.INK, medium = true).apply { gravity = Gravity.CENTER; setPadding(0, c.dp(14), 0, 0) })
+        if (nick.isNotEmpty()) col.addView(c.label("@$nick", 15f, Brand.LINK, medium = true).apply { gravity = Gravity.CENTER; setPadding(0, c.dp(4), 0, 0) })
+        col.addView(c.label(role, 13f, if (role == "Membro") Brand.DIM else Brand.INK, medium = true).apply {
+            setPadding(c.dp(14), c.dp(6), c.dp(14), c.dp(6)); background = c.rounded(Brand.GLASS_STRONG, 14f, Brand.GLASS_STROKE)
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = c.dp(12) })
+        col.addView(c.label(when { me -> "Online · você"; f == null -> "Não está na sua lista de amigos"; f.online -> if (f.mobile) "Online no celular" else "Online"; else -> "Offline" }, 14f, if (online) Brand.INK else Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(0, c.dp(12), 0, 0) })
+        if (status.isNotEmpty()) col.addView(c.label(status, 15f, Brand.INK).apply {
+            gravity = Gravity.CENTER; setPadding(c.dp(16), c.dp(12), c.dp(16), c.dp(12)); background = c.glass(16f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(16) })
+        if (f != null) col.addView(c.primaryButton("Mandar mensagem") { host.openChat(f) }, LinearLayout.LayoutParams(-1, c.dp(52)).apply { topMargin = c.dp(22) })
+        else if (!me) col.addView(c.label("Para conversar em privado, adicione essa pessoa como amigo no Briks.", 13f, Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(c.dp(8), c.dp(18), c.dp(8), 0) })
+    }
+
     private fun membersPane(g: GroupStore.Group) {
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), 0, c.dp(16), c.dp(12)) }
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
@@ -246,7 +277,7 @@ class GroupsScreen(private val host: UiHost) {
             val name = if (me) host.myName.ifEmpty { m.optString("name") } else f?.name ?: m.optString("name").ifEmpty { "Membro" }
             val nick = if (me) host.myNick else f?.nick ?: ""
             val role = when { fp == g.ownerFp -> "Dono"; m.optBoolean("admin") -> "Administrador"; else -> "" }
-            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); background = c.glass(18f) }
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10)); background = c.ripple(c.glass(18f), 18f); tap { profileFp = fp; showDetail(g) } }
             row.addView(c.avatar(44, name, if (me) host.myAvatarUrl else f?.avatarUrl ?: "", if (f?.online == true || me) 1 else 0))
             val t = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(14), 0, c.dp(8), 0) }
             t.addView(c.label(name + if (me) " (você)" else "", 16f, Brand.INK, medium = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
