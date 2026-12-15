@@ -39,8 +39,8 @@ class FriendsScrollTest {
         val w = a.resources.displayMetrics.widthPixels; val hh = a.resources.displayMetrics.heightPixels
         f.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY)); f.view.layout(0, 0, w, hh)
         val sv = scrollOf(f.view)!!
-        val list = sv.getChildAt(0) as ViewGroup
-        assertTrue("a lista precisa rolar: lista=${list.height} sv=${sv.height} filhos=${list.childCount}", list.height > sv.height)
+        val list = (sv.getChildAt(0) as ViewGroup).getChildAt(2) as ViewGroup
+        assertTrue("a tela precisa rolar", (sv.getChildAt(0)).height > sv.height)
         sv.scrollTo(0, 600); ShadowLooper.idleMainLooper()
         val first = list.getChildAt(1)
 
