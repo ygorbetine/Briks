@@ -402,7 +402,7 @@ class MainActivity : Activity(), UiHost {
                 val v = e.optJSONObject("value")
                 if (v != null && Themes.fromJson(v, requireNewer = true)) { Themes.save(this, touch = false); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT); if (screen != "login") rebuildShell(shell?.let { it.sub ?: it.tab }) else show("login") }
             }
-            "net.sfu" -> if (e.optString("state") == "lost" && inRoomV && e.optString("message").contains("outro aparelho")) {
+            "net.sfu", "net.dup" -> if ((e.optString("ev") == "net.dup" || e.optString("state") == "lost") && inRoomV && e.optString("message").contains("outro aparelho")) {
                 // o servidor só aceita uma sessão por conta na sala: quem entrou depois fica, esta caiu (como no Discord)
                 leaveRoom(); toast("Sua conta entrou nesta sala em outro aparelho. Você saiu daqui."); statusV = "Sua conta entrou em outro aparelho"; refreshStatus(); shell?.onCall()
             }
