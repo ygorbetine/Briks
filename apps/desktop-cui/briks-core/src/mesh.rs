@@ -573,6 +573,14 @@ impl Actor {
         Ok(pc)
     }
 
+    /// O par já comprovado tem a MINHA impressão digital (mesma conta em outro aparelho) e entrou depois de mim.
+    fn same_account_later(&self, peer: &str) -> bool {
+        if std::env::var("BRIKS_P2P_SAME_ACCOUNT").map(|v| v == "allow").unwrap_or(false) { return false; }
+        let Some(p) = self.peers.get(peer) else { return false };
+        if p.fp.as_deref() != Some(self.identity.fingerprint().as_str()) { return false; }
+        matches!(self.joined.get(peer), Some(j) if *j != u64::MAX && *j > self.cfg.joined_at)
+    }
+
     async fn add_peer(&mut self, peer_id: &str) -> Result<()> {
         let gen = self.next_gen; self.next_gen += 1;
         let recv = [Arc::new(RecvState::default()), Arc::new(RecvState::default())];
@@ -1523,6 +1531,14 @@ impl Actor {
                 p.name = v["displayName"].as_str().unwrap_or("").chars().take(64).collect();
                 let fp8: String = p.fp.as_deref().unwrap_or("").chars().take(8).collect();
                 self.dlog(&format!("identidade de {fp8} comprovada"));
+                // mesma conta em outro aparelho na sala: quem entrou depois fica (como no SFU/Discord); BRIKS_P2P_SAME_ACCOUNT=allow desliga (testes)
+                if self.same_account_later(peer) {
+                    let ids: Vec<String> = self.peers.keys().cloned().collect();
+                    for id in ids { self.drop_peer(&id).await; }
+                    self.emit(MeshEvent::Share(json!({ "ev": "net.dup", "message": "esta conta entrou na chamada em outro aparelho" }))).await;
+                    self.dead = true;
+                    return;
+                }
                 self.after_auth(peer).await;
             }
             "chat.message" => {
