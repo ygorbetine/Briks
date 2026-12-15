@@ -107,3 +107,24 @@ NADA abaixo foi testado em aparelho (considerar NÃO testado, mesmo que sessões
 - Saída de áudio (alto-falante, fone com fio, Bluetooth): usa `MODE_IN_COMMUNICATION` + `setCommunicationDevice`; não foi ouvido. Conferir se "Automático" mantém o comportamento anterior e se sair da sala devolve o modo normal.
 - Painel de sons (soundboard): **não implementado** (no desktop a interface toca o som; no Android precisa de player próprio).
 - Reações a mensagens: não implementadas.
+
+### Conferido no aparelho depois do merge `81f1bc2` (2026-12-14, 19:04-19:12)
+- Abertura logada, Amigos, Ajustes (perfil @becine, Aparência, rede) e a grade de 12 temas.
+- Tema Becine (azul + roxo + quase preto) aplicado ao app inteiro; "Magenta solar" separado.
+- PiP da chamada: entrar na sala P2P e apertar Home vira janelinha "sala-teste / Conectado · Direto" com botão. (Mutar/Sair dentro do PiP e voltar tocando na janelinha NÃO foram testados.)
+- Modo de rede voltou para P2P (padrão).
+
+### Rodada no aparelho com o build 3b167d1 (2026-12-14, 19:18)
+Passou: instala por cima (pacote unico app.briks.mobile; uidemo removido), restaura a sessao, presenca propria (ponto verde) e consulta de presenca (presence.friends), lista de 8 amigos com fotos, tela de conversa (dm.open sem enviar), Ajustes, temas.
+Nao exercitado: DM de ida e volta, presenca de terceiros, emoji/anexos (todos os 8 amigos offline na hora e nao enviei mensagens a contatos reais sem autorizacao); grupos (nao ha tela de grupos no Android ainda).
+
+### Celular desconectado (2026-12-14, ~19:30)
+O usuario retirou o celular. Estado deixado: app.briks.mobile (build 3b167d1, arm64) instalado, fechado, logado, modo de rede P2P, tema Becine. Sem adb daqui em diante ate o usuario avisar.
+Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assistir tela (mobile-stream), chat/voz avancados, overlay, presenca com icone de celular (mobile-presenca; migration 0015 NAO aplicada no Supabase), DM e presenca de terceiros com amigo online, Mutar/Sair no PiP, sala com 2 clientes, 32 bits, login nativo no build final, sync entre dispositivos.
+
+## Pendente no aparelho — Grupos (mobile-grupos)
+- [ ] Abrir a cópia local do desktop uma vez e conferir que os grupos aparecem na aba Grupos do celular (conta @becine).
+- [ ] Escrever no grupo pelo celular e ver no PC (e o contrário), em P2P e em SFU.
+- [ ] Entrar com convite (código `briks-grp1.…`), copiar convite, sair do grupo (some no PC também?).
+- [ ] Fechar/reabrir o app: grupos e mensagens continuam (cópia em `groups.json`).
+- [ ] Teclado fecha ao chegar mensagem? (a tela de conversa se refaz a cada mensagem)

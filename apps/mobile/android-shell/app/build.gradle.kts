@@ -24,6 +24,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging { jniLibs { useLegacyPackaging = true } }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -33,6 +34,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    // renderização das telas em PNG no PC (ui/RenderTest.kt), sem aparelho nem emulador
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.12.2")
 }
 
 tasks.withType<Test> { systemProperty("briks.render.out", "A:/BRiskCall/downloads-samsung/pc-render/chat-voz") }

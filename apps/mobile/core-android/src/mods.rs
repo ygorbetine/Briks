@@ -31,6 +31,8 @@ mod friend_invite;
 mod group_sync;
 #[path = "../../../desktop-cui/briks-core/src/grouproster.rs"]
 mod grouproster;
+#[path = "../../../desktop-cui/briks-core/src/groupchat.rs"]
+mod groupchat;
 #[path = "../../../desktop-cui/briks-core/src/ice.rs"]
 mod ice;
 #[path = "../../../desktop-cui/briks-core/src/atrest.rs"]

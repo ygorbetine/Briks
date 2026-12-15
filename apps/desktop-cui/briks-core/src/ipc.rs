@@ -271,6 +271,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
     let ev_tx = acct_tx.clone();   // eventos de tarefas em segundo plano (teste de rede)
     let mut account = crate::accounts::service::Service::new(accounts.clone(), acct_tx);   // contas online: account.*, friends.*, import.*
     let mut roster_ch: std::collections::HashMap<String, realtime::Realtime> = std::collections::HashMap::new();   // grupo -> canal de presença (GRP-17)
+    let mut gchat_ch: std::collections::HashMap<String, realtime::Realtime> = std::collections::HashMap::new();   // grupo -> canal de texto do grupo (groupchat.rs)
     let mut dm_links: std::collections::HashMap<String, DmLink> = Default::default();   // fp do amigo -> canal direto (DM sem sala de voz)
     let (dm_tx, mut dm_rx) = mpsc::channel::<(String, MeshEvent)>(256);
     let mut dm_seq = 0u64;
@@ -840,6 +841,40 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                             let _ = c.send(if v["slot"].as_u64() == Some(1) { MeshCmd::Share2Watch { key, on, path: cfg.data_dir.join("video").join(format!("remote-{safe}-2.bin")) } } else { MeshCmd::ShareWatch { key, on, path: cfg.data_dir.join("video").join(format!("remote-{safe}.bin")) } }).await;
                         }
                     }
+                    // texto dos canais do grupo em tempo real (groupchat.rs): independe do modo de rede da chamada (P2P/SFU)
+                    "group.chat.watch" => {
+                        let gid = v["group"].as_str().unwrap_or("").to_string();
+                        let (Some(id), Some(url), Some(key)) = (identity.clone(), cfg.realtime_url.clone(), cfg.realtime_key.clone()) else {
+                            out(&mut wr, json!({ "ev": "error", "where": "group.chat.watch", "message": "sinalização ou sessão indisponível" })).await?;
+                            continue;
+                        };
+                        if !crate::grouproster::valid_id(&gid) || (!gchat_ch.contains_key(&gid) && gchat_ch.len() >= crate::groupchat::MAX_GROUPS) {
+                            out(&mut wr, json!({ "ev": "error", "where": "group.chat.watch", "message": "grupo inválido ou observando grupos demais" })).await?;
+                            continue;
+                        }
+                        let members: Vec<String> = v["members"].as_array().map(|a| a.iter().take(crate::groupchat::MAX_MEMBERS).filter_map(|m| m.as_str().or_else(|| m["fp"].as_str()))
+                            .filter(|f| !f.is_empty() && f.len() <= 72).map(String::from).collect()).unwrap_or_default();
+                        if let Some(old) = gchat_ch.remove(&gid) { old.close().await; }
+                        gchat_ch.insert(gid.clone(), crate::groupchat::spawn(RealtimeCfg::new(&url, &key), gid, id.fingerprint(), members, ev_tx.clone()));
+                    }
+                    "group.chat.unwatch" => { if let Some(old) = v["group"].as_str().and_then(|g| gchat_ch.remove(g)) { old.close().await; } }
+                    "group.chat.send" => {
+                        let (gid, channel) = (v["group"].as_str().unwrap_or(""), v["channel"].as_str().unwrap_or(""));
+                        let (Some(rt), Some(idn)) = (gchat_ch.get(gid), &identity) else {
+                            out(&mut wr, json!({ "ev": "group.chat.sent", "group": gid, "id": v["id"], "ok": false, "message": "grupo não está aberto ou a sessão caiu" })).await?;
+                            continue;
+                        };
+                        let (Some(text), Some(mid)) = (crate::roomchat::clean(v["text"].as_str().unwrap_or("")), crate::roomchat::clean_id(v["id"].as_str().unwrap_or(""))) else { continue };
+                        if !crate::grouproster::valid_id(channel) { continue; }
+                        let my_fp = idn.fingerprint();
+                        let ts = mesh::now_ms() as u64;
+                        let sent = rt.send_broadcast("msg", json!({ "fp": my_fp, "channel": channel, "id": mid, "content": text, "author": name, "ts": ts })).await.is_ok();
+                        if sent {
+                            let w = crate::identity::sign_message(idn, crate::identity::ChatWire { version: 2, kind: "chat.message".into(), channel_id: channel.into(), id: mid.clone(), author_peer_id: my_fp, author: name.clone(), content: text, timestamp: ts, signature: String::new(), package: None });
+                            crate::acctsync::tap(&w, &crate::groupchat::peer_tag(gid));
+                        }
+                        out(&mut wr, json!({ "ev": "group.chat.sent", "group": gid, "id": mid, "ok": sent })).await?;
+                    }
                     // GRP-17: quem está em cada sala de voz do grupo, sem entrar nela (canal de presença do grupo, ver grouproster.rs)
                     "group.roster.watch" => {
                         let gid = v["group"].as_str().unwrap_or("").to_string();
@@ -905,13 +940,14 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         let (Some(id), Some(url), Some(rkey)) = (identity.clone(), cfg.realtime_url.clone(), cfg.realtime_key.clone()) else { continue };
                         let kind = if v["kind"].as_str() == Some("bye") { "bye" } else { "hi" };
                         let ack = v["ack"].as_bool().unwrap_or(false);
+                        let device = if v["device"].as_str() == Some("mobile") { "mobile" } else { "desktop" };   // clientes antigos ignoram o campo e leem como desktop
                         let targets: Vec<String> = v["friends"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(|u| crate::dmlink::valid_id(u)).take(128).map(String::from).collect()).unwrap_or_default();
                         crate::netlog::write(&format!("presenca {kind} para {} amigos", targets.len()));
                         tokio::spawn(async move {
                             for chunk in targets.chunks(4) {
                                 for to in chunk {
                                     let ts = crate::clock::now_ms_u64();
-                                    let meta = crate::dmlink::signal_meta(&id, kind, &json!({ "ack": ack }), ts, to);
+                                    let meta = crate::dmlink::signal_meta(&id, kind, &json!({ "ack": ack, "device": device }), ts, to);
                                     let _ = crate::dmlink::send_signal(RealtimeCfg::new(&url, &rkey), to, meta, Duration::from_secs(4));   // fecha sozinho depois de 4 s
                                 }
                                 tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -1116,6 +1152,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
         }
     }
     for (_, r) in roster_ch.drain() { r.close().await; }
+    for (_, r) in gchat_ch.drain() { r.close().await; }
     for (_, l) in dm_links.drain() { let _ = l.cmd.send(MeshCmd::Close).await; if let Some(k) = l.knock { k.close().await; } }
     if let Some(r) = inbox.take() { r.close().await; }
     if let Some(c) = mesh_cmd.take() { close_call(c, mesh_ev.take(), CLOSE_WAIT).await; }

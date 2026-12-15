@@ -171,6 +171,12 @@ async fn auto_sync(rt: Arc<Runtime>, acc: Arc<Accounts>, slot: SyncSlot, lock: A
         let _g = lock.lock().await;
         last = std::time::Instant::now();
         let r = async { let (id, m) = sync_mirror(&acc, &slot, &rt.data_dir)?; acc.sync_run(&id, m).await }.await;
+        // diagnóstico: o resultado REAL de cada rodada vai à UI (que escreve no rede.log); antes os erros eram engolidos
+        let note = match &r {
+            Ok(rep) => format!("auto ok: enviou grupos={} mensagens={} estados={}, recebeu {}", rep.pushed_groups, rep.pushed_messages, rep.pushed_states, rep.applies.len()),
+            Err(e) => format!("auto ERRO code={} msg={}", e.code, e.message),
+        };
+        let _ = tx.send(json!({ "ev": "sync.log", "text": note })).await;
         match r {
             Ok(rep) => {
                 for a in &rep.applies { let _ = tx.send(a.to_json()).await; }
@@ -761,10 +767,12 @@ impl Service {
             "presence.beat" | "presence.friends" | "presence.clear" => {
                 // batimento de presença (0007): o app manda a cada ~60 s; sem a RPC (`server_not_ready`) remote=false e a UI usa só "na chamada"
                 let (cmd, invisible) = (cmd.to_string(), v["invisible"].as_bool().unwrap_or(false));
+                // 0015: cada aparelho bate por si ("desktop" por padrão: clientes antigos não mandam o campo)
+                let (device, device_id): (String, String) = (if v["device"].as_str() == Some("mobile") { "mobile".into() } else { "desktop".into() }, v["device_id"].as_str().unwrap_or("").chars().take(64).collect());
                 tokio::spawn(async move {
                     let r = match cmd.as_str() {
-                        "presence.beat" => acc.presence_beat(invisible).await,
-                        "presence.clear" => { let _ = acc.presence_clear().await; return; }
+                        "presence.beat" => acc.presence_beat(invisible, &device, &device_id).await,
+                        "presence.clear" => { let _ = acc.presence_clear(&device, &device_id).await; return; }
                         _ => Ok(()),
                     };
                     let list = match r {

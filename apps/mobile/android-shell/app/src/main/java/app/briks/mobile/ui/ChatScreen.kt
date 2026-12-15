@@ -111,8 +111,8 @@ class ChatScreen(private val host: UiHost, private val onBack: () -> Unit) {
     fun open(f: Friend) {
         friend = f
         title.text = f.name
-        avatar.name = f.name; avatar.photoUrl = f.avatarUrl; avatar.presence = if (f.online) 1 else 2
-        subtitle.text = if (f.online) "Online" else "Offline"; subtitle.setTextColor(if (f.online) Brand.ONLINE else Brand.DIM)
+        avatar.name = f.name; avatar.photoUrl = f.avatarUrl; avatar.presence = if (f.online) 1 else 2; avatar.mobile = f.online && f.mobile
+        subtitle.text = if (f.online) (if (f.mobile) "Online no celular" else "Online") else "Offline"; subtitle.setTextColor(if (f.online) Brand.ONLINE else Brand.DIM)
         input.setText(""); syncSend(); hideEmoji(); refreshMessages()
     }
 
