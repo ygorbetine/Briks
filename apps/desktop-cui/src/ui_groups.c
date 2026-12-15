@@ -479,6 +479,33 @@ char *groups_room_roster(app_state_t *s, const char *room, char *gid, size_t gca
     return NULL;
 }
 
+/* Sincronização de conta, parte 2 (corrige "grupos do PC não chegam ao celular"):
+ * (a) a lista de grupos costuma ser lida ANTES de a conta terminar de entrar (acct_user_id vazio) e groups_sync_put_all saía sem fazer nada;
+ *     agora o envio é refeito quando a conta entra e de tempos em tempos (idempotente: sem mudança o core não sobe nada).
+ * (b) grupos criados antes dos grupos assinados não têm "briksSnap", então nunca havia o que subir. O dono (ou administrador) assina o estado
+ *     atual UM grupo por vez, em silêncio (sem janela de erro; quem não tem todas as identidades publicadas fica de fora e tenta-se de novo
+ *     na próxima abertura), e o resultado entra pelo caminho normal (op "sign" -> grava o briksSnap -> relê a lista -> groups_sync_put_all). */
+static void groups_sync_tick(app_state_t *s) {
+    static char who[48]; static ULONGLONG last_put, last_mig; static char tried[MAX_GROUPS][48]; static int ntried;
+    if (core_state() != CORE_READY || !s->acct_user_id[0] || s->acct_demo) { who[0] = 0; return; }
+    const ULONGLONG now = GetTickCount64();
+    if (strcmp(who, s->acct_user_id) || now - last_put > 120000ull) { snprintf(who, sizeof who, "%s", s->acct_user_id); last_put = now; groups_sync_put_all(s); }
+    if (s->busy || !s->rtc_fp[0] || s->ginv_wait || now - last_mig < 1500ull) return;
+    for (int i = 0; i < s->group_count; i++) {
+        group_t *g = &s->groups[i];
+        if (!g->can_moderate) continue;
+        bool done = false; for (int k = 0; k < ntried; k++) if (!strcmp(tried[k], g->id)) done = true;
+        if (done) continue;
+        char *st = stored_snap(g, NULL); const bool has = st != NULL; free(st);
+        if (has) continue;
+        if (ntried < MAX_GROUPS) snprintf(tried[ntried++], sizeof tried[0], "%s", g->id);
+        char why[120]; char *snap = snap_build(s, g, 1, why, sizeof why);
+        if (!snap) { char lg[300]; snprintf(lg, sizeof lg, "sync de grupos: '%s' sem snapshot: %s", g->name, why); dmcall_log(lg); continue; }
+        send_obj("group.sign", snap, NULL, NULL); free(snap);
+        last_mig = now; return;   /* um por vez */
+    }
+}
+
 static void leave_or_delete(app_state_t *s, int gi);
 #define GINV_SHORT_TIMEOUT_MS 25000ull
 void groups_tick(app_state_t *s) {
@@ -498,6 +525,7 @@ void groups_tick(app_state_t *s) {
         free(text);
         if (s->busy) break;   /* um POST por quadro */
     }
+    groups_sync_tick(s);
 }
 
 /* convida: entra na lista (precisa ter publicado a identidade) e o core assina; o código volta no evento */
