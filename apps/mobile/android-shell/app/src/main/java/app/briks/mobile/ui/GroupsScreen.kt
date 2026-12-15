@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import app.briks.mobile.R
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -101,6 +102,18 @@ class GroupsScreen(private val host: UiHost) {
 
     // ----- membros, com foto e @ quando é um amigo
     private fun friendOf(fp: String) = host.friends.firstOrNull { it.fp == fp }
+    /** O próprio usuário na lista de membros. Se a chave da sessão ainda não bate com nenhum membro
+     *  (identidade recém-adotada, sessão ainda subindo), cai para o nome do perfil, para a linha
+     *  "eu" não ficar sem foto e sem @. */
+    private fun isMe(g: GroupStore.Group, m: JSONObject): Boolean {
+        val fp = m.optString("fp")
+        if (host.myFp.isNotEmpty() && fp == host.myFp) return true
+        if (g.members.any { it.optString("fp") == host.myFp && host.myFp.isNotEmpty() }) return false
+        val mine = host.myName.trim()
+        if (mine.isEmpty() || mine == "Você" || friendOf(fp) != null) return false
+        val same = g.members.filter { it.optString("name").trim().equals(mine, ignoreCase = true) && friendOf(it.optString("fp")) == null }
+        return same.size == 1 && same[0].optString("fp") == fp
+    }
     private fun nameOf(g: GroupStore.Group, m: GMsg): String {
         if (m.fp == host.myFp) return "Você"
         return friendOf(m.fp)?.name ?: g.members.firstOrNull { it.optString("fp") == m.fp }?.optString("name")?.ifEmpty { null } ?: m.author.ifEmpty { "Membro" }
@@ -219,7 +232,7 @@ class GroupsScreen(private val host: UiHost) {
         col.addView(c.sectionTitle("Membros · ${g.members.size}"))
         val sorted = g.members.sortedWith(compareBy({ it.optString("fp") != g.ownerFp }, { !it.optBoolean("admin") }, { it.optString("name").lowercase() }))
         for (m in sorted) {
-            val fp = m.optString("fp"); val me = fp == host.myFp; val f = friendOf(fp)
+            val fp = m.optString("fp"); val me = isMe(g, m); val f = friendOf(fp)
             val name = if (me) host.myName.ifEmpty { m.optString("name") } else f?.name ?: m.optString("name").ifEmpty { "Membro" }
             val nick = if (me) host.myNick else f?.nick ?: ""
             val role = when { fp == g.ownerFp -> "Dono"; m.optBoolean("admin") -> "Administrador"; else -> "" }
