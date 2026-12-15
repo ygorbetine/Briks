@@ -40,6 +40,10 @@ object Brand {
     var GLOW_TOP = 0x443B82F6
     var GLOW_BOTTOM = 0x558B5CF6
     var NAV_BG = 0x33141052
+    /** Manchas do fundo escuro (3 cores com a opacidade do desktop); vazio no tema claro. */
+    var BLOBS = IntArray(0)
+    /** Balão enviado no tema escuro (cor do tema a 74%, como no desktop); 0 = usa o degradê de acento. */
+    var BUBBLE_OWN = 0
     var ACCENT_SOFT = 0x263B82F6
     var ACCENT_LINE = 0xCC3B82F6.toInt()
     var RIPPLE = 0x33FFFFFF
@@ -89,13 +93,31 @@ fun View.tap(onClick: () -> Unit) { isClickable = true; isFocusable = true; setO
 /** Fundo da aplicação: gradiente vertical com brilhos azul (topo) e roxo (fundo direito), igual ao da tela de login. */
 class Backdrop(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val m = android.graphics.Matrix()
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(Brand.NIGHT, Brand.INDIGO, Brand.DUSK), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        cv.drawRect(0f, 0f, w, h, p)
-        p.shader = RadialGradient(w * 0.15f, h * 0.08f, w * 1.0f, intArrayOf(Brand.GLOW_TOP, 0x00000000), null, Shader.TileMode.CLAMP)
-        cv.drawRect(0f, 0f, w, h, p)
-        p.shader = RadialGradient(w * 0.95f, h * 0.97f, w * 1.1f, intArrayOf(Brand.GLOW_BOTTOM, 0x00000000), null, Shader.TileMode.CLAMP)
+        if (Brand.BLOBS.size < 3) {   // tema claro: degradê vertical suave
+            p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(Brand.NIGHT, Brand.INDIGO, Brand.DUSK), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            cv.drawRect(0f, 0f, w, h, p)
+            p.shader = RadialGradient(w * 0.15f, h * 0.08f, w * 1.0f, intArrayOf(Brand.GLOW_TOP, 0x00000000), null, Shader.TileMode.CLAMP)
+            cv.drawRect(0f, 0f, w, h, p)
+            p.shader = RadialGradient(w * 0.95f, h * 0.97f, w * 1.1f, intArrayOf(Brand.GLOW_BOTTOM, 0x00000000), null, Shader.TileMode.CLAMP)
+            cv.drawRect(0f, 0f, w, h, p)
+            return
+        }
+        // escuro: igual ao desktop (theme.c paint_ambient): fundo chapado + 3 manchas elípticas, radial-gradient(cor a%, transparente 62%)
+        cv.drawColor(Brand.NIGHT)
+        val vmax = w * 1.15f   // o desktop usa vmax = largura da janela; no celular a altura inflaria as manchas e clarearia o fundo
+        blob(cv, w, h, vmax, 0.17f, -0.02f, 0.66f, 0.34f, Brand.BLOBS[0])
+        blob(cv, w, h, vmax, 0.95f, 0.10f, 0.60f, 0.52f, Brand.BLOBS[1])
+        blob(cv, w, h, vmax, 0.55f, 1.06f, 0.55f, 0.28f, Brand.BLOBS[2])
+    }
+    private fun blob(cv: Canvas, w: Float, h: Float, vmax: Float, fx: Float, fy: Float, rx: Float, ry: Float, color: Int) {
+        val hx = rx * vmax * 0.62f; val hy = ry * vmax * 0.62f
+        val a = ((color ushr 24) * 0.8f).toInt()   // no desktop os painéis de vidro cobrem parte da mancha: 80% aqui mantém o brilho médio igual
+        val c0 = (color and 0xFFFFFF) or (a shl 24)
+        p.shader = RadialGradient(0f, 0f, 1f, intArrayOf(c0, color and 0xFFFFFF), null, Shader.TileMode.CLAMP)
+        m.reset(); m.setScale(hx, hy); m.postTranslate(w * fx, h * fy); p.shader.setLocalMatrix(m)
         cv.drawRect(0f, 0f, w, h, p)
     }
 }
