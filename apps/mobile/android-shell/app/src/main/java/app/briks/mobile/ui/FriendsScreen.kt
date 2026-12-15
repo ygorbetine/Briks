@@ -20,6 +20,7 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
     private val me: AvatarView
     private val hello: TextView
     private var query = ""
+    private lateinit var searchField: SearchField
     private var touching = false; private var dirty = false; private var lastSig = ""
     private var lastScroll = -100_000L; private var scroller: android.widget.ScrollView? = null
     private val retry = Runnable { fill() }
@@ -34,19 +35,8 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         head.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         inner.addView(head)
 
-        val search = FrameLayout(c).apply { background = c.rounded(Brand.FIELD, 16f, Brand.FIELD_STROKE) }
-        val et = EditText(c).apply {
-            hint = "Buscar amigos"; setHintTextColor(Brand.FAINT); setTextColor(Brand.INK); textSize = sp(15f); setSingleLine(); background = null
-            setPadding(c.dp(48), c.dp(12), c.dp(16), c.dp(12))
-            addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) { query = norm(s?.toString() ?: ""); fill() }
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
-            })
-        }
-        search.addView(et, FrameLayout.LayoutParams(-1, -2))
-        search.addView(ImageView(c).apply { setImageResource(R.drawable.ic_search); setColorFilter(Brand.DIM) }, FrameLayout.LayoutParams(c.dp(22), c.dp(22), Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = c.dp(16) })
-        inner.addView(search, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16) })
+        searchField = SearchField(c, "Buscar amigos") { q -> query = q; fill() }
+        inner.addView(searchField.view, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16) })
 
         view.setOnScrollChangeListener { _, _, _, _, _ -> lastScroll = android.os.SystemClock.uptimeMillis() }
         scroller = view
@@ -63,7 +53,6 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         refresh()
     }
 
-    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
     fun refresh() {
         hello.text = "Olá, ${host.myName.trim().split(" ").firstOrNull().orEmpty().ifEmpty { "você" }}"
@@ -89,8 +78,8 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         list.removeAllViews()
         val all = host.friends
         if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_people, "Nenhum amigo por aqui ainda", "Adicione amigos pelo Briks no computador. Eles aparecem aqui na hora.")); return }
-        val shown = all.filter { query.isEmpty() || norm(it.name).contains(query) || norm(it.nick).contains(query) }
-        if (shown.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_search, "Ninguém com esse nome", "Confira a grafia ou busque pelo @ do amigo.")); return }
+        val shown = all.filter { Search.matches(query, it.name, it.nick) }
+        if (shown.isEmpty()) { list.addView(c.noResults(query) { searchField.clear() }); return }
         val on = shown.filter { it.online }.sortedBy { it.name.lowercase() }
         val off = shown.filter { !it.online }.sortedBy { it.name.lowercase() }
         if (on.isNotEmpty()) { list.addView(c.sectionTitle("Online · ${on.size}")); on.forEach { list.addView(card(it)) } }
