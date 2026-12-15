@@ -166,7 +166,7 @@ class CallScreen(private val host: UiHost) {
     private fun tile(id: String, p: Peer?, mine: Boolean): View {
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(c.dp(10), c.dp(16), c.dp(10), c.dp(14)); background = c.glass(20f) }
         val name = if (mine) host.myName else p!!.name.ifEmpty { p.fp.take(6).ifEmpty { "Participante" } }
-        val av = c.avatar(72, name, if (mine) host.myAvatarUrl else host.friends.firstOrNull { p != null && it.fp.isNotEmpty() && it.fp == p.fp }?.avatarUrl ?: "")
+        val av = c.avatar(72, name, if (mine || (p != null && p.fp.isNotEmpty() && p.fp == host.myFp)) host.myAvatarUrl else host.friends.firstOrNull { p != null && it.fp.isNotEmpty() && it.fp == p.fp }?.avatarUrl ?: "")
         tiles[id] = av
         val hold = FrameLayout(c); hold.addView(av, FrameLayout.LayoutParams(c.dp(72), c.dp(72), Gravity.CENTER))
         box.addView(hold, LinearLayout.LayoutParams(-1, c.dp(72)))
