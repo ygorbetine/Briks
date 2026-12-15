@@ -167,3 +167,5 @@ Verificado no PC: o core compila para os 3 ABIs; o APK `assembleDebug` compila; 
 
 ## Integracao 2026-12-15 (so PC)
 Mescladas em briks-mobile: presenca 86ffe74, chat-voz 192a871, grupos 7128137+, ui-app (4 abas, fade da barra), stream d21a225. Testes JVM/render: BUILD SUCCESSFUL, 0 erros de render. 3 ABIs compilam. Nada testado no aparelho.
+
+Integracao 2: mescladas mobile-voz 2108122 e mobile-grupos a92eb0e. Testes JVM/render OK, 3 ABIs OK; os 3 APKs contem lib/<abi>/libbriks_core.so (incl. armeabi-v7a; o script ja incluia v7a por padrao).
