@@ -93,6 +93,7 @@ class MainActivity : Activity(), UiHost {
     override val inRoom get() = inRoomV
     override val activeMode get() = activeModeV
     override val roomName get() = joinRoomName ?: ""
+    override val roomLabel get() = joinRoomName?.let { if (it.startsWith("g-")) groupRoomLabel(it) else it } ?: ""
     override val peers: List<Peer> get() = peerMap.values.toList()
     override val myLevel get() = myLevelV
     override val micOn get() = micV

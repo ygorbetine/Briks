@@ -155,7 +155,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     private fun syncBanner() {
         val show = host.inRoom && tab != "call" && chatFp == null
         banner.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) bannerText.text = "Em chamada · ${host.roomName}"
+        if (show) bannerText.text = "Em chamada · ${host.roomLabel}"
     }
 
     // ----- avisos vindos do MainActivity

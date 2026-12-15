@@ -51,6 +51,8 @@ interface UiHost {
     val inRoom: Boolean
     val activeMode: String       // modo em uso na sala ("" até conectar)
     val roomName: String
+    /** Nome para mostrar da sala: "Grupo · Canal" nas salas de grupo, senão o próprio nome. */
+    val roomLabel: String get() = roomName
     val peers: List<Peer>
     val myLevel: Float
     val micOn: Boolean

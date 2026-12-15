@@ -121,7 +121,7 @@ class CallScreen(private val host: UiHost) {
         statusLine.text = friendlyStatus(host.status); statusLine.setTextColor(Brand.DIM)
         modeChips()
         if (inRoom) {
-            roomTitle.text = host.roomName.ifEmpty { "Sala" }
+            roomTitle.text = host.roomLabel.ifEmpty { "Sala" }
             val m = host.activeMode
             modeBadge.text = when (m) { "sfu" -> "Conectado · Servidor"; "p2p" -> "Conectado · Direto"; else -> "Conectando…" }
             val col = if (m.isEmpty()) Brand.WARN else Brand.ONLINE
@@ -160,7 +160,7 @@ class CallScreen(private val host: UiHost) {
         // completa a última linha para as células não esticarem
         val rest = (perRow - everyone.size % perRow) % perRow
         repeat(rest) { row?.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = c.dp(10) }) }
-        if (everyone.size == 1) grid.addView(c.label("Você está sozinho na sala. Chame um amigo: é só ele entrar com o mesmo nome.", 14f, Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(c.dp(24), c.dp(16), c.dp(24), 0); setLineSpacing(0f, 1.15f) })
+        if (everyone.size == 1) grid.addView(c.label("" + (if (host.roomName.startsWith("g-")) "Você é o primeiro na sala. Os membros do grupo veem que você está aqui." else "Você está sozinho na sala. Chame um amigo: é só ele entrar com o mesmo nome.") + "", 14f, Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(c.dp(24), c.dp(16), c.dp(24), 0); setLineSpacing(0f, 1.15f) })
     }
 
     private fun tile(id: String, p: Peer?, mine: Boolean): View {
