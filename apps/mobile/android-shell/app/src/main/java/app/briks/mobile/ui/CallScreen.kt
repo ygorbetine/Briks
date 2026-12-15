@@ -147,6 +147,7 @@ class CallScreen(private val host: UiHost) {
     }
 
     fun refreshPeers() {
+        val keep = gsv.scrollY
         grid.removeAllViews(); tiles.clear()
         VoiceCtl.reapply(host.peers)
         val everyone = ArrayList<Triple<String, Peer?, Boolean>>()
@@ -161,6 +162,7 @@ class CallScreen(private val host: UiHost) {
         val rest = (perRow - everyone.size % perRow) % perRow
         repeat(rest) { row?.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = c.dp(10) }) }
         if (everyone.size == 1) grid.addView(c.label("" + (if (host.roomName.startsWith("g-")) "Você é o primeiro na sala. Os membros do grupo veem que você está aqui." else "Você está sozinho na sala. Chame um amigo: é só ele entrar com o mesmo nome.") + "", 14f, Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(c.dp(24), c.dp(16), c.dp(24), 0); setLineSpacing(0f, 1.15f) })
+        if (keep > 0) gsv.post { gsv.scrollTo(0, keep) }
     }
 
     private fun tile(id: String, p: Peer?, mine: Boolean): View {

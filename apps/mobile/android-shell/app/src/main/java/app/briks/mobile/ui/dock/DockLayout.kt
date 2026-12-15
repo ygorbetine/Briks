@@ -78,6 +78,9 @@ class DockLayout(
 
     private fun save() { if (orient.isNotEmpty()) prefs.edit().putString("dock_${key}_$orient", Dock.encode(tree)).apply() }
 
+    /** Aplica um layout em texto (ex.: V(0.4,L(amigos),L(chamada))); inválido é ignorado. */
+    fun setLayoutText(t: String) { val n = Dock.decode(t, known) ?: return; tree = n; preview = null; save(); syncVisibility(false); snapNow() }
+
     fun resetLayout() { tree = defaultTree(orient != "l"); preview = null; save(); syncVisibility(true); animateToTargets(); onChanged() }
 
     private fun syncVisibility(animate: Boolean) {
@@ -141,7 +144,13 @@ class DockLayout(
     // ---------------------------------------------------------------- divisórias: alça desenhada e arraste
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (dragId != null) return
+        val dg = dragId
+        if (dg != null) {   // zona de destino em destaque: o espaço onde o bloco vai ficar ao soltar
+            val r = cur[dg] ?: return
+            paint.color = (Brand.VIOLET and 0xFFFFFF) or (0x2A shl 24)
+            canvas.drawRoundRect(android.graphics.RectF(r.x, r.y, r.r, r.b), c.rpx(20f), c.rpx(20f), paint)
+            return
+        }
         for (d in Dock.dividers(tree, areaR(), gap)) {
             val active = resizing === d || (resizing != null && resizing!!.path == d.path)
             paint.color = if (active) Brand.VIOLET else (Brand.DIM and 0xFFFFFF) or (0x88 shl 24)

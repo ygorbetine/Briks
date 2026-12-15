@@ -198,16 +198,29 @@ class FadeFrame(ctx: android.content.Context) : FrameLayout(ctx) {
     override fun dispatchDraw(canvas: android.graphics.Canvas) {
         if (!fadeOn || erasePx <= 0 || width == 0) { super.dispatchDraw(canvas); return }
         val w = width.toFloat(); val h = height.toFloat()
-        val save = canvas.saveLayer(0f, 0f, w, h, null)
-        super.dispatchDraw(canvas)
         val full = h - erasePx; val start = full - fadePx
         paint.shader = android.graphics.LinearGradient(0f, start, 0f, full, 0x00000000, -0x1000000, android.graphics.Shader.TileMode.CLAMP)
+        // acelerado (Android 10+): os filhos são desenhados UMA vez num RenderNode; o fade e o vidro só reaproveitam essa gravação (rolagem mais leve)
+        if (android.os.Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated) {
+            val src = srcNode ?: android.graphics.RenderNode("conteudo").also { srcNode = it }
+            src.setPosition(0, 0, width, height)
+            val rc = src.beginRecording()
+            try { super.dispatchDraw(rc) } finally { src.endRecording() }
+            val save = canvas.saveLayer(0f, 0f, w, h, null)
+            canvas.drawRenderNode(src)
+            canvas.drawRect(0f, start, w, h, paint)
+            canvas.restoreToCount(save)
+            drawGlass(canvas, src)
+            return
+        }
+        val save = canvas.saveLayer(0f, 0f, w, h, null)
+        super.dispatchDraw(canvas)
         canvas.drawRect(0f, start, w, h, paint)
         canvas.restoreToCount(save)
-        drawGlass(canvas)
     }
+    private var srcNode: android.graphics.RenderNode? = null
 
-    private fun drawGlass(canvas: android.graphics.Canvas) {
+    private fun drawGlass(canvas: android.graphics.Canvas, src: android.graphics.RenderNode) {
         if (android.os.Build.VERSION.SDK_INT < 31 || !canvas.isHardwareAccelerated) return
         val pills = glass.filter { it.first.visibility == View.VISIBLE && it.first.width > 0 && it.first.isAttachedToWindow }
         if (pills.isEmpty()) return
@@ -224,7 +237,7 @@ class FadeFrame(ctx: android.content.Context) : FrameLayout(ctx) {
             val rn = nodes.getOrPut(v) { android.graphics.RenderNode("vidro") }
             rn.setPosition(l - m, t - m, l + v.width + m, t + v.height + m)
             val rc = rn.beginRecording()
-            try { rc.translate(-(l - m).toFloat(), -(t - m).toFloat()); super.dispatchDraw(rc) } finally { rn.endRecording() }
+            try { rc.translate(-(l - m).toFloat(), -(t - m).toFloat()); rc.drawRenderNode(src) } finally { rn.endRecording() }
             rn.setRenderEffect(fx)
             path.reset(); path.addRoundRect(l.toFloat(), t.toFloat(), (l + v.width).toFloat(), (t + v.height).toFloat(), r, r, android.graphics.Path.Direction.CW)
             canvas.save(); canvas.clipPath(path); canvas.drawRenderNode(rn); canvas.restore()

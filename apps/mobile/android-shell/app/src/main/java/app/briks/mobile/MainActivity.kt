@@ -206,7 +206,7 @@ class MainActivity : Activity(), UiHost {
         root = FrameLayout(this).apply { setBackgroundColor(Brand.NIGHT) }
         setContentView(root)
         show("login")
-        if (b == null) app.briks.mobile.ui.IntroSound.play(this)   // abertura: só na criação nova (não ao girar a tela)
+        if (b == null) { app.briks.mobile.ui.IntroSound.play(this); app.briks.mobile.ui.IntroBricks.run(this, root) }   // abertura leve: som + tijolos sobre a tela (só na criação nova, não ao girar)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
         GroupStore.init(this)
