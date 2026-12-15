@@ -119,6 +119,19 @@ fn sync_put(cmd: &str, v: &Value, acc: &Accounts, slot: &SyncSlot, data_dir: &st
             m.put_message(&w);
             m.save();
         }
+        "sync.group.image.put" => {
+            // imagem do grupo: só existe no PC; sobe uma miniatura como item de estado "gimg:<grupo>" ({"j": base64 JPEG}; "" = sem imagem) para o celular mostrar a mesma foto
+            let gid: String = v["group_id"].as_str().unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
+            if gid.is_empty() { return Err(bad("grupo inválido")); }
+            let j = crate::accounts::avatar::cached(data_dir, &format!("grp-{gid}")).and_then(|f| crate::accounts::avatar::group_thumb_b64(&f, 3400)).unwrap_or_default();
+            let mut m = mirror.lock().unwrap();
+            let key = format!("gimg:{gid}");
+            if j.is_empty() && m.state(&key).is_none() { return Ok(()); }   // nunca teve imagem: nada a avisar
+            if m.state(&key).and_then(|x| x["j"].as_str()) == Some(j.as_str()) { return Ok(()); }   // igual ao que já subiu
+            let rev = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1);
+            m.put_state(&key, json!({ "j": j }), rev);
+            m.save();
+        }
         "sync.state.put" => {
             let k = v["key"].as_str().filter(|k| !k.is_empty()).ok_or_else(|| bad("chave inválida"))?;
             let rev = v["rev"].as_u64().unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(1));

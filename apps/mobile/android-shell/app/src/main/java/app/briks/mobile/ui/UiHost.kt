@@ -16,6 +16,11 @@ class Friend(val json: JSONObject, var online: Boolean = false) {
     var photoPath = ""
     val avatarUrl get() = photoPath.ifEmpty { s("avatar_url") }
     val statusText get() = s("status")
+    /** Chave pública (JWK P-256) como o core assina nos grupos; null se o servidor ainda não entregou. */
+    val jwk: JSONObject? get() = json.optJSONObject("public_key")?.let { k ->
+        val x = k.optString("x"); val y = k.optString("y")
+        if (x.isNotEmpty() && y.isNotEmpty()) JSONObject().put("kty", "EC").put("crv", "P-256").put("x", x).put("y", y) else null
+    }
 }
 
 class Msg(val mine: Boolean, val author: String, val text: String, val at: Long = System.currentTimeMillis())
