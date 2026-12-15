@@ -78,7 +78,7 @@ class DockLayout(
             val saved = prefs.getString("dock_${key}_$o", null)
             tree = (saved?.let { Dock.decode(it, known) }) ?: defaultTree(o == "p")
             collapsed = (prefs.getString("dock_${key}_${o}_c", "") ?: "").split(',').filter { it in known && it in Dock.ids(tree) }.toSet()
-            preview = null; snapNow(); syncVisibility(false)
+            preview = null; syncVisibility(false); snapNow()   // visibilidade primeiro: ela inicia os blocos novos 'encolhidos'; o snap os leva ao lugar
         } else snapNow()
     }
 
@@ -170,6 +170,8 @@ class DockLayout(
         for ((id, f) in frames) {
             if (f.visibility == View.GONE) continue
             val q = cur[id] ?: continue
+            val fw = q.w.toInt().coerceAtLeast(0); val fh = q.h.toInt().coerceAtLeast(0)
+            if (f.measuredWidth != fw || f.measuredHeight != fh) f.measure(MeasureSpec.makeMeasureSpec(fw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(fh, MeasureSpec.EXACTLY))   // nunca lay out sem medir (filhos ficavam com altura 0)
             f.layout(q.x.toInt(), q.y.toInt(), (q.x + q.w).toInt(), (q.y + q.h).toInt())
         }
     }

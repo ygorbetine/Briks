@@ -12,7 +12,9 @@ import java.text.Normalizer
 /** Lista de amigos: cabeçalho com você e o estado do app, busca, "Online" e "Offline" em cartões de vidro. */
 class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Unit) {
     private val c = host.activity
-    val view: LinearLayout = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    /** A tela inteira rola (cabeçalho, busca e lista) num único ScrollView, o mesmo padrão dos Ajustes, que rola no aparelho. */
+    val view: android.widget.ScrollView = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; isFillViewport = true }
+    private val inner = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val sub: TextView
     private val me: AvatarView
@@ -30,7 +32,7 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         hello = c.label("", 22f, Brand.INK, medium = true).also { col.addView(it) }
         sub = c.label("", 13f, Brand.DIM).apply { setPadding(0, c.dp(4), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { col.addView(it) }
         head.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-        view.addView(head)
+        inner.addView(head)
 
         val search = FrameLayout(c).apply { background = c.rounded(Brand.FIELD, 16f, Brand.FIELD_STROKE) }
         val et = EditText(c).apply {
@@ -44,21 +46,20 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         }
         search.addView(et, FrameLayout.LayoutParams(-1, -2))
         search.addView(ImageView(c).apply { setImageResource(R.drawable.ic_search); setColorFilter(Brand.DIM) }, FrameLayout.LayoutParams(c.dp(22), c.dp(22), Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = c.dp(16) })
-        view.addView(search, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16) })
+        inner.addView(search, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16) })
 
-        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
-        // não refaz a lista no meio do dedo: reconstruir os itens durante a rolagem cancela o gesto ("às vezes não desliza")
-        sv.setOnScrollChangeListener { _, _, _, _, _ -> lastScroll = android.os.SystemClock.uptimeMillis() }
-        scroller = sv
-        sv.setOnTouchListener { _, e ->
+        view.setOnScrollChangeListener { _, _, _, _, _ -> lastScroll = android.os.SystemClock.uptimeMillis() }
+        scroller = view
+        view.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> touching = true
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { touching = false; if (dirty) sv.post { fill() } }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { touching = false; if (dirty) view.post { fill() } }
             }
             false
         }
-        sv.addView(list, ViewGroupLP.match())
-        view.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        list.setPadding(c.dp(16), 0, c.dp(16), c.dp(8))
+        inner.addView(list, LinearLayout.LayoutParams(-1, -2))
+        view.addView(inner, android.widget.FrameLayout.LayoutParams(-1, -2))
         refresh()
     }
 
