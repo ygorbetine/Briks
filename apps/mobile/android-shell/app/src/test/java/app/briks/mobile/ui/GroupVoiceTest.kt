@@ -99,4 +99,41 @@ class GroupVoiceTest {
         assertTrue(GroupVoice.who("vr-123").isEmpty())
         GroupVoice.forget(); GroupStore.clear()
     }
-}
+
+    private fun setup(act: Activity): GroupStore.Group {
+        GroupStore.sender = { _, _ -> }
+        GroupStore.clear(); GroupStore.init(act); GroupStore.myFp = "fp-eu"; GroupVoice.forget()
+        val snap = JSONObject().put("group_id", "g1").put("name", "UFFCraft").put("owner_fp", "fp1")
+            .put("members", JSONArray().put(JSONObject().put("fp", "fp-eu").put("name", "Ygor")).put(JSONObject().put("fp", "fp1").put("name", "Caroline")))
+            .put("channels", JSONArray().put(JSONObject().put("id", "c-voz").put("name", "Sala de voz").put("kind", "voice").put("voiceRoomId", "vr-123")))
+        GroupStore.onEvent(JSONObject().put("ev", "sync.apply").put("kind", "group").put("snapshot", snap))
+        return GroupStore.get("g1")!!
+    }
+    private fun roster(vararg fps: String) = JSONObject().put("ev", "group.roster").put("group", "g1").put("room", "vr-123").put("total", fps.size)
+        .put("members", JSONArray().also { a -> fps.forEach { a.put(JSONObject().put("fp", it).put("name", if (it == "fp-eu") "Ygor" else "Caroline").put("live", false)) } })
+
+    /** Mesma conta em outro aparelho que entra depois: o celular sai assim que a presenÃ§a do grupo mostra o meu fp (sem esperar o P2P). */
+    @Test fun sameAccountLaterDeviceMakesThisOneLeaveFast() {
+        val act = Robolectric.buildActivity(Activity::class.java).create().get(); val g = setup(act)
+        var clock = 1_000L; GroupVoice.now = { clock }
+        val host = Host(act); GroupsScreen(host)   // instala a ponte
+        GroupVoice.tap(g, g.voiceChannels[0]); assertEquals("g-vr-123", host.room)
+        clock += 500; GroupVoice.onEvent(roster("fp1")); assertEquals("outro membro nÃ£o derruba", 0, host.left)
+        val t0 = clock; clock += 5_000      // o PC da mesma conta entra 5 s depois
+        GroupVoice.onEvent(roster("fp1", "fp-eu"))
+        assertEquals(1, host.left); assertEquals("", host.room)
+        // medido: o tempo entre o PC aparecer na presenÃ§a e a saÃ­da Ã© sÃ³ o do evento (a saÃ­da Ã© imediata), nÃ£o o do handshake P2P
+        println("saida ${clock - t0 - 5_000} ms apos o evento de presenca")
+        GroupVoice.forget(); GroupStore.clear()
+    }
+
+    /** Se o outro aparelho jÃ¡ estava na sala quando entrei, eu fico (quem entra depois vence). */
+    @Test fun sameAccountAlreadyThereMeansIStay() {
+        val act = Robolectric.buildActivity(Activity::class.java).create().get(); val g = setup(act)
+        var clock = 1_000L; GroupVoice.now = { clock }
+        GroupVoice.onEvent(roster("fp1", "fp-eu"))   // o PC jÃ¡ estava na sala
+        val host = Host(act); GroupsScreen(host)
+        GroupVoice.tap(g, g.voiceChannels[0]); clock += 10_000
+        GroupVoice.onEvent(roster("fp1", "fp-eu")); assertEquals(0, host.left); assertEquals("g-vr-123", host.room)
+        GroupVoice.forget(); GroupStore.clear()
+    }}

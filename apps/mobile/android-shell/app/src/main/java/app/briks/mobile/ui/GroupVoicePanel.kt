@@ -89,7 +89,13 @@ object GroupVoice {
     fun forget() { synchronized(this) { roster.clear() }; watched.clear(); hereGroup = ""; hereRoom = "" }
 
     /** Anuncia (ou tira, com sala vazia) a minha presença na sala de voz do grupo. */
+    var now: () -> Long = { System.currentTimeMillis() }   // relÃ³gio (trocÃ¡vel nos testes)
+    private var hereAt = 0L; private var otherWasThere = false
+    /** Mesma conta em outro aparelho que entrou DEPOIS de mim na sala: este aparelho sai (o PC publicado nÃ£o tem a regra; a presenÃ§a do grupo avisa antes do P2P conectar). */
+    const val SAME_ACCOUNT_GRACE_MS = 3000L
+
     fun here(group: String, room: String) {
+        if (room.isNotEmpty() && room != hereRoom) { hereAt = now(); otherWasThere = who(room).any { it.fp == (hostRef?.myFp ?: "") } }
         hereGroup = if (room.isEmpty()) "" else group; hereRoom = room
         GroupStore.sender("group.roster.here", JSONObject().put("group", group).put("room", room).put("live", false))
     }
@@ -101,6 +107,11 @@ object GroupVoice {
         val a = e.optJSONArray("members")
         val l = (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.filter { it.optString("name").isNotEmpty() }.map { Who(it.optString("fp"), it.optString("name"), it.optBoolean("live")) }
         synchronized(this) { if (l.isEmpty()) roster.remove(room) else roster[room] = l }
+        val h = hostRef
+        // o core nÃ£o conta a minha prÃ³pria sessÃ£o: meu fp na sala = outro aparelho da mesma conta
+        if (h != null && h.inRoom && hereRoom == room && !otherWasThere && h.myFp.isNotEmpty() && l.any { it.fp == h.myFp } && now() - hereAt > SAME_ACCOUNT_GRACE_MS) {
+            h.leaveRoom(); h.toast("Sua conta entrou nesta sala em outro aparelho. VocÃª saiu daqui.")
+        }
         GroupStore.onChange()
         return true
     }
