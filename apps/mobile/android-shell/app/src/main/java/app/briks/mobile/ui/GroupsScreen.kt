@@ -185,7 +185,7 @@ class GroupsScreen(private val host: UiHost) {
             row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
             col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) })
         }
-        if (g.voiceChannels.isNotEmpty()) { col.addView(c.sectionTitle("Canais de voz")); g.voiceChannels.forEach { col.addView(c.label("🔊  " + it.optString("name"), 15f, Brand.DIM).apply { setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(4)) }) } }
+        GroupVoicePanel.addTo(col, host, g)
         col.addView(c.space(h = 12))
         col.addView(c.primaryButton("Convidar (copiar código)") { GroupStore.requestCode(g) })
         col.addView(c.space(h = 8))
