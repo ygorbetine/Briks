@@ -18,6 +18,9 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
     private val me: AvatarView
     private val hello: TextView
     private var query = ""
+    private var touching = false; private var dirty = false; private var lastSig = ""
+    private var lastScroll = -100_000L; private var scroller: android.widget.ScrollView? = null
+    private val retry = Runnable { fill() }
 
     init {
         val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(20), c.dp(16), c.dp(20), c.dp(12)) }
@@ -45,6 +48,8 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
 
         val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
         // não refaz a lista no meio do dedo: reconstruir os itens durante a rolagem cancela o gesto ("às vezes não desliza")
+        sv.setOnScrollChangeListener { _, _, _, _, _ -> lastScroll = android.os.SystemClock.uptimeMillis() }
+        scroller = sv
         sv.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> touching = true
@@ -72,13 +77,14 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         fill()
     }
 
-    private var touching = false; private var dirty = false; private var lastSig = ""
 
     private fun fill() {
         val sig = query + "|" + host.friends.joinToString(";") { "${it.fp},${it.name},${it.nick},${it.online},${it.statusText},${it.avatarUrl}" }
         if (sig == lastSig && list.childCount > 0) { dirty = false; return }   // nada mudou: não mexe na lista
-        if (touching) { dirty = true; return }
+        // não refaz a lista enquanto o dedo está nela ou ela ainda desliza (fling): reconstruir interrompe o gesto
+        if (touching || android.os.SystemClock.uptimeMillis() - lastScroll < 400) { dirty = true; view.removeCallbacks(retry); view.postDelayed(retry, 450); return }
         lastSig = sig; dirty = false
+        val keep = scroller?.scrollY ?: 0
         list.removeAllViews()
         val all = host.friends
         if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_people, "Nenhum amigo por aqui ainda", "Adicione amigos pelo Briks no computador. Eles aparecem aqui na hora.")); return }
@@ -88,6 +94,7 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
         val off = shown.filter { !it.online }.sortedBy { it.name.lowercase() }
         if (on.isNotEmpty()) { list.addView(c.sectionTitle("Online · ${on.size}")); on.forEach { list.addView(card(it)) } }
         if (off.isNotEmpty()) { list.addView(c.sectionTitle("Offline · ${off.size}")); off.forEach { list.addView(card(it)) } }
+        if (keep > 0) scroller?.post { scroller?.scrollTo(0, keep) }
     }
 
     private fun card(f: Friend): View {

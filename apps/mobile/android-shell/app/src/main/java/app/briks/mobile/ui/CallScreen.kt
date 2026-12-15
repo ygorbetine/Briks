@@ -139,6 +139,7 @@ class CallScreen(private val host: UiHost) {
     }
 
     fun refreshPeers() {
+        val keep = gsv.scrollY
         grid.removeAllViews(); tiles.clear()
         val everyone = ArrayList<Triple<String, Peer?, Boolean>>()
         everyone.add(Triple("me", null, true)); host.peers.forEach { everyone.add(Triple(it.id, it, false)) }
@@ -152,6 +153,7 @@ class CallScreen(private val host: UiHost) {
         val rest = (perRow - everyone.size % perRow) % perRow
         repeat(rest) { row?.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = c.dp(10) }) }
         if (everyone.size == 1) grid.addView(c.label("Você está sozinho na sala. Chame um amigo: é só ele entrar com o mesmo nome.", 14f, Brand.DIM).apply { gravity = Gravity.CENTER; setPadding(c.dp(24), c.dp(16), c.dp(24), 0); setLineSpacing(0f, 1.15f) })
+        if (keep > 0) gsv.post { gsv.scrollTo(0, keep) }
     }
 
     private fun tile(id: String, p: Peer?, mine: Boolean): View {
