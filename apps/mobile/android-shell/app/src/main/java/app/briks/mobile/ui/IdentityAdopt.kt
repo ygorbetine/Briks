@@ -16,12 +16,15 @@ object IdentityAdopt {
     /** A tela registra aqui para abrir a janela sozinha na primeira vez que o erro aparece. */
     @Volatile var onNeeded: () -> Unit = {}
     @Volatile var onNotice: (String) -> Unit = {}
+    /** A tela de pareamento (PairActivity) se registra aqui para receber pair.waiting / pair.result. */
+    @Volatile var pairListener: (JSONObject) -> Unit = {}
     private var told = false
 
-    const val EXPLAIN = "Os grupos e dados do seu computador foram guardados com outra identidade do Briks que a deste celular. Para ver os grupos aqui, use a mesma identidade do computador: digite as 12 palavras da frase de recuperação (a mesma do Briks no PC)."
+    const val EXPLAIN = "Os grupos e dados do seu computador foram guardados com outra identidade do Briks que a deste celular. Para ver os grupos aqui, ligue o celular ao computador: no Briks do PC toque em Conta → Ligar um celular e leia o QR com este aparelho. (Se perdeu o PC, dá para usar as 12 palavras da frase de recuperação.)"
 
     fun onEvent(e: JSONObject): Boolean {
         when (e.optString("ev")) {
+            "pair.waiting", "pair.result" -> { pairListener(e); return true }
             "sync.result" -> if (e.optString("error_code") == "wrong_identity") {
                 wrongIdentity = true
                 if (!told) { told = true; onNeeded() }
@@ -34,6 +37,7 @@ object IdentityAdopt {
             }
             "identity.changed" -> {
                 wrongIdentity = false; told = false
+                Core.send("friends.list")
                 Core.send("sync.run")
                 onNotice("Pronto: este celular agora usa a identidade do seu computador. Se algo não aparecer, feche e abra o Briks de novo.")
                 return true

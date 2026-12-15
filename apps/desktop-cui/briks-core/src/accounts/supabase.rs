@@ -111,6 +111,10 @@ pub fn map_error(status: u16, v: &Value) -> AccountError {
         "invalid_public_key" | "invalid_fingerprint" => return e("server", "O servidor recusou a chave pública deste aparelho."),
         "invalid_sync" => return e("sync", "O servidor recusou os dados de sincronização."),
         "sync_quota" => return e("sync_quota", "A sincronização de conta atingiu o limite de espaço do servidor."),
+        "pairing_not_found" => return e("pair_not_found", "Pareamento não encontrado: o código está errado, venceu (5 minutos) ou já foi usado."),
+        "pairing_locked" => return e("pair_locked", "Muitas tentativas erradas. Espere alguns minutos e gere um pareamento novo."),
+        "pairing_busy" => return e("pair_busy", "Já existem pareamentos abertos demais. Feche os anteriores ou espere vencerem."),
+        "pairing_too_big" => return e("pair", "O servidor recusou o pareamento."),
         "invalid_backup" => return e("invalid_backup", "O servidor recusou a cópia de segurança."),
         "invalid_avatar" => return e("avatar", "O servidor recusou o endereço da foto."),
         "invalid_display_name" => return e("invalid_name", "O nome deve ter de 1 a 64 caracteres."),
@@ -310,6 +314,16 @@ impl AuthProvider for SupabaseProvider {
     fn backup_get(&self, access_token: &str) -> AResult<Option<Value>> {
         let v = self.rpc(access_token, "identity_backup_get", json!({}))?;
         Ok(if v.is_null() { None } else { Some(v) })
+    }
+    fn pairing_call(&self, access_token: &str, rpc: &str, args: &Value) -> AResult<Value> {
+        if !["pairing_create", "pairing_take", "pairing_request", "pairing_poll", "pairing_reply", "pairing_fetch", "pairing_cancel"].contains(&rpc) { return Err(AccountError::new("pair", "Operação de pareamento desconhecida.")); }
+        let v = self.rpc(access_token, rpc, args.clone())?;
+        // `pairing_request` devolve {"error": ...} (sem exceção) para o contador de erros persistir.
+        match v.get("error").and_then(|x| x.as_str()) {
+            Some("locked") => Err(AccountError::new("pair_locked", "Muitas tentativas erradas. Espere alguns minutos e gere um pareamento novo.")),
+            Some(_) => Err(AccountError::new("pair_not_found", "Pareamento não encontrado: o código está errado, venceu (5 minutos) ou já foi usado.")),
+            None => Ok(v),
+        }
     }
     fn backup_delete(&self, access_token: &str) -> AResult<()> {
         self.rpc(access_token, "identity_backup_delete", json!({})).map(|_| ())

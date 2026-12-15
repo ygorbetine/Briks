@@ -43,7 +43,7 @@ class GroupsScreen(private val host: UiHost) {
         GroupStore.onChange = { c.runOnUiThread { refresh() } }
         GroupStore.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
         IdentityAdopt.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
-        IdentityAdopt.onNeeded = { c.runOnUiThread { IdentityAdopt.show(c) } }
+        IdentityAdopt.onNeeded = { c.runOnUiThread { PairActivity.open(c) } }
         GroupStore.onCode = { gid, code -> c.runOnUiThread { shareCode(gid, code) } }
         refresh()
     }
@@ -74,7 +74,7 @@ class GroupsScreen(private val host: UiHost) {
         detail.visibility = View.GONE; listPane.visibility = View.VISIBLE
         list.removeAllViews()
         val all = GroupStore.all()
-        if (IdentityAdopt.wrongIdentity) list.addView(c.primaryButton("Usar a identidade do meu computador") { IdentityAdopt.show(c) }.apply { minHeight = c.dp(48) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(10) })
+        if (IdentityAdopt.wrongIdentity) list.addView(c.primaryButton("Ligar ao meu computador (QR)") { PairActivity.open(c) }.apply { minHeight = c.dp(48) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(10) })
         if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_groups, "Nenhum grupo ainda", "Seus grupos do Briks no computador aparecem aqui sozinhos, depois que você abrir o app no PC com a mesma conta. Ou toque em Entrar com convite.")); return }
         for (g in all) list.addView(groupCard(g))
     }
