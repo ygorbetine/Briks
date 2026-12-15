@@ -60,20 +60,64 @@ class StreamPanel(private val host: UiHost) {
         return row
     }
 
+    private var timerTv: android.widget.TextView? = null
+    private val tick = object : Runnable { override fun run() {
+        val t = timerTv
+        if (t != null && StreamHub.sharing && t.isAttachedToWindow) { t.text = elapsed(); view.postDelayed(this, 1000) }
+    } }
+    private fun elapsed(): String { val sec = ((android.os.SystemClock.elapsedRealtime() - StreamHub.sharingSince) / 1000).coerceAtLeast(0); return "%d:%02d".format(sec / 60, sec % 60) }
+    private fun qualityName(): String = if (StreamHub.localH > 0) (if (StreamHub.localW.toLong() * StreamHub.localH <= 854L * 480 + 4096) "480p" else "720p") + " · ${StreamHub.localW}×${StreamHub.localH}" else when (quality) { "480" -> "480p"; "720" -> "720p"; else -> "Auto" }
+
+    /** "Pílula" de ligar/desligar: aparência de chip (não de botão principal) com um ponto de estado. */
+    private fun togglePill(text: String, on: Boolean, onClick: () -> Unit): View {
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10))
+            background = c.ripple(c.rounded(if (on) 0x2257D28B else Brand.FIELD, 16f, if (on) 0x8857D28B.toInt() else Brand.FIELD_STROKE), 16f)
+            isClickable = true; isFocusable = true; setOnClickListener { onClick() }
+        }
+        val dot = View(c).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(if (on) Brand.ONLINE else 0x66FFFFFF) } }
+        row.addView(dot, LinearLayout.LayoutParams(c.dp(10), c.dp(10)).apply { marginEnd = c.dp(10) })
+        row.addView(c.label(text, 14f, if (on) Brand.INK else Brand.DIM, medium = true), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(c.label(if (on) "Ligado" else "Desligado", 12f, if (on) Brand.ONLINE else Brand.DIM))
+        return row
+    }
+
     private fun mine(): View {
-        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        if (StreamHub.sharing || StreamHub.sharingPending) {
-            box.addView(c.label(if (StreamHub.sharing) "Você está transmitindo sua tela · ${StreamHub.localW}x${StreamHub.localH} · ${StreamHub.localFps} fps · ${StreamHub.localKbps} kbps" else "Iniciando a transmissão…", 13f, Brand.ONLINE, medium = true))
-            box.addView(c.space(8)); box.addView(c.primaryButton("Parar transmissão", color = intArrayOf(Brand.DANGER, Brand.DANGER)) { StreamHub.sharingPending = false; app.briks.mobile.stream.ScreenShareService.stop(c) }, LinearLayout.LayoutParams(-1, c.dp(46)))
+        val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, 0) }
+        timerTv = null
+        val hasAudio = android.os.Build.VERSION.SDK_INT >= 29
+        if (StreamHub.sharing) {
+            val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            head.addView(View(c).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Brand.DANGER) } }, LinearLayout.LayoutParams(c.dp(10), c.dp(10)).apply { marginEnd = c.dp(8) })
+            head.addView(c.label("Transmitindo sua tela", 16f, Brand.INK, medium = true), LinearLayout.LayoutParams(0, -2, 1f))
+            val t = c.label(elapsed(), 15f, Brand.ONLINE, medium = true); timerTv = t; head.addView(t)
+            box.addView(head)
+            box.addView(c.space(6))
+            val det = listOfNotNull(qualityName(), if (StreamHub.localFps > 0) "${StreamHub.localFps} fps" else null, if (StreamHub.localKbps > 0) "${StreamHub.localKbps} kbps" else null,
+                if (StreamHub.sharingAudio) "com áudio do sistema" else "sem áudio").joinToString(" · ")
+            box.addView(c.label(det, 12f, Brand.DIM).apply { setLineSpacing(0f, 1.1f) })
+            box.addView(c.space(12))
+            box.addView(c.glassButton("Parar transmissão", Brand.DANGER) { StreamHub.stopSharing() }, LinearLayout.LayoutParams(-1, c.dp(48)))
+            view.removeCallbacks(tick); view.postDelayed(tick, 1000)
+        } else if (StreamHub.sharingPending) {
+            box.addView(c.label("Iniciando a transmissão…", 15f, Brand.INK, medium = true))
+            box.addView(c.space(4)); box.addView(c.label("Aceite o aviso do sistema para compartilhar a tela.", 12f, Brand.DIM))
+            box.addView(c.space(12)); box.addView(c.glassButton("Cancelar") { StreamHub.stopSharing() }, LinearLayout.LayoutParams(-1, c.dp(48)))
         } else {
+            box.addView(c.label("Seus amigos veem o que está na tela do celular.", 12f, Brand.DIM))
+            box.addView(c.space(12))
+            box.addView(c.label("Qualidade" + if (StreamHub.lowEnd) " (aparelho econômico: até 480p)" else "", 12f, Brand.DIM)); box.addView(c.space(6))
             val q = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-            fun add(label: String, v: String) = q.addView(c.chip(label, quality == v) { quality = v; refresh() }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (v != "auto") marginStart = c.dp(6) })
+            fun add(label: String, v: String) = q.addView(c.chip(label, quality == v) { quality = v; refresh() }, LinearLayout.LayoutParams(0, c.dp(40), 1f).apply { if (v != "auto") marginStart = c.dp(6) })
             add("Auto", "auto"); add("720p", "720"); add("480p", "480")
-            box.addView(c.label("Qualidade da sua transmissão" + if (StreamHub.lowEnd) " (aparelho econômico: até 480p)" else "", 12f, Brand.DIM)); box.addView(c.space(6)); box.addView(q, LinearLayout.LayoutParams(-1, -2))
-            if (android.os.Build.VERSION.SDK_INT >= 29) { box.addView(c.space(8)); box.addView(c.chip(if (sysAudio) "Áudio do sistema: ligado" else "Áudio do sistema: desligado", sysAudio) { sysAudio = !sysAudio; refresh() }, LinearLayout.LayoutParams(-1, -2)) }
-            box.addView(c.space(10))
-            box.addView(c.primaryButton("Compartilhar minha tela") { StreamHub.sharingPending = true; StreamHub.localError = ""; refresh(); ShareRequestActivity.launch(c, quality, sysAudio && android.os.Build.VERSION.SDK_INT >= 29) }, LinearLayout.LayoutParams(-1, c.dp(48)))
-            if (StreamHub.localError.isNotEmpty()) { box.addView(c.space(6)); box.addView(c.label(StreamHub.localError, 12f, Brand.WARN)) }
+            box.addView(q, LinearLayout.LayoutParams(-1, -2))
+            if (hasAudio) { box.addView(c.space(10)); box.addView(togglePill("Áudio do sistema", sysAudio) { sysAudio = !sysAudio; refresh() }, LinearLayout.LayoutParams(-1, -2)) }
+            box.addView(c.space(12))
+            box.addView(c.primaryButton("Compartilhar minha tela", iconRes = R.drawable.ic_headset) {
+                val a = sysAudio && hasAudio
+                StreamHub.sharingPending = true; StreamHub.sharingAudio = a; StreamHub.localError = ""; refresh(); ShareRequestActivity.launch(c, quality, a)
+            }, LinearLayout.LayoutParams(-1, c.dp(52)))
+            if (StreamHub.localError.isNotEmpty()) { box.addView(c.space(8)); box.addView(c.label(StreamHub.localError, 12f, Brand.WARN)) }
         }
         return box
     }

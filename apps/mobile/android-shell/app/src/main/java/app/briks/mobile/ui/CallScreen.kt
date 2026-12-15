@@ -33,7 +33,7 @@ class CallScreen(private val host: UiHost) {
     private val top = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(20), c.dp(20), c.dp(8)) }
     private val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val dock = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14)); background = c.glass(32f, strong = true) }
-    private val gsv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(c.dp(16), c.dp(8), c.dp(16), c.dp(8)); clipToPadding = false }
+    private val gsv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(c.dp(16), c.dp(8), c.dp(16), c.dp(96)); clipToPadding = false }
 
     init {
         roomField.setText("sala-teste")
