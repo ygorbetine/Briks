@@ -62,7 +62,13 @@ class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Un
     fun refresh() {
         hello.text = "Olá, ${host.myName.trim().split(" ").firstOrNull().orEmpty().ifEmpty { "você" }}"
         me.name = host.myName; me.photoUrl = host.myAvatarUrl; me.presence = 1
-        sub.text = host.status
+        sub.text = when {
+            host.inRoom -> "Em chamada · ${host.roomName}"
+            host.status.startsWith("Core desconectado") || host.status.startsWith("Erro") -> friendlyStatus(host.status)
+            host.status.startsWith("Iniciando") -> "Conectando ao Briks…"
+            host.myStatus.isNotEmpty() -> host.myStatus
+            else -> "Online no celular"
+        }
         fill()
     }
 

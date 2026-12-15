@@ -94,7 +94,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
 
     private fun addItem(id: String, text: String, icon: Int) {
         val it = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; tap { showTab(id) } }
-        it.addView(c.icon(icon, Brand.DIM, 22)); it.addView(c.label(text, 14f, Brand.DIM, medium = true).apply { setPadding(c.dp(8), 0, 0, 0) })
+        it.addView(c.icon(icon, Brand.DIM, 22)); it.addView(c.label(text, 14f, Brand.DIM, medium = true).apply { setPadding(c.dp(6), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         it.contentDescription = text
         items[id] = it; nav.addView(it, LinearLayout.LayoutParams(0, -1, 1f).apply { if (id != "friends") marginStart = c.dp(4) })
     }
@@ -117,6 +117,8 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     private fun paintNav() {
         for ((id, it) in items) {
             val sel = id == tab
+            // pronta para 4+ abas em 320dp: a aba ativa (ícone + nome) ganha mais largura e as outras ficam só no ícone
+            if (!land) (it.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> val w = if (sel) 1.7f else 1f; if (lp.weight != w) { lp.weight = w; it.layoutParams = lp } }
             it.background = c.ripple(if (sel) c.gradientFill(24f) else c.rounded(0, 24f), 24f)
             (it.getChildAt(0) as ImageView).setColorFilter(if (sel) Brand.ON_ACCENT else Brand.DIM)
             (it.getChildAt(1) as TextView).apply { setTextColor(if (sel) Brand.ON_ACCENT else Brand.DIM); visibility = if (sel && !land) View.VISIBLE else View.GONE }

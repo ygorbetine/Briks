@@ -379,7 +379,7 @@ class MainActivity : Activity(), UiHost {
         else { val sh = AppShell(this); shell = sh; root.addView(sh.view, FrameLayout.LayoutParams(-1, -1)); Core.send("presence.friends") }
     }
 
-    private fun refreshStatus() { statusView?.text = statusV; shell?.onStatus() }
+    private fun refreshStatus() { statusView?.text = app.briks.mobile.ui.friendlyStatus(statusV); shell?.onStatus() }
 
     private var emailOpen = false
     private var signupMode = false
@@ -393,7 +393,7 @@ class MainActivity : Activity(), UiHost {
 
     // A aparência da tela vive em LoginScreen.kt; aqui ficam só a validação e os envios ao Core.
     private fun loginScreen() {
-        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, statusV,
+        val ui = LoginScreen(this, emailOpen, signupMode, loginMsg, app.briks.mobile.ui.friendlyStatus(statusV),
             onOAuth = { startOAuth(it) },
             onEmailOpen = { emailOpen = it },
             onSignupMode = { signupMode = it; loginMsg = "" },
