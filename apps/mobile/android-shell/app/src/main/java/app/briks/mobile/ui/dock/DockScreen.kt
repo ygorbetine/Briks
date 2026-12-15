@@ -106,9 +106,28 @@ class DockScreen(private val host: UiHost, private val onOpenChat: (Friend) -> U
 
     private fun callBody(): View {
         if (!host.inRoom) return c.emptyState(R.drawable.ic_headset, "Fora da chamada", "Entre numa sala pela aba Chamada.")
-        val b = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(c.dp(12), c.dp(4), c.dp(12), c.dp(12)) }
-        b.addView(c.label(host.roomName, 16f, Brand.INK, medium = true))
-        b.addView(c.label(if (host.activeMode == "sfu") "Servidor" else "Direto", 12f, Brand.ONLINE).apply { setPadding(0, c.dp(2), 0, c.dp(10)) })
+        // Controles nunca cortam: com pouca altura o bloco vira só a barra de ícones (compacta) e centraliza; o resto rola
+        val info = ArrayList<View>()
+        lateinit var rowV: LinearLayout
+        val b = object : LinearLayout(c) {
+            override fun onMeasure(w: Int, h: Int) {
+                val avail = (parent as? View)?.height ?: 0      // dentro do ScrollView a medida vem sem limite: vale a altura do pai
+                val compact = avail > 0 && avail < c.dp(150)
+                val pw = (parent as? View)?.width ?: 0
+                if (pw > 0) {   // botões encolhem para os 3 caberem na largura do bloco
+                    val hp = if (pw < c.dp(150)) c.dp(4) else c.dp(12)
+                    val size = minOf(c.dp(48), (pw - 2 * hp - c.dp(12)) / 3).coerceAtLeast(c.dp(26))
+                    val gap = minOf(c.dp(10), c.dp(6))
+                    for (i in 0 until rowV.childCount) { val lp = rowV.getChildAt(i).layoutParams as LinearLayout.LayoutParams; lp.width = size; lp.height = size; val mg = if (i < rowV.childCount - 1) gap else 0; lp.marginEnd = mg; lp.rightMargin = mg; rowV.getChildAt(i).layoutParams = lp }
+                }
+                info.forEach { it.visibility = if (compact) View.GONE else View.VISIBLE }
+                val hp2 = if (pw < c.dp(150)) c.dp(4) else c.dp(12)
+                setPadding(hp2, c.dp(if (compact) 2 else 4), hp2, c.dp(if (compact) 2 else 12))
+                super.onMeasure(w, h)
+            }
+        }.apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        b.addView(c.label(host.roomName, 16f, Brand.INK, medium = true).also { info += it })
+        b.addView(c.label(if (host.activeMode == "sfu") "Servidor" else "Direto", 12f, Brand.ONLINE).apply { setPadding(0, c.dp(2), 0, c.dp(10)) }.also { info += it })
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         fun btn(res: Int, on: Boolean, danger: Boolean = false, cd: String, f: () -> Unit) = FrameLayout(c).apply {
             background = c.ripple(c.rounded(if (danger) 0x66E95555 else if (on) 0x6657D28B else 0x44E95555, 28f), 28f); contentDescription = cd; tap { f() }
@@ -117,8 +136,9 @@ class DockScreen(private val host: UiHost, private val onOpenChat: (Friend) -> U
         row.addView(btn(if (host.micOn) R.drawable.ic_mic else R.drawable.ic_mic_off, host.micOn, cd = "Microfone") { host.setMic(!host.micOn); refresh() }, LinearLayout.LayoutParams(c.dp(48), c.dp(48)).apply { marginEnd = c.dp(10) })
         row.addView(btn(if (host.deaf) R.drawable.ic_headset_off else R.drawable.ic_headset, !host.deaf, cd = "Ouvir") { host.setDeaf(!host.deaf); refresh() }, LinearLayout.LayoutParams(c.dp(48), c.dp(48)).apply { marginEnd = c.dp(10) })
         row.addView(btn(R.drawable.ic_call_end, false, true, "Sair da sala") { host.leaveRoom(); refresh() }, LinearLayout.LayoutParams(c.dp(48), c.dp(48)))
+        rowV = row
         b.addView(row)
-        return scroll(b)
+        return android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(b, FrameLayout.LayoutParams(-1, -2)) }
     }
 
     private fun membersBody(): View {
