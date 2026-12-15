@@ -24,7 +24,7 @@ class Leaf(val id: String) : Node()
 class Split(val vertical: Boolean, val ratio: Float, val a: Node, val b: Node) : Node()
 
 /** Divisória: [path] leva até a divisão (false = filho a, true = filho b), [strip] é o vão entre os filhos e [parent] a área da divisão. */
-class Divider(val path: List<Boolean>, val vertical: Boolean, val strip: Rc, val parent: Rc)
+class Divider(val path: List<Boolean>, val vertical: Boolean, val strip: Rc, val parent: Rc, val locked: Boolean = false)
 
 object Dock {
     const val MIN_RATIO = 0.12f
@@ -33,28 +33,59 @@ object Dock {
     fun count(n: Node) = ids(n).size
 
     /** Retângulo de cada bloco dentro de [area], com [gap] entre irmãos. */
-    fun layout(n: Node, area: Rc, gap: Float = 0f): Map<String, Rc> {
-        val out = LinkedHashMap<String, Rc>(); place(n, area, gap, out); return out
+    fun layout(n: Node, area: Rc, gap: Float = 0f, collapsed: Set<String> = emptySet(), strip: Float = 0f): Map<String, Rc> {
+        val out = LinkedHashMap<String, Rc>(); place(n, area, gap, collapsed, strip, out); return out
     }
-    private fun place(n: Node, r: Rc, gap: Float, out: MutableMap<String, Rc>) {
+    private fun place(n: Node, r: Rc, gap: Float, col: Set<String>, strip: Float, out: MutableMap<String, Rc>) {
         when (n) {
             is Leaf -> out[n.id] = r
-            is Split -> { val (ra, rb) = halves(n, r, gap); place(n.a, ra, gap, out); place(n.b, rb, gap, out) }
+            is Split -> { val (ra, rb) = halves(n, r, gap, col, strip); place(n.a, ra, gap, col, strip, out); place(n.b, rb, gap, col, strip, out) }
         }
     }
-    private fun halves(s: Split, r: Rc, gap: Float): Pair<Rc, Rc> =
-        if (s.vertical) { val tot = max(0f, r.h - gap); val ha = tot * s.ratio; Pair(Rc(r.x, r.y, r.w, ha), Rc(r.x, r.y + ha + gap, r.w, tot - ha)) }
-        else { val tot = max(0f, r.w - gap); val wa = tot * s.ratio; Pair(Rc(r.x, r.y, wa, r.h), Rc(r.x + wa + gap, r.y, tot - wa, r.h)) }
-
-    fun dividers(n: Node, area: Rc, gap: Float): List<Divider> {
-        val out = ArrayList<Divider>(); collect(n, area, gap, emptyList(), out); return out
+    /** Um filho que é folha recolhida ocupa só [strip] no eixo da divisão (faixa); senão vale a proporção. */
+    private fun halves(s: Split, r: Rc, gap: Float, col: Set<String> = emptySet(), strip: Float = 0f): Pair<Rc, Rc> {
+        val tot = max(0f, (if (s.vertical) r.h else r.w) - gap)
+        val ea = when {
+            s.a is Leaf && s.a.id in col -> min(strip, tot)
+            s.b is Leaf && s.b.id in col -> max(0f, tot - strip)
+            else -> tot * s.ratio
+        }
+        return if (s.vertical) Pair(Rc(r.x, r.y, r.w, ea), Rc(r.x, r.y + ea + gap, r.w, tot - ea))
+        else Pair(Rc(r.x, r.y, ea, r.h), Rc(r.x + ea + gap, r.y, tot - ea, r.h))
     }
-    private fun collect(n: Node, r: Rc, gap: Float, path: List<Boolean>, out: MutableList<Divider>) {
+    /** Divisão com uma folha recolhida: a divisória não se arrasta (a faixa tem tamanho fixo). */
+    private fun locked(s: Split, col: Set<String>) = (s.a is Leaf && s.a.id in col) || (s.b is Leaf && s.b.id in col)
+
+    /** Menor tamanho que a subárvore precisa no eixo pedido (vertical = altura). Folha recolhida precisa só da faixa. */
+    fun minExtent(n: Node, vertical: Boolean, minW: Float, minH: Float, gap: Float, col: Set<String>, strip: Float): Float = when (n) {
+        is Leaf -> if (n.id in col) strip else if (vertical) minH else minW
+        is Split -> if (n.vertical == vertical) minExtent(n.a, vertical, minW, minH, gap, col, strip) + gap + minExtent(n.b, vertical, minW, minH, gap, col, strip)
+                    else max(minExtent(n.a, vertical, minW, minH, gap, col, strip), minExtent(n.b, vertical, minW, minH, gap, col, strip))
+    }
+    /** Todo bloco respeita o tamanho mínimo (recolhidos são exceção)? */
+    fun fits(n: Node, area: Rc, gap: Float, minW: Float, minH: Float, col: Set<String> = emptySet(), strip: Float = 0f): Boolean =
+        layout(n, area, gap, col, strip).all { (id, r) -> id in col || (r.w >= minW - 0.5f && r.h >= minH - 0.5f) }
+
+    /** Limites da proporção da divisão em [path] para nenhum filho ficar menor que o mínimo; (min, max) ou null se a divisão não existe. */
+    fun ratioBounds(n: Node, path: List<Boolean>, area: Rc, gap: Float, minW: Float, minH: Float, col: Set<String> = emptySet(), strip: Float = 0f): Pair<Float, Float>? {
+        var node = n; var r = area
+        for (b in path) { val s = node as? Split ?: return null; val (ra, rb) = halves(s, r, gap, col, strip); if (!b) { node = s.a; r = ra } else { node = s.b; r = rb } }
+        val s = node as? Split ?: return null
+        val tot = max(1f, (if (s.vertical) r.h else r.w) - gap)
+        val lo = minExtent(s.a, s.vertical, minW, minH, gap, col, strip) / tot
+        val hi = 1f - minExtent(s.b, s.vertical, minW, minH, gap, col, strip) / tot
+        return if (lo > hi) (0.5f to 0.5f) else (lo.coerceAtLeast(MIN_RATIO) to hi.coerceAtMost(1f - MIN_RATIO))
+    }
+
+    fun dividers(n: Node, area: Rc, gap: Float, collapsed: Set<String> = emptySet(), strip: Float = 0f): List<Divider> {
+        val out = ArrayList<Divider>(); collect(n, area, gap, collapsed, strip, emptyList(), out); return out
+    }
+    private fun collect(n: Node, r: Rc, gap: Float, col: Set<String>, stripPx: Float, path: List<Boolean>, out: MutableList<Divider>) {
         if (n !is Split) return
-        val (ra, rb) = halves(n, r, gap)
+        val (ra, rb) = halves(n, r, gap, col, stripPx)
         val strip = if (n.vertical) Rc(r.x, ra.b, r.w, gap) else Rc(ra.r, r.y, gap, r.h)
-        out += Divider(path, n.vertical, strip, r)
-        collect(n.a, ra, gap, path + false, out); collect(n.b, rb, gap, path + true, out)
+        out += Divider(path, n.vertical, strip, r, locked(n, col))
+        collect(n.a, ra, gap, col, stripPx, path + false, out); collect(n.b, rb, gap, col, stripPx, path + true, out)
     }
 
     /** Muda a proporção da divisão em [path] (limitada para nenhum filho sumir). */
@@ -150,4 +181,26 @@ object Dock {
         if (i != s.length) return null
         val all = ids(n); return if (all.size == all.toSet().size) n else null
     }
+}
+
+/** Layouts prontos: só pontos de partida (depois o usuário muda tudo). Cada um devolve a árvore e os blocos já recolhidos em faixa. */
+class Preset(val id: String, val title: String, val hint: String, val build: (portrait: Boolean) -> Pair<Node, Set<String>>)
+
+object Presets {
+    val ALL: List<Preset> = listOf(
+        Preset("empilhado", "Empilhado", "Amigos, chamada e conversa em sequência") { p ->
+            (if (p) Split(true, 0.34f, Leaf("amigos"), Split(true, 0.5f, Leaf("chamada"), Leaf("conversa")))
+            else Split(false, 0.30f, Leaf("amigos"), Split(false, 0.5f, Leaf("chamada"), Leaf("conversa")))) to emptySet()
+        },
+        Preset("chamada-conversa", "Chamada + conversa", "Quem está na sala e o texto, só isso") { p ->
+            (if (p) Split(true, 0.38f, Leaf("chamada"), Leaf("conversa")) else Split(false, 0.42f, Leaf("chamada"), Leaf("conversa"))) to emptySet()
+        },
+        Preset("grade", "Grade 2x2", "Amigos, chamada, conversa e membros") { _ ->
+            Split(true, 0.5f, Split(false, 0.5f, Leaf("amigos"), Leaf("chamada")), Split(false, 0.5f, Leaf("conversa"), Leaf("membros"))) to emptySet()
+        },
+        Preset("faixa", "Principal + faixa lateral", "Amigos numa faixa que recolhe e expande") { _ ->
+            Split(false, 0.34f, Leaf("amigos"), Split(true, 0.5f, Leaf("chamada"), Leaf("conversa"))) to setOf("amigos")
+        },
+    )
+    fun find(id: String) = ALL.firstOrNull { it.id == id }
 }

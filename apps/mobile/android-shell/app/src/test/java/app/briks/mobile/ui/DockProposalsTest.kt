@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import app.briks.mobile.ui.dock.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -30,7 +31,7 @@ class DockProposalsTest {
         val d = a.resources.displayMetrics.density; val pw = (w * d).toInt(); val ph = (h * d).toInt()
         fun pass() { repeat(3) { ShadowLooper.idleMainLooper(); fun f(v: View) { v.forceLayout(); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) f(v.getChildAt(i)) }; f(shell.view)
             shell.view.measure(View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.EXACTLY)); shell.view.layout(0, 0, pw, ph) } }
-        pass(); shell.dockScreen.layout.setLayoutText(layout); pass(); act(shell); shell.dockScreen.layout.finishAnimations(); pass()
+        pass(); if (layout.startsWith("preset:")) shell.dockScreen.layout.applyPreset(Presets.find(layout.substring(7))!!) else shell.dockScreen.layout.setLayoutText(layout); pass(); act(shell); shell.dockScreen.layout.finishAnimations(); pass()
         val bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888); shell.view.draw(Canvas(bmp))
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -38,17 +39,19 @@ class DockProposalsTest {
     @Test fun propostas() {
         val all = listOf("amigos", "chamada", "conversa", "membros", "transmissao")
         // 1 empilhados com divisória arrastável
-        shot("1-empilhados-retrato", 411, 891, "V(0.34,L(amigos),V(0.5,L(chamada),L(conversa)))") { it.dockScreen.layout.debugResize(0, 0.34f) }
-        shot("1-empilhados-paisagem", 891, 411, "H(0.30,L(amigos),H(0.5,L(chamada),L(conversa)))") { it.dockScreen.layout.debugResize(0, 0.30f) }
+        shot("1-empilhados-retrato", 411, 891, "preset:empilhado")
+        shot("1-empilhados-paisagem", 891, 411, "preset:empilhado")
         // 2 chamada em cima, conversa embaixo
-        shot("2-chamada-e-conversa-retrato", 411, 891, "V(0.36,L(chamada),L(conversa))")
-        shot("2-chamada-e-conversa-paisagem", 891, 411, "H(0.42,L(chamada),L(conversa))")
+        shot("2-chamada-e-conversa-retrato", 411, 891, "preset:chamada-conversa")
+        shot("2-chamada-e-conversa-paisagem", 891, 411, "preset:chamada-conversa")
         // 3 grade 2x2
-        shot("3-grade-2x2-retrato", 411, 891, "V(0.5,H(0.5,L(amigos),L(chamada)),H(0.5,L(conversa),L(membros)))")
-        shot("3-grade-2x2-paisagem", 891, 411, "V(0.5,H(0.5,L(amigos),L(chamada)),H(0.5,L(conversa),L(membros)))")
+        shot("3-grade-2x2-retrato", 411, 891, "preset:grade")
+        shot("3-grade-2x2-paisagem", 891, 411, "preset:grade")
         // 4 bloco principal com faixa lateral
-        shot("4-principal-e-faixa-retrato", 411, 891, "H(0.30,L(amigos),V(0.45,L(chamada),L(conversa)))")
-        shot("4-principal-e-faixa-paisagem", 891, 411, "H(0.22,L(amigos),V(0.5,L(chamada),L(conversa)))")
+        shot("4-principal-e-faixa-retrato", 411, 891, "preset:faixa")
+        shot("4-principal-e-faixa-paisagem", 891, 411, "preset:faixa")
+        // 4b faixa expandida de volta
+        shot("4b-faixa-expandida-retrato", 411, 891, "preset:faixa") { it.dockScreen.layout.toggleCollapse("amigos") }
         // 5 arrastando com zona de destino em destaque
         shot("5-arrastando-retrato", 411, 891, "V(0.40,L(amigos),V(0.5,L(chamada),L(conversa)))") { s -> val l = s.dockScreen.layout; l.debugDrag("conversa", l.width * 0.06f, l.height * 0.15f) }
         shot("5-arrastando-paisagem", 891, 411, "H(0.30,L(amigos),H(0.5,L(chamada),L(conversa)))") { s -> val l = s.dockScreen.layout; l.debugDrag("conversa", l.width * 0.55f, l.height * 0.08f) }
