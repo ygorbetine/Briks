@@ -43,10 +43,21 @@ object GroupStore {
     @Synchronized fun get(id: String): Group? = groups[id]
     @Synchronized fun messages(channel: String): List<GMsg> = msgs[channel]?.toList() ?: emptyList()
 
+    // ----- não lidas por canal (mensagens de outras pessoas depois da última vez que o canal foi aberto)
+    private val lastRead = HashMap<String, Long>()
+    @Synchronized fun unread(channel: String): Int { val t = lastRead[channel] ?: 0L; return msgs[channel]?.count { it.at > t && it.fp != myFp } ?: 0 }
+    @Synchronized fun unread(g: Group): Int = g.textChannels.sumOf { unread(it.optString("id")) }
+    @Synchronized fun markRead(channel: String) {
+        val last = msgs[channel]?.lastOrNull()?.at ?: return
+        if ((lastRead[channel] ?: 0L) >= last) return
+        lastRead[channel] = last; try { File(dir ?: return, "groups-read.json").writeText(JSONObject(lastRead as Map<*, *>).toString()) } catch (_: Exception) {}
+    }
+
     fun init(ctx: Context) {
         if (dir != null) return
         dir = ctx.filesDir
         try { File(dir, "groups.json").takeIf { it.exists() }?.readText()?.let { t -> val a = JSONArray(t); for (i in 0 until a.length()) { val g = Group(a.getJSONObject(i)); if (g.id.isNotEmpty()) groups[g.id] = g } } } catch (_: Exception) {}
+        try { File(dir, "groups-read.json").takeIf { it.exists() }?.readText()?.let { t -> val o = JSONObject(t); for (k in o.keys()) lastRead[k] = o.getLong(k) } } catch (_: Exception) {}
         try { File(dir, "groups-msgs.json").takeIf { it.exists() }?.readText()?.let { t -> val o = JSONObject(t); for (ch in o.keys()) { val a = o.getJSONArray(ch); msgs[ch] = (0 until a.length()).map { val m = a.getJSONObject(it); GMsg(m.optString("id"), m.optString("fp"), m.optString("author"), m.optString("text"), m.optLong("at")) }.toMutableList() } } } catch (_: Exception) {}
     }
 
@@ -54,7 +65,7 @@ object GroupStore {
     @Synchronized private fun saveMsgs() { try { val o = JSONObject(); for ((k, v) in msgs) o.put(k, JSONArray(v.takeLast(300).map { JSONObject().put("id", it.id).put("fp", it.fp).put("author", it.author).put("text", it.text).put("at", it.at) })); File(dir ?: return, "groups-msgs.json").writeText(o.toString()) } catch (_: Exception) {} }
 
     /** Conta trocada ou saiu: nada de grupo do usuário anterior. */
-    @Synchronized fun clear() { for (g in groups.values) send("group.chat.unwatch", JSONObject().put("group", g.id)); groups.clear(); msgs.clear(); watching = false; saveGroups(); saveMsgs() }
+    @Synchronized fun clear() { for (g in groups.values) send("group.chat.unwatch", JSONObject().put("group", g.id)); groups.clear(); msgs.clear(); lastRead.clear(); watching = false; saveGroups(); saveMsgs() }
 
     fun watch(g: Group) {
         if (myFp.isEmpty()) return
