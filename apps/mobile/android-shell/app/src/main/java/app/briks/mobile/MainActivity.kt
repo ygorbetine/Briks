@@ -121,10 +121,14 @@ class MainActivity : Activity(), UiHost {
         if (!micV) Core.send("mic.set", JSONObject().put("on", false))
         if (deafV) Core.send("deafen.set", JSONObject().put("on", true))
         app.briks.mobile.stream.StreamHub.onRoom(true)
+        app.briks.mobile.call.CallService.start(this, if (room.startsWith("g-")) groupRoomLabel(room) else room)
         inRoomV = true; statusV = "Entrando na sala $room (${if (netModeV == "sfu") "Servidor" else "Direto"})…"
     }
-    override fun leaveRoom() { app.briks.mobile.stream.ScreenShareService.stop(this); app.briks.mobile.stream.StreamHub.onRoom(false); Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
-    override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)); updatePip() }
+    override fun showCall() { shell?.showTab("call") }
+    override fun leaveRoom() { app.briks.mobile.call.CallService.stop(this); app.briks.mobile.ui.GroupVoice.leftRoom(); app.briks.mobile.stream.ScreenShareService.stop(this); app.briks.mobile.stream.StreamHub.onRoom(false); Core.send("room.leave"); inRoomV = false; activeModeV = ""; peerMap.clear(); statusV = "Fora da chamada" }
+    override fun setMic(on: Boolean) { micV = on; Core.send("mic.set", JSONObject().put("on", on)); updatePip(); app.briks.mobile.call.CallService.refresh(this) }
+    /** "Grupo · canal" para a notificação da chamada. */
+    private fun groupRoomLabel(room: String): String { for (g in app.briks.mobile.ui.GroupStore.all()) for (c in g.voiceChannels) if (app.briks.mobile.ui.GroupVoice.roomName(c) == room) return g.name + " · " + c.optString("name"); return room }
     override fun setDeaf(on: Boolean) { deafV = on; Core.send("deafen.set", JSONObject().put("on", on)) }
     override fun themeChanged() {
         Themes.save(this); Themes.apply(this); root.setBackgroundColor(Brand.NIGHT)
@@ -270,6 +274,7 @@ class MainActivity : Activity(), UiHost {
         if (demo && e.optString("ev") in setOf("account.state", "account.profile", "friends.list", "presence.list", "net.config", "chat.message")) return   // demonstração: dados de exemplo não são trocados
         android.util.Log.i("briks", "evento do core: " + e.toString().take(300))
         app.briks.mobile.stream.StreamHub.onEvent(e)
+        if (app.briks.mobile.ui.GroupVoice.onEvent(e)) return
         if (GroupStore.onEvent(e)) return
         when (e.optString("ev")) {
             "account.state" -> {
@@ -402,7 +407,7 @@ class MainActivity : Activity(), UiHost {
                     val why = if (!sfuConfiguredV) "o servidor de chamadas não está configurado neste app" else e.optString("message").removePrefix("Não foi possível entrar pelo servidor de chamadas: ")
                     statusV = "Servidor de chamadas indisponível ($why). Entrando no modo Direto (P2P)…"
                     Core.send("room.join", JSONObject().put("namespace", "room").put("room", r).put("net", "p2p").put("keep", true).put("pref", 0))
-                } else if (e.optString("where") == "room.join") { inRoomV = false }
+                } else if (e.optString("where") == "room.join") { inRoomV = false; app.briks.mobile.call.CallService.stop(this); app.briks.mobile.ui.GroupVoice.leftRoom() }
                 refreshStatus(); shell?.onCall()
             }
             "core.closed" -> { statusV = "Core desconectado"; refreshStatus() }

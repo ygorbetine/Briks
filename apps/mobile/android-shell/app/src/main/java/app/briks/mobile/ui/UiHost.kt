@@ -58,6 +58,8 @@ interface UiHost {
     fun sendMessage(fp: String, text: String)
     fun setNetMode(mode: String)
     fun joinRoom(room: String)
+    /** Leva à aba Chamada (depois de entrar numa sala de voz de um grupo). */
+    fun showCall() {}
     fun leaveRoom()
     fun setMic(on: Boolean)
     fun setDeaf(on: Boolean)
