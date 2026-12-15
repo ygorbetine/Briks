@@ -198,8 +198,9 @@ object Presets {
         Preset("grade", "Grade 2x2", "Amigos, chamada, conversa e membros") { _ ->
             Split(true, 0.5f, Split(false, 0.5f, Leaf("amigos"), Leaf("chamada")), Split(false, 0.5f, Leaf("conversa"), Leaf("membros"))) to emptySet()
         },
-        Preset("faixa", "Principal + faixa lateral", "Amigos numa faixa que recolhe e expande") { _ ->
-            Split(false, 0.34f, Leaf("amigos"), Split(true, 0.5f, Leaf("chamada"), Leaf("conversa"))) to setOf("amigos")
+        Preset("faixa", "Principal + faixa lateral", "Amigos numa faixa que recolhe e expande") { p ->
+            // em paisagem a altura é pouca: chamada e conversa ficam lado a lado (colunas), não empilhadas
+            Split(false, 0.34f, Leaf("amigos"), Split(p, 0.5f, Leaf("chamada"), Leaf("conversa"))) to setOf("amigos")
         },
     )
     fun find(id: String) = ALL.firstOrNull { it.id == id }

@@ -89,8 +89,20 @@ class DockLayout(
 
     /** Layout pronto: só um ponto de partida, o usuário muda tudo depois. Blocos fora dele saem da tela (a chamada segue viva). */
     fun applyPreset(p: Preset) {
-        val (t, col) = p.build(orient != "l")
-        if (!Dock.ids(t).all { it in known }) return
+        val (t0, col0) = p.build(orient != "l")
+        if (!Dock.ids(t0).all { it in known }) return
+        var t = t0; var col = col0
+        if (!Dock.fits(t, areaR(), gap, minW, minH, col, stripPx)) {
+            // não cabe (ex.: grade em paisagem): adapta. 1) todos em linha/coluna; 2) tira o último bloco até caber
+            val ids = Dock.ids(t0).toMutableList()
+            val land = orient == "l"
+            fun chain(l: List<String>): Node { var n: Node = Leaf(l.last()); for (i in l.size - 2 downTo 0) n = Split(!land, 1f / (l.size - i), Leaf(l[i]), n); return n }
+            while (true) {
+                val cand = chain(ids); val cc = col0.filter { it in ids }.toSet()
+                if (Dock.fits(cand, areaR(), gap, minW, minH, cc, stripPx) || ids.size == 1) { t = cand; col = cc; break }
+                ids.removeAt(ids.size - 1)
+            }
+        }
         tree = t; collapsed = col; preview = null; save(); syncVisibility(true); animateToTargets(); onChanged()
     }
     /** Recolhe o bloco numa faixa estreita (ou expande de volta). */
