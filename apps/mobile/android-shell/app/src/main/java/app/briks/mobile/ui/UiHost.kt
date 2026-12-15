@@ -63,8 +63,8 @@ interface UiHost {
     fun setDeaf(on: Boolean)
     fun logout()
     /** Aparelhos ligados à conta (computadores e celulares): pede a lista ao core (no máximo 1 vez por minuto) e revoga um. */
-    fun loadDevices()
-    fun revokeDevice(peer: String)
+    fun loadDevices() {}
+    fun revokeDevice(peer: String) {}
     /** Perfil (mesmo da conta no desktop): nome e @usuario vão para a conta; foto vem da galeria/câmera; status é local + enviado aos amigos na sala. */
     fun saveName(name: String)
     fun saveNick(nick: String)
