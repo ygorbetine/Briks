@@ -646,7 +646,7 @@ impl Service {
                     });
                 }
             }
-            // "Ligar celular" (0016; docs/plans/ligar-celular-qr.md). Computador: pair.create / pair.approve {id, ok} / pair.cancel. Celular: pair.scan {text} / pair.request {code, name} / pair.cancel_phone.
+            // "Ligar celular" (0017; docs/plans/ligar-celular-qr.md). Computador: pair.create / pair.approve {id, ok} / pair.cancel. Celular: pair.scan {text} / pair.request {code, name} / pair.cancel_phone.
             "pair.create" => { let (p, dd) = (self.pair.clone(), rt.data_dir.clone()); tokio::spawn(async move { p.create(acc, dd, tx).await }); }
             "pair.approve" => { let (p, dd, id, yes) = (self.pair.clone(), rt.data_dir.clone(), s("id"), v["ok"].as_bool().unwrap_or(false)); tokio::spawn(async move { p.approve(acc, dd, tx, &id, yes).await }); }
             "pair.cancel" => { let p = self.pair.clone(); tokio::spawn(async move { p.cancel(acc, tx).await }); }

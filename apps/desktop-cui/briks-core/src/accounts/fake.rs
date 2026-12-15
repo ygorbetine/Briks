@@ -67,7 +67,7 @@ pub struct FakeState {
     pub sync: std::collections::BTreeMap<(String, String, String), SyncRow>,
     pub sync_seq: u64,
     pub no_sync_rpc: bool,
-    /// pareamentos de celular (0016): (conta, id, código, oferta, pedido, resposta, expira em s) e travas por conta (erros, desde quando)
+    /// pareamentos de celular (0017): (conta, id, código, oferta, pedido, resposta, expira em s) e travas por conta (erros, desde quando)
     devpairs: Vec<(String, String, String, Value, Value, Value, u64)>,
     pair_guard: HashMap<String, (u32, u64)>,
     pub no_pairing_rpc: bool,
@@ -677,11 +677,11 @@ fn rpc(st: &mut FakeState, name: &str, me: &str, b: &Value) -> Resp {
                 "pairing_request" => {
                     let g = st.pair_guard.entry(me.to_string()).or_insert((0, now));
                     if g.1 + 600 < now { *g = (0, now); }
-                    if g.0 >= 5 { return pg("pairing_locked"); }
+                    if g.0 >= 5 { return ok(json!({ "error": "locked" })); }
                     let code = b["p_code"].as_str().unwrap_or("").to_string();
                     let Some(i) = st.devpairs.iter().position(|p| p.0 == me && p.2 == code && p.4.is_null()) else {
                         st.pair_guard.get_mut(me).unwrap().0 += 1;
-                        return pg("pairing_not_found");
+                        return ok(json!({ "error": "not_found" }));   // como o SQL: sem exceção, o contador persiste
                     };
                     st.devpairs[i].4 = b["p_req"].clone();
                     st.pair_guard.insert(me.to_string(), (0, now));

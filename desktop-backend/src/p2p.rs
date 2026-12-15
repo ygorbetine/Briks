@@ -54,6 +54,9 @@ struct P2pGroup {
     rendezvous_version: i64,
     #[serde(default)]
     rendezvous_secret: String,
+    /// Estado confiado e assinado do grupo (formato do briks-core, group_sync). Antes era descartado ao gravar: a sincronização de conta nunca tinha o que subir.
+    #[serde(default)]
+    briks_snap: Value,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -73,6 +76,9 @@ struct P2pGroupConsistency {
     rendezvous_version: i64,
     #[serde(default)]
     rendezvous_secret: String,
+    /// Estado confiado e assinado do grupo (formato do briks-core, group_sync). Antes era descartado ao gravar: a sincronização de conta nunca tinha o que subir.
+    #[serde(default)]
+    briks_snap: Value,
 }
 
 fn default_group_epoch() -> i64 {
@@ -315,6 +321,7 @@ async fn list_groups(
             revocations: consistency.revocations,
             rendezvous_version: consistency.rendezvous_version,
             rendezvous_secret: consistency.rendezvous_secret,
+            briks_snap: consistency.briks_snap,
         });
     }
     Ok(Json(result))
@@ -359,6 +366,7 @@ async fn save_group(
             .as_array()
             .is_some_and(|items| items.len() > 48)
         || group.rendezvous_version < 1
+        || serde_json::to_string(&group.briks_snap).map_or(true, |s| s.len() > 200_000)
         || (!group.rendezvous_secret.is_empty() && !valid_id(&group.rendezvous_secret))
         || (!group.manifest_actor_peer_id.is_empty() && !valid_id(&group.manifest_actor_peer_id))
         || (!group.manifest_operation_id.is_empty() && !valid_id(&group.manifest_operation_id))
@@ -385,6 +393,7 @@ async fn save_group(
         revocations: group.revocations.clone(),
         rendezvous_version: group.rendezvous_version,
         rendezvous_secret: group.rendezvous_secret.clone(),
+        briks_snap: group.briks_snap.clone(),
     })
     .map_err(|error| ApiError::Internal(error.into()))?;
     sqlx::query(

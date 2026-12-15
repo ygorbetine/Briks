@@ -1,5 +1,5 @@
 //! "Ligar celular": leva a identidade deste computador para um celular da MESMA conta sem digitar a frase de 12 palavras.
-//! O servidor só repassa texto cifrado (migração 0016, docs/plans/ligar-celular-qr.md).
+//! O servidor só repassa texto cifrado (migração 0017, docs/plans/ligar-celular-qr.md).
 //!
 //!   QR:      o computador cifra o segredo da identidade com uma chave K aleatória de 256 bits (XChaCha20-Poly1305, dado autenticado =
 //!            conta + id do pareamento). K só existe dentro do QR (`briks-pair1.<id>.<K>`). O celular lê o QR, busca a oferta (uso único) e abre.

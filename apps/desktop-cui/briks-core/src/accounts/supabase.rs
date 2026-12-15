@@ -317,7 +317,13 @@ impl AuthProvider for SupabaseProvider {
     }
     fn pairing_call(&self, access_token: &str, rpc: &str, args: &Value) -> AResult<Value> {
         if !["pairing_create", "pairing_take", "pairing_request", "pairing_poll", "pairing_reply", "pairing_fetch", "pairing_cancel"].contains(&rpc) { return Err(AccountError::new("pair", "Operação de pareamento desconhecida.")); }
-        self.rpc(access_token, rpc, args.clone())
+        let v = self.rpc(access_token, rpc, args.clone())?;
+        // `pairing_request` devolve {"error": ...} (sem exceção) para o contador de erros persistir.
+        match v.get("error").and_then(|x| x.as_str()) {
+            Some("locked") => Err(AccountError::new("pair_locked", "Muitas tentativas erradas. Espere alguns minutos e gere um pareamento novo.")),
+            Some(_) => Err(AccountError::new("pair_not_found", "Pareamento não encontrado: o código está errado, venceu (5 minutos) ou já foi usado.")),
+            None => Ok(v),
+        }
     }
     fn backup_delete(&self, access_token: &str) -> AResult<()> {
         self.rpc(access_token, "identity_backup_delete", json!({})).map(|_| ())

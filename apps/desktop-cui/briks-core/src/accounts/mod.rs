@@ -399,7 +399,7 @@ impl Accounts {
             Ok(blob)
         }).await
     }
-    /// Pareamento de celular (0016): uma função do servidor por vez; só repassa texto cifrado.
+    /// Pareamento de celular (0017): uma função do servidor por vez; só repassa texto cifrado.
     pub async fn pairing_call(&self, rpc: &str, args: Value) -> AResult<Value> {
         let tok = self.access_token().await?;
         let (p, rpc) = (self.provider.clone(), rpc.to_string());

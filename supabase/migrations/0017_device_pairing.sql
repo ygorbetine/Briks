@@ -64,11 +64,12 @@ begin
   insert into public.device_pairing_guard(user_id) values (uid) on conflict (user_id) do nothing;
   select * into g from public.device_pairing_guard where user_id = uid for update;
   if g.since < now() - interval '10 minutes' then update public.device_pairing_guard set fails = 0, since = now() where user_id = uid; g.fails := 0; end if;
-  if g.fails >= 5 then raise exception 'pairing_locked'; end if;
+  if g.fails >= 5 then return jsonb_build_object('error', 'locked'); end if;
   select * into r from public.device_pairings where user_id = uid and code = p_code and expires_at >= now() and request is null order by created_at desc limit 1 for update;
   if not found then
+    -- Não levantar exceção aqui: o raise desfaria este update e a trava nunca valeria.
     update public.device_pairing_guard set fails = fails + 1 where user_id = uid;
-    raise exception 'pairing_not_found';
+    return jsonb_build_object('error', 'not_found');
   end if;
   update public.device_pairings set request = p_req where user_id = uid and id = r.id;
   update public.device_pairing_guard set fails = 0, since = now() where user_id = uid;
