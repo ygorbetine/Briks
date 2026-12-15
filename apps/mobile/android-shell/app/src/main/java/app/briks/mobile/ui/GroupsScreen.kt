@@ -28,6 +28,7 @@ class GroupsScreen(private val host: UiHost) {
     var tab = "chat"   // chat | members
     private val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
     private var draft = ""
+    private var emojiOpen = false
     val isOpen get() = openId != null
 
     init {
@@ -41,6 +42,8 @@ class GroupsScreen(private val host: UiHost) {
         view.addView(listPane, FrameLayout.LayoutParams(-1, -1)); view.addView(detail, FrameLayout.LayoutParams(-1, -1))
         GroupStore.onChange = { c.runOnUiThread { refresh() } }
         GroupStore.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
+        IdentityAdopt.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
+        IdentityAdopt.onNeeded = { c.runOnUiThread { IdentityAdopt.show(c) } }
         GroupStore.onCode = { gid, code -> c.runOnUiThread { shareCode(gid, code) } }
         refresh()
     }
@@ -71,6 +74,7 @@ class GroupsScreen(private val host: UiHost) {
         detail.visibility = View.GONE; listPane.visibility = View.VISIBLE
         list.removeAllViews()
         val all = GroupStore.all()
+        if (IdentityAdopt.wrongIdentity) list.addView(c.primaryButton("Usar a identidade do meu computador") { IdentityAdopt.show(c) }.apply { minHeight = c.dp(48) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(10) })
         if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_groups, "Nenhum grupo ainda", "Seus grupos do Briks no computador aparecem aqui sozinhos, depois que você abrir o app no PC com a mesma conta. Ou toque em Entrar com convite.")); return }
         for (g in all) list.addView(groupCard(g))
     }
@@ -142,7 +146,8 @@ class GroupsScreen(private val host: UiHost) {
         input.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { go(); true } else false }
         input.addTextChangedListener(object : android.text.TextWatcher { override fun afterTextChanged(s: android.text.Editable?) { draft = s?.toString() ?: "" }; override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}; override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {} })
         row.addView(input, LinearLayout.LayoutParams(0, -2, 1f)); row.addView(send, LinearLayout.LayoutParams(c.dp(48), c.dp(48)).apply { marginStart = c.dp(8) })
-        detail.addView(row)
+        val emoji = EmojiBar(c, input, emojiOpen) { emojiOpen = it }; emoji.attach(row)
+        detail.addView(row); detail.addView(emoji.panel)
     }
 
     private fun bubble(g: GroupStore.Group, m: GMsg, joined: Boolean): View {

@@ -96,6 +96,7 @@ object GroupStore {
 
     /** Devolve true se o evento era do assunto grupos. */
     fun onEvent(e: JSONObject): Boolean {
+        if (IdentityAdopt.onEvent(e)) { onChange(); return true }
         when (e.optString("ev")) {
             "session.ready" -> { myFp = e.optString("fingerprint"); watchAll(); onChange(); return true }
             "sync.apply" -> when (e.optString("kind")) {

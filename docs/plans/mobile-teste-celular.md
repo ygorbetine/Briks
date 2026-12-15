@@ -123,6 +123,12 @@ Pendente de APARELHO (nao testado): grupos (mobile-grupos), compartilhar/assisti
 ### Overlay do Briks (branch `mobile-overlay`) — feito só no PC
 Verificado no PC: contas de posição/tamanho/pinça/opacidade (`OverlayGeometryTest`), preferências lembradas e fluxo "pediu permissão → voltou → liga só se concedida" (`OverlayPrefsTest`, Robolectric), e PNGs do visual (bolha, controles abertos, transmissão flutuante, Configurações > Overlay) em `A:\BRiskCall\downloads-samsung\pc-render\overlay\` (`OverlayRenderTest`).
 
+### Conferido no aparelho depois do merge `81f1bc2` (2026-12-14, 19:04-19:12)
+- Abertura logada, Amigos, Ajustes (perfil @becine, Aparência, rede) e a grade de 12 temas.
+- Tema Becine (azul + roxo + quase preto) aplicado ao app inteiro; "Magenta solar" separado.
+- PiP da chamada: entrar na sala P2P e apertar Home vira janelinha "sala-teste / Conectado · Direto" com botão. (Mutar/Sair dentro do PiP e voltar tocando na janelinha NÃO foram testados.)
+- Modo de rede voltou para P2P (padrão).
+
 PENDENTE DE APARELHO (nada abaixo foi executado em celular):
 - `SYSTEM_ALERT_WINDOW` real: tela "Exibir sobre outros apps" abre na linha do Briks; ao voltar o overlay liga sozinho; negar mantém o PiP.
 - Janelas aparecem por cima de outro app/jogo só com o Briks em segundo plano e somem ao voltar; bolha recolhe/expande; arrastar; posição lembrada após fechar/abrir.

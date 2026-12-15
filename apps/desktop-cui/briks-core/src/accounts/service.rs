@@ -171,6 +171,12 @@ async fn auto_sync(rt: Arc<Runtime>, acc: Arc<Accounts>, slot: SyncSlot, lock: A
         let _g = lock.lock().await;
         last = std::time::Instant::now();
         let r = async { let (id, m) = sync_mirror(&acc, &slot, &rt.data_dir)?; acc.sync_run(&id, m).await }.await;
+        // diagnóstico: o resultado REAL de cada rodada vai à UI (que escreve no rede.log); antes os erros eram engolidos
+        let note = match &r {
+            Ok(rep) => format!("auto ok: enviou grupos={} mensagens={} estados={}, recebeu {}", rep.pushed_groups, rep.pushed_messages, rep.pushed_states, rep.applies.len()),
+            Err(e) => format!("auto ERRO code={} msg={}", e.code, e.message),
+        };
+        let _ = tx.send(json!({ "ev": "sync.log", "text": note })).await;
         match r {
             Ok(rep) => {
                 for a in &rep.applies { let _ = tx.send(a.to_json()).await; }
