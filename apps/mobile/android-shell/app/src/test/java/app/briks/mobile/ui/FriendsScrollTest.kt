@@ -34,7 +34,7 @@ class FriendsScrollTest {
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         Themes.update { themeId = "violeta"; mode = "dark" }; Themes.apply(a)
         val h = host(a)
-        val f = FriendsScreen(h) {}
+        val f = FriendsScreen(h, {})
         a.setContentView(f.view)
         val w = a.resources.displayMetrics.widthPixels; val hh = a.resources.displayMetrics.heightPixels
         f.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY)); f.view.layout(0, 0, w, hh)

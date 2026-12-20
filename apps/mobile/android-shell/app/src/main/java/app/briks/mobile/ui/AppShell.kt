@@ -24,7 +24,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
     private val outer = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
     private val rail = FrameLayout(c)
     private var land = false
-    private val friends = FriendsScreen(host) { f -> openChat(f) }
+    private val friends = FriendsScreen(host, { f -> openChat(f) }, { q -> GroupStore.all().filter { groups.matchesGroup(q, it) } }, { g -> showTab("groups"); groups.open(g) })
     private val groups = GroupsScreen(host)
     private val call = CallScreen(host)
     private val space = app.briks.mobile.ui.dock.DockScreen(host) { f -> openChat(f) }
@@ -74,7 +74,7 @@ class AppShell(private val host: UiHost, restore: String? = null) {
         val h = overlay.height.let { if (overlay.visibility == View.GONE) 0 else it }
         inset = h
         val pad = if (h > 0) h + c.dp(32) else 0
-        for (v in listOf(friends.view, settings.view, appearance.view, profile.view)) applyScrollPad(v, pad)
+        for (v in listOf(friends.view, groups.listScroll, settings.view, appearance.view, profile.view)) applyScrollPad(v, pad)
         for (cv in listOf(call.view, space.view)) (cv.layoutParams as? FrameLayout.LayoutParams)?.let { lp -> val m = if (h > 0) h else 0; if (lp.bottomMargin != m) { lp.bottomMargin = m; cv.layoutParams = lp } }
         content.fadeOn = h > 0 && tab != "call" && tab != "space"
         content.erasePx = if (h > 0) h - c.dp(4) else 0

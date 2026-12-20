@@ -21,7 +21,11 @@ import java.util.*
 class GroupsScreen(private val host: UiHost) {
     private val c = host.activity
     val view = FrameLayout(c)
+    /** A lista (título, busca e grupos) rola num ScrollView único, como Ajustes; o AppShell dá a folga da barra de abas. */
+    val listScroll = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; isFillViewport = true }
     private val listPane = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private var gq = ""
+    private lateinit var gsearch: SearchField
     private val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val detail = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     private var openId: String? = null
@@ -41,10 +45,12 @@ class GroupsScreen(private val host: UiHost) {
         head.addView(c.label("Grupos", 24f, Brand.INK, medium = true), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(c.glassButton("Entrar com convite", radius = 16f) { askCode() }.apply { minHeight = c.dp(44) })
         listPane.addView(head)
-        val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; setPadding(c.dp(16), 0, c.dp(16), c.dp(8)) }
-        sv.addView(list, ViewGroupLP.match())
-        listPane.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
-        view.addView(listPane, FrameLayout.LayoutParams(-1, -1)); view.addView(detail, FrameLayout.LayoutParams(-1, -1))
+        gsearch = SearchField(c, "Buscar grupos e canais") { q -> gq = q; showList() }
+        listPane.addView(gsearch.view, LinearLayout.LayoutParams(-1, -2).apply { marginStart = c.dp(16); marginEnd = c.dp(16); bottomMargin = c.dp(8) })
+        list.setPadding(c.dp(16), 0, c.dp(16), c.dp(8))
+        listPane.addView(list, LinearLayout.LayoutParams(-1, -2))
+        listScroll.addView(listPane, FrameLayout.LayoutParams(-1, -2))
+        view.addView(listScroll, FrameLayout.LayoutParams(-1, -1)); view.addView(detail, FrameLayout.LayoutParams(-1, -1))
         GroupVoice.install(host)
         GroupStore.onChange = { c.runOnUiThread { refresh() } }
         GroupStore.onNotice = { m -> c.runOnUiThread { host.toast(m) } }
@@ -79,13 +85,17 @@ class GroupsScreen(private val host: UiHost) {
     }
 
     private fun showList() {
-        detail.visibility = View.GONE; listPane.visibility = View.VISIBLE
+        detail.visibility = View.GONE; listScroll.visibility = View.VISIBLE
         list.removeAllViews()
         val all = GroupStore.all()
         if (IdentityAdopt.wrongIdentity) list.addView(c.primaryButton("Ligar ao meu computador (QR)") { PairActivity.open(c) }.apply { minHeight = c.dp(48) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(10) })
         if (all.isEmpty()) { list.addView(c.emptyState(R.drawable.ic_groups, "Nenhum grupo ainda", "Seus grupos do Briks no computador aparecem aqui sozinhos, depois que você abrir o app no PC com a mesma conta. Ou toque em Entrar com convite.")); return }
-        for (g in all) list.addView(groupCard(g))
+        if (all.isNotEmpty()) {
+            val shown = all.filter { matchesGroup(gq, it) }
+            if (shown.isEmpty()) list.addView(c.noResults(gq) { gsearch.clear() }) else for (g in shown) list.addView(groupCard(g))
+        }
     }
+    fun matchesGroup(q: String, g: GroupStore.Group) = Search.matches(q, g.name, *g.channels.map { it.optString("name") }.toTypedArray())
 
     private fun groupCard(g: GroupStore.Group): View {
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(12), c.dp(14), c.dp(12)); background = c.ripple(c.glass(18f), 18f); tap { open(g) } }
@@ -126,7 +136,7 @@ class GroupsScreen(private val host: UiHost) {
     }
 
     private fun showDetail(g: GroupStore.Group) {
-        listPane.visibility = View.GONE; detail.visibility = View.VISIBLE
+        listScroll.visibility = View.GONE; detail.visibility = View.VISIBLE
         detail.removeAllViews(); msgsBox = null; msgsSv = null; builtKey = null
         val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(8), c.dp(10), c.dp(16), c.dp(10)) }
         val back = CircleButton(c, 44, R.drawable.ic_back, Brand.INK).onTap { back() }; back.set(Brand.GLASS, stroke = Brand.GLASS_STROKE); back.contentDescription = "Voltar"
