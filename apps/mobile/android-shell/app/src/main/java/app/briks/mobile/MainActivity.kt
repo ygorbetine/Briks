@@ -82,7 +82,8 @@ class MainActivity : Activity(), UiHost {
     private fun restoreSession(): Boolean {
         val s = SessionCache.load(this) ?: return false
         myNameV = s.name; myNickV = s.nick; myAvatar = s.avatar
-        friendList = (0 until s.friends.length()).map { Friend(s.friends.getJSONObject(it)) }
+        myAvatarFile = s.avatarFile; friendPhotos.putAll(s.photos)
+        friendList = (0 until s.friends.length()).map { Friend(s.friends.getJSONObject(it)).also { f -> f.photoPath = friendPhotos[f.userId] ?: "" } }
         return true
     }
 
@@ -312,11 +313,12 @@ class MainActivity : Activity(), UiHost {
                 }
                 if (e.has("message") && st != "signed_in" && e.optString("message").isNotEmpty()) { loginMsg = e.optString("message"); if (screen == "login") show("login") }
             }
-            "account.avatar" -> { myAvatarFile = if (e.isNull("path")) "" else e.optString("path"); shell?.onFriends(); shell?.onProfile() }
+            "account.avatar" -> { myAvatarFile = if (e.isNull("path")) "" else e.optString("path"); if (!demo) SessionCache.saveMyPhoto(this, myAvatarFile); shell?.onFriends(); shell?.onProfile() }
             "friends.photos" -> {
                 val a = e.optJSONArray("photos") ?: JSONArray()
                 for (i in 0 until a.length()) { val p = a.getJSONObject(i); friendPhotos[p.optString("user_id")] = p.optString("path") }
                 friendList.forEach { it.photoPath = friendPhotos[it.userId] ?: "" }
+                if (!demo) SessionCache.savePhotos(this, friendPhotos)
                 shell?.onFriends()
             }
             "account.profile" -> {
