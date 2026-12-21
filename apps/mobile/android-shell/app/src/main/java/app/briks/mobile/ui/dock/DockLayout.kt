@@ -40,7 +40,7 @@ class DockLayout(
     private val cur = HashMap<String, Rc>()
     private val gap get() = c.dpf(10f)
     private val stripPx get() = c.dpf(52f)
-    private val minW get() = c.dpf(112f)
+    private val minW get() = c.dpf(150f)      // cabe o título e os dois botões (cabeçalho compacto)
     private val minH get() = c.dpf(96f)
     private var collapsed: Set<String> = emptySet()
     val collapsedIds get() = collapsed
@@ -77,6 +77,8 @@ class DockLayout(
             orient = o
             val saved = prefs.getString("dock_${key}_$o", null)
             tree = (saved?.let { Dock.decode(it, known) }) ?: defaultTree(o == "p")
+            // layout guardado com blocos mais estreitos que o mínimo atual volta ao padrão
+            if (saved != null && !Dock.fits(tree, areaR(), gap, minW, minH, collapsed, stripPx)) tree = defaultTree(o == "p")
             collapsed = (prefs.getString("dock_${key}_${o}_c", "") ?: "").split(',').filter { it in known && it in Dock.ids(tree) }.toSet()
             preview = null; syncVisibility(false); snapNow()   // visibilidade primeiro: ela inicia os blocos novos 'encolhidos'; o snap os leva ao lugar
         } else snapNow()
@@ -283,15 +285,36 @@ class DockLayout(
         private var foldBtn: View? = null
         private var closeBtn: View? = null
         private val dragIcon = c.icon(R.drawable.ic_drag, Brand.FAINT, 14)
+        private val typeIcon = c.icon(p.icon, Brand.DIM, 18)
+        private var folded = false
+        private var narrow = false
+        /** Bloco estreito: some a alça e o ícone e os botões encolhem, para o título caber inteiro. */
+        private fun applyWidth() {
+            val small = narrow && !folded
+            dragIcon.visibility = if (folded || small) View.GONE else View.VISIBLE
+            typeIcon.visibility = if (small) View.GONE else View.VISIBLE
+            (title.layoutParams as LayoutParams).marginStart = if (small) 0 else c.dp(8)
+            for (b in listOfNotNull(foldBtn, closeBtn)) {
+                val s = c.dp(if (small) 32 else 40); val pad = c.dp(if (small) 7 else if (b === closeBtn) 10 else 11)
+                b.layoutParams.width = s; b.layoutParams.height = s; b.setPadding(pad, pad, pad, pad)
+            }
+            head.setPadding(c.dp(if (folded) 4 else if (small) 10 else 12), 0, c.dp(4), 0)
+        }
+        override fun onMeasure(w: Int, h: Int) {
+            val small = MeasureSpec.getSize(w) < c.dp(220)
+            if (small != narrow) { narrow = small; applyWidth() }
+            super.onMeasure(w, h)
+        }
         fun setCollapsed(on: Boolean) {
+            folded = on
             p.content.visibility = if (on) View.GONE else View.VISIBLE
             title.visibility = if (on) View.GONE else View.VISIBLE
             dragIcon.visibility = if (on) View.GONE else View.VISIBLE
             closeBtn?.visibility = if (on) View.GONE else View.VISIBLE
             foldBtn?.rotation = if (on) -90f else 0f
             foldBtn?.contentDescription = (if (on) "Expandir bloco " else "Recolher bloco ") + p.title
-            head.setPadding(c.dp(if (on) 4 else 12), 0, c.dp(4), 0)
             head.gravity = Gravity.CENTER_VERTICAL or (if (on) Gravity.CENTER_HORIZONTAL else Gravity.START)
+            applyWidth()
         }
         init {
             orientation = VERTICAL
@@ -299,7 +322,7 @@ class DockLayout(
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, radius) } }
             head.addView(dragIcon, LayoutParams(c.dp(14), c.dp(14)))
-            head.addView(c.icon(p.icon, Brand.DIM, 18).apply { }, LayoutParams(c.dp(18), c.dp(18)).apply { marginStart = c.dp(8) })
+            head.addView(typeIcon, LayoutParams(c.dp(18), c.dp(18)).apply { marginStart = c.dp(8) })
             head.addView(title, LayoutParams(0, -2, 1f).apply { marginStart = c.dp(8) })
             val fold = c.icon(R.drawable.ic_collapse, Brand.DIM, 18).apply { setPadding(c.dp(11), c.dp(11), c.dp(11), c.dp(11)); contentDescription = "Recolher bloco ${p.title}"; background = c.ripple(c.rounded(0, 16f), 16f) }
             fold.setOnClickListener { toggleCollapse(p.id) }

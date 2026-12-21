@@ -209,7 +209,8 @@ class EmptyState(c: Context, iconRes: Int, title: String, hint: String) : Linear
         val low = avail < context.dp(250)
         disc.visibility = if (low) GONE else VISIBLE; gap.visibility = disc.visibility
         tip.visibility = if (avail < context.dp(96)) GONE else VISIBLE; tipGap.visibility = tip.visibility
-        val side = context.dp(if (low) 14 else 32); val edge = context.dp(if (low) 6 else 40)
+        val narrow = MeasureSpec.getSize(w) < context.dp(220)
+        val side = context.dp(if (low || narrow) 12 else 32); val edge = context.dp(if (low) 6 else 40)
         setPadding(side, edge, side, edge)
         super.onMeasure(w, h)
     }
