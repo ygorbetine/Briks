@@ -13,7 +13,7 @@ import java.text.Normalizer
 class FriendsScreen(private val host: UiHost, private val onOpen: (Friend) -> Unit, private val groupsMatching: (String) -> List<GroupStore.Group> = { emptyList() }, private val onOpenGroup: (GroupStore.Group) -> Unit = {}) {
     private val c = host.activity
     /** A tela inteira rola (cabeçalho, busca e lista) num único ScrollView, o mesmo padrão dos Ajustes, que rola no aparelho. */
-    val view: android.widget.ScrollView = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; isFillViewport = true }
+    val view: android.widget.ScrollView = BarScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; isFillViewport = true }
     private val inner = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val sub: TextView

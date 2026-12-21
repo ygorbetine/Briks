@@ -22,7 +22,7 @@ class GroupsScreen(private val host: UiHost) {
     private val c = host.activity
     val view = FrameLayout(c)
     /** A lista (título, busca e grupos) rola num ScrollView único, como Ajustes; o AppShell dá a folga da barra de abas. */
-    val listScroll = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; isFillViewport = true }
+    val listScroll: ScrollView = BarScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToPadding = false; isFillViewport = true }
     private val listPane = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private var gq = ""
     private lateinit var gsearch: SearchField

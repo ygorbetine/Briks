@@ -53,6 +53,27 @@ class FriendsEndTest {
         assertTrue("último amigo (fim ${lastBottom}) atrás da barra (topo ${navTop})", lastBottom <= navTop + 1)
     }
 
+    /** Lista só um pouco mais baixa que a tela: o dedo arrastando em cima de um cartão precisa rolar. */
+    @Test fun arrastarRolaQuandoAListaQuaseCabe() {
+        var testados = 0
+        for (n in 5..11) {
+            val (shell, _, wh) = setup(n)
+            val sv = find(shell.view) { it is ScrollView && it.visibility == View.VISIBLE && it.height > 0 } as ScrollView
+            val navTop = top(find(shell.view) { it.contentDescription?.toString() == "Ajustes" }!!.parent as View)
+            val list = (sv.getChildAt(0) as ViewGroup).getChildAt(2) as ViewGroup
+            val last = list.getChildAt(list.childCount - 1)
+            if (top(last) + last.height <= navTop) continue      // cabe inteira acima da barra: não precisa rolar
+            testados++
+            val x = wh[0] / 2f; val t0 = android.os.SystemClock.uptimeMillis()
+            fun ev(a: Int, y: Float, dt: Long) { val e = android.view.MotionEvent.obtain(t0, t0 + dt, a, x, y, 0); sv.dispatchTouchEvent(e); e.recycle() }
+            ev(android.view.MotionEvent.ACTION_DOWN, wh[1] * 0.6f, 0)
+            for (i in 1..10) ev(android.view.MotionEvent.ACTION_MOVE, wh[1] * (0.6f - 0.03f * i), i * 16L)
+            ev(android.view.MotionEvent.ACTION_UP, wh[1] * 0.3f, 180)
+            assertTrue("com $n amigos o arrasto não rolou", sv.scrollY > 0)
+        }
+        assertTrue("nenhum caso precisou rolar", testados > 0)
+    }
+
     @Test fun buscaFiltraEMostraSemResultado() {
         val (shell, a, wh) = setup(14)
         val et = find(shell.view) { it is android.widget.EditText } as android.widget.EditText

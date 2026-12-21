@@ -15,7 +15,7 @@ import app.briks.mobile.R
 class AppearanceScreen(private val host: UiHost, private val onBack: () -> Unit) {
     private val c = host.activity
     val view = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-    private val scroll = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    private val scroll: ScrollView = BarScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
     private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(4), c.dp(16), c.dp(20)) }
 
     companion object { var savedScroll = 0 }

@@ -12,7 +12,7 @@ import app.briks.mobile.overlay.TestSource
 /** Ajustes: cartão do perfil, modo de rede (Direto/Servidor) em opções de rádio, diagnóstico recolhível e Sair da conta. */
 class SettingsScreen(private val host: UiHost, private val onAppearance: () -> Unit, private val onProfile: () -> Unit) {
     private val c = host.activity
-    val view = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    val view: ScrollView = BarScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
     private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(20), c.dp(20), c.dp(20), c.dp(20)) }
     private var logOpen = false
 
