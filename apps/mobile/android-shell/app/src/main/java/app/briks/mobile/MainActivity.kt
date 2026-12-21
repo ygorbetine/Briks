@@ -78,6 +78,14 @@ class MainActivity : Activity(), UiHost {
         mainH.postDelayed(this, 20000)
     } }
 
+    /** Último perfil e lista de amigos guardados no aparelho: a abertura mostra isso enquanto o core restaura a sessão. */
+    private fun restoreSession(): Boolean {
+        val s = SessionCache.load(this) ?: return false
+        myNameV = s.name; myNickV = s.nick; myAvatar = s.avatar
+        friendList = (0 until s.friends.length()).map { Friend(s.friends.getJSONObject(it)) }
+        return true
+    }
+
     // ---- UiHost (leitura)
     override val activity: Activity get() = this
     override val myName get() = myNameV
@@ -198,18 +206,18 @@ class MainActivity : Activity(), UiHost {
         if (now - DevicesState.askedAt > 60000) { DevicesState.askedAt = now; Core.send("account.devices") }
     }
     override fun revokeDevice(peer: String) { Core.send("account.device_revoke", JSONObject().put("peer_id", peer)) }
-    override fun logout() { GroupStore.clear(); DevicesState.have = false; DevicesState.list = emptyList(); DevicesState.askedAt = 0; presenceBye(); Core.send("account.logout"); signedIn = false; sessionSent = false; show("login") }
+    override fun logout() { GroupStore.clear(); DevicesState.have = false; DevicesState.list = emptyList(); DevicesState.askedAt = 0; presenceBye(); Core.send("account.logout"); SessionCache.clear(this); signedIn = false; sessionSent = false; show("login") }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Themes.load(this); Themes.apply(this)
         root = FrameLayout(this).apply { setBackgroundColor(Brand.NIGHT) }
         setContentView(root)
-        show("login")
+        GroupStore.init(this)
+        show(if (restoreSession()) "home" else "login")   // já conectado antes: abre direto nas telas, sem piscar o login
         if (b == null) { app.briks.mobile.ui.IntroSound.play(this); app.briks.mobile.ui.IntroBricks.run(this, root) }   // abertura leve: som + tijolos sobre a tela (só na criação nova, não ao girar)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Core.onEvent = { e -> runOnUiThread { handle(e) } }
-        GroupStore.init(this)
         IdentityAdopt.onFingerprint = { fp -> runOnUiThread { myFpV = fp; sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); shell?.onFriends() } }
         Thread {
             val err = Core.start(this)
@@ -294,9 +302,10 @@ class MainActivity : Activity(), UiHost {
                         loginMsg = ""
                         Core.send("friends.list"); Core.send("sync.run"); presenceBeat(); u?.optString("nick")?.takeIf { it.isNotEmpty() }?.let { myNickV = it.removePrefix("@") }
                         if (!sessionSent) { sessionSent = true; Core.send("session.start", JSONObject().put("display_name", myNameV)); Core.send("attach.queue") }
-                        if (screen == "login") show("home")
+                        SessionCache.saveProfile(this, myNameV, myNickV, myAvatar)
+                        if (screen == "login") show("home") else shell?.onFriends()
                     }
-                    "signed_out" -> { signedIn = false; if (screen != "login") show("login") else refreshStatus() }
+                    "signed_out" -> { signedIn = false; SessionCache.clear(this); if (screen != "login") show("login") else refreshStatus() }
                     "email_sent" -> { loginMsg = "Confirme o e-mail enviado para continuar."; show("login") }
                     "busy", "working", "pending" -> { /* estado transitório do core: não é mensagem para o usuário */ }
                     else -> { loginMsg = e.optString("message"); if (screen == "login") show("login") }
@@ -337,6 +346,7 @@ class MainActivity : Activity(), UiHost {
                 val first = friendList.isEmpty()
                 friendList = (0 until a.length()).map { Friend(a.getJSONObject(it)).also { f -> f.photoPath = friendPhotos[f.userId] ?: "" } }
                 applyPresence()
+                if (!demo) SessionCache.saveFriends(this, a)
                 if (first && friendList.isNotEmpty()) presenceHello("hi")   // primeira lista: me anuncio aos amigos já
                 if (screen != "login") { shell?.onFriends(); Core.send("presence.friends") }
             }

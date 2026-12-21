@@ -187,15 +187,32 @@ fun Context.avatar(sizeDp: Int, name: String, url: String = "", presence: Int = 
 fun Context.sectionTitle(text: String) = label(text, 13f, Brand.DIM, medium = true).apply { setPadding(dp(4), dp(14), dp(4), dp(8)) }
 
 /** Estado vazio: ícone suave + título + dica do que fazer. */
-fun Context.emptyState(iconRes: Int, title: String, hint: String): View = LinearLayout(this).apply {
-    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(32), dp(40), dp(32), dp(40))
-    val disc = FrameLayout(context).apply { background = rounded(Brand.GLASS, 36f, Brand.GLASS_STROKE) }
-    disc.addView(ImageView(context).apply { setImageResource(iconRes); setColorFilter(Brand.DIM); alpha = 0.9f }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
-    addView(disc, LinearLayout.LayoutParams(dp(72), dp(72)))
-    addView(space(16))
-    addView(label(title, 17f, Brand.INK, medium = true).apply { gravity = Gravity.CENTER })
-    addView(space(6))
-    addView(label(hint, 14f, Brand.DIM).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.15f) })
+fun Context.emptyState(iconRes: Int, title: String, hint: String): View = EmptyState(this, iconRes, title, hint)
+
+/** Num espaço baixo (bloco pequeno do dock) encolhe: some o ícone e, se ainda não couber, a dica. Nada aparece cortado. */
+class EmptyState(c: Context, iconRes: Int, title: String, hint: String) : LinearLayout(c) {
+    private val disc = FrameLayout(c).apply { background = c.rounded(Brand.GLASS, 36f, Brand.GLASS_STROKE) }
+    private val gap = c.space(16)
+    private val tip = c.label(hint, 14f, Brand.DIM).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.15f) }
+    private val tipGap = c.space(6)
+    init {
+        orientation = VERTICAL; gravity = Gravity.CENTER
+        disc.addView(ImageView(c).apply { setImageResource(iconRes); setColorFilter(Brand.DIM); alpha = 0.9f }, FrameLayout.LayoutParams(c.dp(32), c.dp(32), Gravity.CENTER))
+        addView(disc, LayoutParams(c.dp(72), c.dp(72)))
+        addView(gap)
+        addView(c.label(title, 17f, Brand.INK, medium = true).apply { gravity = Gravity.CENTER })
+        addView(tipGap)
+        addView(tip)
+    }
+    override fun onMeasure(w: Int, h: Int) {
+        val avail = if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(h)
+        val low = avail < context.dp(250)
+        disc.visibility = if (low) GONE else VISIBLE; gap.visibility = disc.visibility
+        tip.visibility = if (avail < context.dp(96)) GONE else VISIBLE; tipGap.visibility = tip.visibility
+        val side = context.dp(if (low) 14 else 32); val edge = context.dp(if (low) 6 else 40)
+        setPadding(side, edge, side, edge)
+        super.onMeasure(w, h)
+    }
 }
 
 fun ViewGroup.addTo(v: View, lp: ViewGroup.LayoutParams) { addView(v, lp) }
