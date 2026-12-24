@@ -69,6 +69,10 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.22", {
+        "Transmissão em tela cheia: passe o mouse sobre ela e clique no botão de expandir. Esc volta.",
+        "A barra de baixo não muda mais de tamanho quando a taxa de quadros ou a velocidade variam.",
+        NULL } },
     { "1.6.21", {
         "Transmissão de janela: o som não sai mais dobrado (acontecia com navegadores e alguns jogos).",
         "Assistindo uma transmissão, a imagem não encolhe nem cresce mais quando a resolução muda.",
