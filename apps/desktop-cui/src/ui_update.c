@@ -69,6 +69,10 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.21", {
+        "Transmissão de janela: o som não sai mais dobrado (acontecia com navegadores e alguns jogos).",
+        "Assistindo uma transmissão, a imagem não encolhe nem cresce mais quando a resolução muda.",
+        NULL } },
     { "1.6.20", {
         "Ligar um celular: em Conta, o novo botão \"Ligar um celular\" mostra um QR para parear o app do celular com a sua conta.",
         "Frase de recuperação automática: ao entrar na conta, o Briks cria a frase de 12 palavras e guarda um arquivo em Documentos\\Briks (você vê, abre ou apaga em Conta).",
