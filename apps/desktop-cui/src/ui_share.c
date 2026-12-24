@@ -1274,7 +1274,9 @@ void ui_share_bar(cui_ctx *ui, app_state_t *s) {
         bool failed = q->err[0] && !on && !q->dialog_open;   /* motivo do fim ("A janela foi fechada"...) fica no chip até a próxima ação */
         /* chip + âncora + popover num mesmo empilhamento (como o popover do Áudio): a janela abre colada ao chip, acima dele */
         cui_box(ui, .dir = CUI_STACK, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_START) {
-        cui_box(ui, .id = "q", .dir = CUI_ROW, .gap = 6, .pad_x = 14, .height = CUI_FILL, .align = CUI_ALIGN_CENTER) {
+        /* largura fixa: FPS e bitrate mudam a cada segundo e o texto não pode esticar nem encolher a barra inteira */
+        const cui_size qw = failed ? (cui_size){ 0 } : CUI_PX(190.0f * fmaxf(cui_theme_get(ui)->font_scale, 1.0f));
+        cui_box(ui, .id = "q", .dir = CUI_ROW, .gap = 6, .pad_x = 14, .width = qw, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             bool adapting = q->active && (q->adapting[0] || q->black);   /* a rede ou o PC apertou: o chip mostra o que está saindo de fato */
             if (failed) cui_icon(ui, CUI_ICON_TRIANGLE_ALERT, 13, B_DANGER);
             else if (adapting) cui_icon(ui, q->black ? CUI_ICON_TRIANGLE_ALERT : !strcmp(q->adapting, "cpu") ? CUI_ICON_CPU : CUI_ICON_TRENDING_DOWN, 13, CUI_RGB(0xf5b942));
@@ -1328,6 +1330,7 @@ void ui_share_bar(cui_ctx *ui, app_state_t *s) {
 
 /* ---------- palco do modo Transmissão ---------- */
 static int g_sfocus = -1;   /* transmissão fixada no Foco (chave de emit_tile); -1 = a primeira da lista */
+static int g_cinema = -1;   /* transmissão em tela cheia sozinha (chave de emit_tile); -1 = nenhuma */
 static bool s_modal_hint;   /* com um diálogo aberto por cima, o clique não vale para a miniatura */
 void share_peer_gone(app_state_t *s, int slot) {
     if (slot < 0 || slot >= BRIKS_MAX_PEERS) return;
@@ -1369,6 +1372,21 @@ bool share_hide_chip(cui_ctx *ui, app_state_t *s, bool compact) {
     }
     cui_pop_id(ui);
     return true;
+}
+
+bool share_cinema_on(void) { return g_cinema >= 0; }
+void share_cinema_off(void) { g_cinema = -1; }
+/* todo quadro da chamada: a transmissão em tela cheia terminou (ou a pessoa saiu) = a janela volta ao normal */
+void share_cinema_tick(app_state_t *s) {
+    if (g_cinema < 0) return;
+    const share_state_t *q = &s->sh; const int k = g_cinema;
+    bool live;
+    if (k == BRIKS_MAX_PEERS) live = q->active;
+    else if (k == FV2(BRIKS_MAX_PEERS)) live = q->second.active;
+    else if (k >= FV_N) live = s->rtc_peers[k - FV_N].id[0] && q->remote[k - FV_N].on && q->remote2[k - FV_N].on;
+    else live = s->rtc_peers[k].id[0] && q->remote[k].on;
+    if (live && s->call_mode == 1 && s->call_view == 0) return;
+    g_cinema = -1; call_set_fullscreen(s, false);
 }
 
 static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, const char *title, const char *chip, const char *wait, float *volume, cui_image_view *zv, bool compact) {
@@ -1434,7 +1452,22 @@ static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, co
             }
             cui_card_end(ui);
         }
-        if (hov && chip && chip[0]) cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_START, .pad = 18) { briks_status_pill(ui, chip); }
+        if (hov && !compact) cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_START, .pad = 18) {
+            cui_box(ui, .dir = CUI_ROW, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                if (chip && chip[0]) briks_status_pill(ui, chip);
+                if (g_vt_s && tex) {   /* só esta transmissão, ocupando o monitor inteiro */
+                    const bool full = g_cinema == key;
+                    cui_box(ui, .id = "fsbtn", .width = CUI_PX(34), .height = CUI_PX(34), .radius = 17, .bg = B_GLASS_STRONG, .border = 1, .border_color = B_GLASS_BORDER, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+                        cui_icon(ui, full ? CUI_ICON_MINIMIZE_2 : CUI_ICON_MAXIMIZE_2, 15, B_TEXT);
+                    }
+                    if (briks_hover(ui, "fsbtn")) briks_tip(full ? "Sair da tela cheia (Esc)" : "Ver em tela cheia");
+                    if (!s_modal_hint && briks_clicked_r(ui, "fsbtn", 17.0f)) {
+                        if (full) call_set_fullscreen(g_vt_s, false);
+                        else { g_cinema = key; g_sfocus = key; call_set_fullscreen(g_vt_s, true); }
+                    }
+                }
+            }
+        }
         if (g_vt_s && tex) annot_tile_ui(ui, g_vt_s, key, hov, compact);   /* botão "Anotar" e barra de ferramentas */
         if (zv && zoom_pct > 100) {   /* selo do zoom: clicar volta a 100% (duplo clique na imagem e a tecla 0 também) */
             cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_START, .justify = CUI_JUSTIFY_START, .pad = 18) {
@@ -1499,8 +1532,8 @@ static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, co
         /* Grade: clique CURTO no bloco (não arrasto, não nos controles do bloco) abre esta transmissão em Foco; Enter com o ponteiro sobre o bloco também */
         const cui_vec2 mp = cui_mouse_pos(ui); const cui_rect vr = cui_get_rect(ui, cui_make_id(ui, "vt"));
         bool inside = vr.w > 0 && pt_in(vr, mp) && !briks_blocked() && !briks_covered(ui);
-        const char *kids[] = { "volbar", "zrst", "pnote", "lab", "sgcov", "anbtn", "anbar" };
-        for (int k = 0; k < 7 && inside; k++) { cui_rect kr = cui_get_rect(ui, cui_make_id(ui, kids[k])); if (kr.w > 0 && pt_in(kr, mp)) inside = false; }
+        const char *kids[] = { "volbar", "zrst", "pnote", "lab", "sgcov", "anbtn", "anbar", "fsbtn" };
+        for (int k = 0; k < 8 && inside; k++) { cui_rect kr = cui_get_rect(ui, cui_make_id(ui, kids[k])); if (kr.w > 0 && pt_in(kr, mp)) inside = false; }
         bool open = false;
         if (g_tg_press && inside) { g_tg_at = mp; g_tg_key = key; }
         if (g_tg_release && inside && g_tg_key == key) {   /* soltou no mesmo bloco, quase onde apertou */
@@ -1663,6 +1696,7 @@ bool ui_share_stage(cui_ctx *ui, app_state_t *s, float W, float H, int layout) {
     bool shown;
     cui_box(ui, .id = "sstage", .width = CUI_FILL, .height = CUI_FILL) { shown = stage_inner(ui, s, W, H, layout); }
     if (!shown) return false;
+    if (g_cinema >= 0) return true;   /* uma só em tela cheia: não há grade/foco para alternar */
     const cui_rect sr = cui_get_rect(ui, cui_make_id(ui, "sstage")); const cui_vec2 mp = cui_mouse_pos(ui); const bool down = cui_mouse_down(ui, CUI_MOUSE_LEFT);
     bool here_empty = !s_modal_hint && pt_in(sr, mp);
     for (int i = 0; i < g_tiles && i < 16 && here_empty; i++) if (pt_in(g_trect[i], mp)) here_empty = false;
@@ -1692,6 +1726,10 @@ static bool stage_inner(cui_ctx *ui, app_state_t *s, float W, float H, int layou
     cui_request_redraw(ui);   /* vídeo: redesenha a cada quadro enquanto o palco está visível */
     s_modal_hint = q->dialog_open || s->kick_open || briks_modal_open();
     const float gap = 14.0f;
+    for (int i = 0; i < n; i++) if (g_call.fullscreen && keys[i] == g_cinema) {
+        cui_box(ui, .width = CUI_PX(W), .height = CUI_PX(H)) { emit_tile(ui, s, keys[i], false); }
+        return true;
+    }
     int mi = -1;
     for (int i = 0; i < n; i++) if (keys[i] == g_sfocus) mi = i;
     if (mi < 0) { g_sfocus = -1; mi = 0; }   /* quem estava fixado parou: volta à primeira */

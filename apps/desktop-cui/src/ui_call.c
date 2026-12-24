@@ -72,6 +72,7 @@ static struct { bool applied; LONG_PTR style; RECT rc; } g_fsw;   /* estilo e re
 void call_set_fullscreen(app_state_t *s, bool on) {
     if (g_call.fullscreen == on) return;
     g_call.fullscreen = on; g_call.last_move = -1;
+    if (!on) share_cinema_off();
     titlebar_set_fullscreen(on);   /* titlebar.c: em tela cheia a janela toda é HTCLIENT e a barra própria some */
     HWND h = s->app ? (HWND)cui_app_native_window(s->app) : NULL;
     if (!h) return;
@@ -824,6 +825,7 @@ static void control_bar(cui_ctx *ui, app_state_t *s, bool compact) {
 
 void ui_call(cui_ctx *ui, app_state_t *s) {
     share_tick(ui, s);
+    share_cinema_tick(s);
     cam_tick(ui, s);
     const cui_vec2 vp = cui_viewport_size(ui);
     const double now = cui_time(ui);
@@ -899,7 +901,7 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
                 cui_separator(ui);
             }
             /* palco */
-            const float pad = g_call.fullscreen ? 12.0f : 18.0f;
+            const float pad = share_cinema_on() ? 0.0f : g_call.fullscreen ? 12.0f : 18.0f;
             cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = pad, .gap = 10, .id = "stage") {
                 if (s->net_failed) {
                     /* o servidor de chamadas não deixou entrar e nenhuma chamada abriu: diz por quê e oferece o P2P de propósito */
@@ -944,7 +946,7 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
                 else if (s->call_mode == 2) board_stage(ui, s, W, H);
                 else if (s->call_mode == 1) {
                     const bool streams = share_any_live(s) || s->sh.active || s->sh.second.active;
-                    const float sw = streams ? side_people_width(s, W) : 0.0f;
+                    const float sw = streams && !share_cinema_on() ? side_people_width(s, W) : 0.0f;
                     if (sw > 0) {
                         cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .height = CUI_FILL, .gap = 14) {
                             cui_box(ui, .width = CUI_PX(W - 14.0f - sw), .height = CUI_PX(H)) { ui_share_stage(ui, s, W - 14.0f - sw, H, g_call.layout); }
