@@ -434,6 +434,7 @@ bool share_peer_live(const app_state_t *s, int slot);
 bool share_hide_chip(cui_ctx *ui, app_state_t *s, bool compact);   /* QoL-6: atalho "Parar de ver" na barra (2+ transmissões); true se desenhou */
 bool share_cinema_on(void);                              /* uma transmissão em tela cheia sozinha */
 void share_cinema_off(void);
+void share_cinema_toggle(app_state_t *s);                /* atalho F no modo Transmissão */
 void share_cinema_tick(app_state_t *s);                  /* sai da tela cheia quando essa transmissão acaba */
 void share_focus_peer(int slot);                         /* abre a transmissão dessa pessoa em destaque (modo Foco) */
 /* olhinho de quem transmite: true = há dado para a tela `sl` (0/1) da pessoa no slot; devolve a contagem e o tooltip com nomes */

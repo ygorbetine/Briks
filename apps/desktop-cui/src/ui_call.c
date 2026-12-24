@@ -834,6 +834,8 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
     /* teclado: F11 alterna a tela cheia; Esc sai dela (se não houver diálogo aberto, que usa o Esc para fechar) */
     if (cui_key_pressed(ui, CUI_KEY_F11)) call_set_fullscreen(s, !fs);
     else if (fs && !modal && cui_key_pressed(ui, CUI_KEY_ESCAPE)) call_set_fullscreen(s, false);
+    /* F: tela cheia da transmissão. Tecla solta (sem Ctrl/Alt/Shift), só com o Briks em primeiro plano e fora de campos de texto */
+    if (s->call_mode == 1 && s->call_view == 0 && !modal && !s->settings_open && !cui_wants_keyboard(ui) && cui_key_pressed(ui, CUI_KEY_F) && cui_key_mods(ui) == 0) share_cinema_toggle(s);
     /* em tela cheia a barra some depois de 3 s sem mexer o mouse */
     {
         const cui_vec2 m = cui_mouse_pos(ui);

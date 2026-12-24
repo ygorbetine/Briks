@@ -1275,8 +1275,8 @@ void ui_share_bar(cui_ctx *ui, app_state_t *s) {
         /* chip + âncora + popover num mesmo empilhamento (como o popover do Áudio): a janela abre colada ao chip, acima dele */
         cui_box(ui, .dir = CUI_STACK, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_START) {
         /* largura fixa: FPS e bitrate mudam a cada segundo e o texto não pode esticar nem encolher a barra inteira */
-        const cui_size qw = failed ? (cui_size){ 0 } : CUI_PX(190.0f * fmaxf(cui_theme_get(ui)->font_scale, 1.0f));
-        cui_box(ui, .id = "q", .dir = CUI_ROW, .gap = 6, .pad_x = 14, .width = qw, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+        const cui_size qw = failed ? (cui_size){ 0 } : CUI_PX(164.0f * fmaxf(cui_theme_get(ui)->font_scale, 1.0f));
+        cui_box(ui, .id = "q", .dir = CUI_ROW, .gap = 6, .pad_x = 6, .width = qw, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             bool adapting = q->active && (q->adapting[0] || q->black);   /* a rede ou o PC apertou: o chip mostra o que está saindo de fato */
             if (failed) cui_icon(ui, CUI_ICON_TRIANGLE_ALERT, 13, B_DANGER);
             else if (adapting) cui_icon(ui, q->black ? CUI_ICON_TRIANGLE_ALERT : !strcmp(q->adapting, "cpu") ? CUI_ICON_CPU : CUI_ICON_TRENDING_DOWN, 13, CUI_RGB(0xf5b942));
@@ -1331,6 +1331,7 @@ void ui_share_bar(cui_ctx *ui, app_state_t *s) {
 /* ---------- palco do modo Transmissão ---------- */
 static int g_sfocus = -1;   /* transmissão fixada no Foco (chave de emit_tile); -1 = a primeira da lista */
 static int g_cinema = -1;   /* transmissão em tela cheia sozinha (chave de emit_tile); -1 = nenhuma */
+static int g_hover_key = -1;   /* transmissão sob o mouse no último quadro (o atalho F vai para ela) */
 static bool s_modal_hint;   /* com um diálogo aberto por cima, o clique não vale para a miniatura */
 void share_peer_gone(app_state_t *s, int slot) {
     if (slot < 0 || slot >= BRIKS_MAX_PEERS) return;
@@ -1376,6 +1377,21 @@ bool share_hide_chip(cui_ctx *ui, app_state_t *s, bool compact) {
 
 bool share_cinema_on(void) { return g_cinema >= 0; }
 void share_cinema_off(void) { g_cinema = -1; }
+/* atalho F: entra ou sai da tela cheia da transmissão sob o mouse; sem mouse em cima, a em destaque (ou a primeira no ar) */
+void share_cinema_toggle(app_state_t *s) {
+    if (g_cinema >= 0) { call_set_fullscreen(s, false); return; }
+    const share_state_t *q = &s->sh;
+    int keys[2 * FV_N], n = 0;   /* mesma ordem do palco */
+    for (int i = 0; i < BRIKS_MAX_PEERS; i++) if (s->rtc_peers[i].id[0] && q->remote[i].on) { keys[n++] = i; if (q->remote2[i].on) keys[n++] = FV2(i); }
+    if (q->active) keys[n++] = BRIKS_MAX_PEERS;
+    if (q->second.active) keys[n++] = FV2(BRIKS_MAX_PEERS);
+    if (!n) return;
+    int pick = keys[0];
+    for (int i = 0; i < n; i++) if (keys[i] == g_sfocus) pick = keys[i];
+    for (int i = 0; i < n; i++) if (keys[i] == g_hover_key) pick = keys[i];
+    g_cinema = g_sfocus = pick;
+    call_set_fullscreen(s, true);
+}
 /* todo quadro da chamada: a transmissão em tela cheia terminou (ou a pessoa saiu) = a janela volta ao normal */
 void share_cinema_tick(app_state_t *s) {
     if (g_cinema < 0) return;
@@ -1397,6 +1413,7 @@ static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, co
     cui_rect r = cui_get_rect(ui, cui_make_id(ui, "vt"));   /* tamanho do quadro anterior: o vídeo cabe inteiro, sem distorcer */
     if (g_tiles < 16) g_trect[g_tiles] = r;   /* onde cada transmissão está: o que sobra do palco é área vazia (clique alterna grade/foco) */
     g_tiles++;
+    if (!compact && r.w > 0 && pt_in(r, cui_mouse_pos(ui))) g_hover_key = key;
     /* 1.5.20: nome, olhinho, qualidade e volume só aparecem com o mouse sobre a transmissão (a miniatura compacta mantém o nome) */
     const bool hov = compact || (r.w > 0 && pt_in(r, cui_mouse_pos(ui)) && !s_modal_hint);
     cui_box(ui, .id = "vt", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL, .radius = 20, .bg = CUI_RGBA(0x1a0a2680), .border = 1, .border_color = CUI_RGBA(0x6d5cf655)) {
@@ -1453,19 +1470,19 @@ static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, co
             cui_card_end(ui);
         }
         if (hov && !compact) cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_END, .justify = CUI_JUSTIFY_START, .pad = 18) {
-            cui_box(ui, .dir = CUI_ROW, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                if (chip && chip[0]) briks_status_pill(ui, chip);
+            cui_column(ui, .gap = 6, .align = CUI_ALIGN_END) {   /* o indicador fica ABAIXO do botão: lado a lado ele encostava no "Anotar" em blocos pequenos */
                 if (g_vt_s && tex) {   /* só esta transmissão, ocupando o monitor inteiro */
                     const bool full = g_cinema == key;
                     cui_box(ui, .id = "fsbtn", .width = CUI_PX(34), .height = CUI_PX(34), .radius = 17, .bg = B_GLASS_STRONG, .border = 1, .border_color = B_GLASS_BORDER, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
                         cui_icon(ui, full ? CUI_ICON_MINIMIZE_2 : CUI_ICON_MAXIMIZE_2, 15, B_TEXT);
                     }
-                    if (briks_hover(ui, "fsbtn")) briks_tip(full ? "Sair da tela cheia (Esc)" : "Ver em tela cheia");
+                    if (briks_hover(ui, "fsbtn")) briks_tip(full ? "Sair da tela cheia (F ou Esc)" : "Ver em tela cheia (F)");
                     if (!s_modal_hint && briks_clicked_r(ui, "fsbtn", 17.0f)) {
                         if (full) call_set_fullscreen(g_vt_s, false);
                         else { g_cinema = key; g_sfocus = key; call_set_fullscreen(g_vt_s, true); }
                     }
                 }
+                if (chip && chip[0]) briks_status_pill(ui, chip);
             }
         }
         if (g_vt_s && tex) annot_tile_ui(ui, g_vt_s, key, hov, compact);   /* botão "Anotar" e barra de ferramentas */
@@ -1716,7 +1733,7 @@ static bool stage_inner(cui_ctx *ui, app_state_t *s, float W, float H, int layou
     for (int i = 0; i < BRIKS_MAX_PEERS; i++) if (s->rtc_peers[i].id[0] && q->remote[i].on) { keys[n++] = i; if (q->remote2[i].on) keys[n++] = FV2(i); }
     if (q->active) keys[n++] = BRIKS_MAX_PEERS;
     if (q->second.active) keys[n++] = FV2(BRIKS_MAX_PEERS);
-    g_tiles = 0; g_tile_grid = false;
+    g_tiles = 0; g_tile_grid = false; g_hover_key = -1;
     {   /* bordas do botão, calculadas UMA vez por quadro (não por bloco); cui_mouse_clicked sem botão apertado = clique de um quadro só (roteiros) */
         const bool dn = cui_mouse_down(ui, CUI_MOUSE_LEFT), ck = cui_mouse_clicked(ui, CUI_MOUSE_LEFT);
         if (g_tg_release) g_tg_key = -1;

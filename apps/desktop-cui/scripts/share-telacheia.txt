@@ -1,0 +1,18 @@
+waitms 1500
+expect call_full 0
+key f
+waitms 900
+expect call_full 1
+shot f-1
+key f
+waitms 900
+expect call_full 0
+key ctrl+f
+waitms 600
+expect call_full 0
+key f
+waitms 900
+expect call_full 1
+esc
+waitms 900
+expect call_full 0
