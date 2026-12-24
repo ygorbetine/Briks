@@ -1,0 +1,23 @@
+diff --git a/src/cui_photo.c b/src/cui_photo.c
+index bb2dd7a..cb89d44 100644
+--- a/src/cui_photo.c
++++ b/src/cui_photo.c
+@@ -29,7 +29,7 @@ static void cui__checker(cui_ctx *ui, cui_rect r) {
+ /* Image viewer                                                             */
+ /* ------------------------------------------------------------------------ */
+ 
+-typedef struct { cui_spring z, x, y; float press_mx, press_my, press_cx, press_cy; bool init, dragging; } cui__iv_state;
++typedef struct { cui_spring z, x, y; float press_mx, press_my, press_cx, press_cy; bool init, dragging; float iw, ih; } cui__iv_state;
+ typedef struct { cui_texture tex; float iw, ih, z, cx, cy; cui_id wheel; bool checker; } cui__iv_paint;
+ 
+ static void cui__paint_viewer(cui_ctx *ui, cui_node *n, void *data) {
+@@ -102,6 +102,9 @@ bool cui_image_viewer_ex(cui_ctx *ui, const char *id_str, cui_texture tex, int i
+     cui__iv_clamp(&cx, &cy, z, vw, vh, iw, ih);
+     if (fitted) *view = (cui_image_view){ 0, cx, cy };
+     else *view = (cui_image_view){ z, cx, cy };
++    /* a picture that changed pixel size (a stream switching resolution) must not ease from the old scale: snap */
++    if (st->init && (st->iw != iw || st->ih != ih)) { st->init = false; st->z.v = st->x.v = st->y.v = 0; }
++    st->iw = iw; st->ih = ih;
+     /* ease toward the view, except while dragging */
+     if (!st->init) { st->z.x = z; st->x.x = cx; st->y.x = cy; st->init = true; }
+     if (st->dragging) { st->x.x = cx; st->y.x = cy; st->x.v = st->y.v = 0; cui__spring(ui, &st->z, z, CUI_SPRING_SMOOTH); }

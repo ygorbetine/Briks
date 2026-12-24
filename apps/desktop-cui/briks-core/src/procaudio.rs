@@ -238,7 +238,52 @@ impl Drop for ProcAudio { fn drop(&mut self) { self.stop(); } }
 
 struct Src { ring: Ring, stop: Arc<AtomicBool>, dead: Arc<AtomicBool> }
 
+/// Cada captura já inclui a árvore inteira do processo: se a lista tem um processo e um descendente dele (o Chrome, o Edge e muitos
+/// jogos tocam por um filho do mesmo executável), o som entraria duas vezes na mistura. Fica só o ancestral.
+fn drop_descendants(want: Vec<u32>, parents: &HashMap<u32, u32>) -> Vec<u32> {
+    let set: std::collections::HashSet<u32> = want.iter().copied().collect();
+    let mut out: Vec<u32> = vec![];
+    for &pid in &want {
+        let (mut p, mut covered, mut hops) = (pid, false, 0);
+        // limite de passos: PIDs reaproveitados podem formar um ciclo na lista de pais
+        while let Some(&up) = parents.get(&p) {
+            if up == 0 || up == pid || hops >= 64 { break; }
+            if set.contains(&up) { covered = true; break; }
+            p = up;
+            hops += 1;
+        }
+        if !covered && !out.contains(&pid) { out.push(pid); }
+    }
+    out
+}
+
+/// pid -> pid do pai, de todos os processos agora.
+#[cfg(windows)]
+fn parent_map() -> HashMap<u32, u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    let mut m = HashMap::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return m };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut e).is_ok();
+        while ok {
+            m.insert(e.th32ProcessID, e.th32ParentProcessID);
+            ok = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    m
+}
+#[cfg(not(windows))]
+fn parent_map() -> HashMap<u32, u32> { HashMap::new() }
+
+/// Processos a capturar, sem repetir o que já vem dentro da árvore de outro.
 fn wanted(mode: &AudioMode) -> Vec<u32> {
+    let v = listed(mode);
+    if v.len() < 2 { v } else { drop_descendants(v, &parent_map()) }
+}
+
+fn listed(mode: &AudioMode) -> Vec<u32> {
     match mode {
         AudioMode::None | AudioMode::TestBeep => vec![],
         // "Da fonte" numa janela: a árvore do processo da janela e também as sessões de áudio do MESMO executável que vivem fora
@@ -369,6 +414,22 @@ mod tests {
         eprintln!("build do Windows: {b}");
         assert!(b > 0);
         assert_eq!(process_loopback_supported(), b >= 20348);
+    }
+
+    /// Modo janela: o processo da janela e o filho que toca o som não podem ser capturados os dois (som dobrado).
+    #[test]
+    fn a_child_of_a_captured_process_is_not_captured_again() {
+        // 10 (janela) -> 11 -> 12 (toca o som); 20 é outro app; 30 e 31 se apontam (PIDs reaproveitados)
+        let parents: HashMap<u32, u32> = [(10, 1), (11, 10), (12, 11), (20, 1), (30, 31), (31, 30)].into();
+        assert_eq!(drop_descendants(vec![10, 12, 20, 12], &parents), vec![10, 20]);
+        assert_eq!(drop_descendants(vec![12, 20], &parents), vec![12, 20]);
+        assert_eq!(drop_descendants(vec![30], &parents), vec![30]);
+    }
+
+    /// Lista de processos de verdade: este teste aparece com o pai dele.
+    #[test]
+    fn parent_map_knows_this_process() {
+        assert!(parent_map().get(&std::process::id()).is_some_and(|p| *p > 0));
     }
 
     #[test]
