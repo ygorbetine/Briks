@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.25", {
+        "Transmissão de tela: corrigido o erro que derrubava a transmissão em alguns Windows.",
+        NULL } },
     { "1.6.24", {
         "Se o Windows travar ao abrir a captura da tela, a chamada não cai mais: aparece um aviso em 10 segundos.",
         NULL } },
