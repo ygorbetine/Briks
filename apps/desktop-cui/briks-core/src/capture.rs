@@ -429,7 +429,7 @@ impl Capture {
                 let mk = |b: DrawBorderSettings| Settings::new(m, CursorCaptureSettings::WithCursor, b, SecondaryWindowSettings::Default, interval, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
                 let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(DrawBorderSettings::WithoutBorder)) {
                     Ok(c) => c,
-                    Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de tela: {e}"))? }
+                    Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); crate::netlog::write(&format!("transmissao: captura sem contorno falhou ({e}), tentando com contorno")); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de tela: {e}"))? }
                 };
                 Handle::Wgc(Box::new(move || { let _ = c.stop(); }))
             }
@@ -439,7 +439,7 @@ impl Capture {
                 let mk = |b: DrawBorderSettings| Settings::new(w, CursorCaptureSettings::WithCursor, b, SecondaryWindowSettings::Default, interval, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
                 let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(DrawBorderSettings::WithoutBorder)) {
                     Ok(c) => c,
-                    Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de janela: {e}"))? }
+                    Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); crate::netlog::write(&format!("transmissao: captura sem contorno falhou ({e}), tentando com contorno")); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de janela: {e}"))? }
                 };
                 Handle::Wgc(Box::new(move || { let _ = c.stop(); }))
             }

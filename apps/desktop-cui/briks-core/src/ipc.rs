@@ -800,6 +800,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         out(&mut wr, json!({ "ev": "share.sources", "screens": v["screens"], "windows": v["windows"] })).await?;
                     }
                     "share.start" => {
+                        crate::netlog::write("transmissao: pedido para iniciar recebido");   // sem "abrindo a captura" depois: o core estava preso antes disso
                         let Some(c) = &mesh_cmd else { out(&mut wr, json!({ "ev": "share.local", "state": "off", "reason": "entre numa sala primeiro" })).await?; continue };
                         let id: isize = v["id"].as_str().and_then(|s| s.parse().ok()).or(v["id"].as_i64().map(|n| n as isize)).unwrap_or(0);
                         let kind = match v["kind"].as_str().unwrap_or("screen") { "window" => crate::capture::SourceKind::Window(id), "test" => crate::capture::SourceKind::Test, _ => crate::capture::SourceKind::Screen(id) };
@@ -832,7 +833,7 @@ async fn handle(s: TcpStream, token: &str, cfg: &Config, accounts: Arc<crate::ac
                         let key = v["peer"].as_str().unwrap_or("").to_string();
                         if let (false, Some(c)) = (key.is_empty(), &mesh_cmd) { let _ = c.send(MeshCmd::ShareVolume { key, gain: v["volume"].as_f64().unwrap_or(1.0) as f32 }).await; }
                     }
-                    "share.stop" => { if let Some(c) = &mesh_cmd { let _ = c.send(if v["slot"].as_u64() == Some(1) { MeshCmd::Share2Stop } else { MeshCmd::ShareStop }).await; } }
+                    "share.stop" => { crate::netlog::write("transmissao: pedido para parar"); if let Some(c) = &mesh_cmd { let _ = c.send(if v["slot"].as_u64() == Some(1) { MeshCmd::Share2Stop } else { MeshCmd::ShareStop }).await; } }
                     "share.watch" => {
                         let key = v["peer"].as_str().unwrap_or("").to_string();
                         let safe: String = key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();

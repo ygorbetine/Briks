@@ -545,7 +545,10 @@ pub const KEY_EVERY_S: u32 = 5;
 
 /// Inicia o emissor numa thread. `ev` recebe eventos JSON ("share.local"...); `preview` = arquivo de quadro compartilhado da prévia.
 pub fn start_sender(gen: u64, idr: Arc<AtomicBool>, net: Arc<Mutex<crate::adapt::NetShared>>, cfg: ShareCfg, out: VideoOut, ev: mpsc::Sender<Value>, preview: Option<PathBuf>, dump: Option<PathBuf>) -> Result<Sender, String> {
-    let cap = Capture::start(cfg.kind.clone(), cfg.fps, cfg.height, preview.is_some(), dump.is_some()).map_err(|e| e.to_string())?;
+    // sem título de janela nem nome de monitor: o rede.log é colado em conversa de suporte
+    let what = match cfg.kind { crate::capture::SourceKind::Screen(_) => "tela inteira", crate::capture::SourceKind::Window(_) => "janela", crate::capture::SourceKind::Camera(_) => "camera", _ => "fonte de teste" };
+    crate::netlog::write(&format!("transmissao: abrindo a captura ({what}, {}p {} fps)", cfg.height, cfg.fps));
+    let cap = Capture::start(cfg.kind.clone(), cfg.fps, cfg.height, preview.is_some(), dump.is_some()).map_err(|e| { crate::netlog::write(&format!("transmissao: a captura nao abriu: {e}")); e.to_string() })?;
     crate::netlog::write("transmissao: captura aberta, esperando o primeiro quadro");   // diagnóstico do "Iniciando…" que não termina: este é o 1º passo
     let stop = Arc::new(AtomicBool::new(false));
     idr.store(true, Ordering::Relaxed);
@@ -804,6 +807,8 @@ pub fn start_sender(gen: u64, idr: Arc<AtomicBool>, net: Arc<Mutex<crate::adapt:
             sup.on_ok();
         }
         cap.stop();
+        if !closed_reason.is_empty() { crate::netlog::write(&format!("transmissao encerrada: {closed_reason}")); }
+        else if !first_frame_logged { crate::netlog::write("transmissao encerrada sem nenhum quadro da captura"); }
         let _ = ev.try_send(json!({ "ev": "share.local", "gen": gen, "state": "off", "reason": closed_reason }));
         });
         if std::panic::catch_unwind(run).is_err() { let _ = ev_panic.try_send(json!({ "ev": "share.local", "gen": gen, "state": "off", "reason": "A transmissão parou por um erro interno" })); }
