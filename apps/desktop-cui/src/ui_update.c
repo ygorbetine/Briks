@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.26", {
+        "Transmissão de tela: agora funciona no Windows 10, que recusava a captura.",
+        NULL } },
     { "1.6.25", {
         "Transmissão de tela: corrigido o erro que derrubava a transmissão em alguns Windows.",
         NULL } },
