@@ -12,7 +12,7 @@ FetchContent_Declare(cui
   PATCH_COMMAND  ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/patches/apply.cmake")
 FetchContent_MakeAvailable(cui)
 
-add_executable(briks_cui WIN32 src/main.c src/theme.c src/theme_cfg.c src/perf.c src/ui_auth.c src/ui_social.c src/ui_call.c src/app.c src/chat.c src/ginvite.c src/dmcall.c src/ui_history.c src/layout.c src/drag_stack.c src/drag_stack_ui.c src/dock.c src/script.c src/glass.c src/json.c src/backend.c src/core.c src/rtc.c src/profile.c src/msgui.c src/migrate.c src/update.c src/ui_update.c src/settings.c src/themes.c src/account.c src/ui_account.c src/ui_share.c src/ui_cam.c src/ui_voice.c src/hotkeys.c src/hotkeys_rt.c src/netdiag.c src/attach.c src/richtext.c src/ui_friends.c src/ui_groups.c src/winstate.c src/tray.c src/notify.c src/hotkeys_win.c src/storage.c src/settings_data.c src/overlay_host.c src/callhist.c src/firewall.c src/media_preview.c src/volume_ctl.c src/brick.c src/safety.c src/safety_ui.c src/nudge.c src/ppres.c src/toastwin.c src/intro.c)
+add_executable(briks_cui WIN32 src/main.c src/navmem.c src/theme.c src/theme_cfg.c src/perf.c src/ui_auth.c src/ui_social.c src/ui_call.c src/app.c src/chat.c src/ginvite.c src/dmcall.c src/ui_history.c src/layout.c src/drag_stack.c src/drag_stack_ui.c src/dock.c src/script.c src/glass.c src/json.c src/backend.c src/core.c src/rtc.c src/profile.c src/msgui.c src/migrate.c src/update.c src/ui_update.c src/settings.c src/themes.c src/account.c src/ui_account.c src/ui_share.c src/ui_cam.c src/ui_voice.c src/hotkeys.c src/hotkeys_rt.c src/netdiag.c src/attach.c src/richtext.c src/ui_friends.c src/ui_groups.c src/winstate.c src/tray.c src/notify.c src/hotkeys_win.c src/storage.c src/settings_data.c src/overlay_host.c src/callhist.c src/firewall.c src/media_preview.c src/volume_ctl.c src/brick.c src/safety.c src/safety_ui.c src/nudge.c src/ppres.c src/toastwin.c src/intro.c)
 target_sources(briks_cui PRIVATE src/annot.c src/board.c)   # anotações nas transmissões e Board da sala
 target_sources(briks_cui PRIVATE src/net_state.c src/accountx.c src/titlebar.c src/hotkeys_ovl.c src/ui_nettest.c src/sons.c src/sons_util.c)   # estado da internet e faixa offline
 if(WIN32)
@@ -81,7 +81,7 @@ if(BRIKS_UPDATE_DEFAULT_ON)
 endif()
 add_executable(briks_smoke tests/smoke.c src/hotkeys.c src/netdiag.c src/update.c src/backend.c src/json.c src/layout.c src/drag_stack.c src/core.c)
 target_link_libraries(briks_smoke PRIVATE winhttp bcrypt crypt32 shell32 ws2_32 iphlpapi)
-add_executable(briks_groups_test tests/groups_test.c src/json.c)
+add_executable(briks_groups_test tests/groups_test.c src/json.c src/navmem.c)
 target_link_libraries(briks_groups_test PRIVATE cui bcrypt shell32 user32 gdi32 opengl32)
 add_executable(briks_profile_test tests/profile_test.c src/json.c)
 target_compile_options(briks_profile_test PRIVATE /utf-8)
@@ -91,6 +91,7 @@ target_link_libraries(briks_profile_test PRIVATE cui bcrypt shell32 user32 gdi32
 add_executable(briks_sys_test tests/sys_test.c)   # janela/sistema: geometria, avisos, não lidas, WAV, ícone, registro isolado (sem janela)
 target_compile_options(briks_sys_test PRIVATE /utf-8)
 target_link_libraries(briks_sys_test PRIVATE advapi32)
+add_executable(briks_navmem_test tests/navmem_test.c src/navmem.c)   # lembrar grupo/canal/conversa: parte pura, sem janela
 add_executable(briks_richtext_test tests/richtext_test.c src/richtext.c)   # texto das mensagens: sem janela
 
 add_executable(briks_sons_test tests/sons_test.c src/sons_util.c)   # logica pura do painel de sons: sem janela
