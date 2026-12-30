@@ -161,6 +161,23 @@ pub fn accept_at(due: Option<std::time::Instant>, now: std::time::Instant, perio
 /// descartado por `accept_at` antes de converter.
 pub fn wgc_interval(fps: u32) -> Duration { Duration::from_micros(600_000 / fps.clamp(1, 120) as u64) }
 
+/// O que este Windows deixa configurar na captura: (cursor, contorno, intervalo mínimo entre quadros).
+#[cfg(windows)]
+fn wgc_support() -> (bool, bool, bool) {
+    use windows_capture::graphics_capture_api::GraphicsCaptureApi as Api;
+    if std::env::var_os("BRIKS_WGC_LEGACY").is_some() { return (false, false, false); }   // testes: finge um Windows sem as opções
+    (Api::is_cursor_settings_supported().unwrap_or(false), Api::is_border_settings_supported().unwrap_or(false), Api::is_minimum_update_interval_supported().unwrap_or(false))
+}
+
+/// Só se pede o que existe: pedir uma opção que o Windows não tem faz a captura inteira ser recusada (o intervalo mínimo falta em
+/// todo Windows 10 e no 11 antigo). Sem o intervalo, o excesso de quadros é descartado em `Shared::accept`.
+#[cfg(windows)]
+fn wgc_options((cursor, border, interval): (bool, bool, bool), fps: u32) -> (CursorCaptureSettings, DrawBorderSettings, MinimumUpdateIntervalSettings) {
+    (if cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::Default },
+     if border { DrawBorderSettings::WithoutBorder } else { DrawBorderSettings::Default },
+     if interval { MinimumUpdateIntervalSettings::Custom(wgc_interval(fps)) } else { MinimumUpdateIntervalSettings::Default })
+}
+
 /// Prévia local: reduz para no máximo 1280 de largura (média da área coberta por cada pixel novo; o vizinho mais próximo
 /// pulava pixels e deixava o texto serrilhado e quebrado) e troca BGRA → RGBA.
 fn preview_rgba(bgra: &[u8], stride: usize, w: usize, h: usize) -> (usize, usize, Vec<u8>) {
@@ -339,7 +356,8 @@ impl Capture {
             want_raw: AtomicBool::new(raw), preview_every: if matches!(kind, SourceKind::Camera(_)) { 2 } else { (fps as u64 / 10).max(1) },
             period_us: AtomicU64::new(1_000_000 / fps.clamp(1, 120) as u64), next_due: Mutex::new(None), dropped: AtomicU64::new(0) });
         let stop = Arc::new(AtomicBool::new(false));
-        let interval = MinimumUpdateIntervalSettings::Custom(wgc_interval(fps));
+        #[cfg(windows)]
+        let opts = wgc_options(wgc_support(), fps);
         let handle = match kind {
             SourceKind::TestMotion => {
                 let (sh, st) = (shared.clone(), stop.clone());
@@ -426,8 +444,8 @@ impl Capture {
             SourceKind::Screen(h) => {
                 if refuses_primary(h) { return Err(anyhow!("teste: a tela principal está bloqueada (BRIKS_SHARE_NO_PRIMARY)")); }
                 let m = Monitor::from_raw_hmonitor(h as *mut std::ffi::c_void);
-                let mk = |b: DrawBorderSettings| Settings::new(m, CursorCaptureSettings::WithCursor, b, SecondaryWindowSettings::Default, interval, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
-                let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(DrawBorderSettings::WithoutBorder)) {
+                let mk = |b: DrawBorderSettings| Settings::new(m, opts.0, b, SecondaryWindowSettings::Default, opts.2, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
+                let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(opts.1)) {
                     Ok(c) => c,
                     Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); crate::netlog::write(&format!("transmissao: captura sem contorno falhou ({e}), tentando com contorno")); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de tela: {e}"))? }
                 };
@@ -436,8 +454,8 @@ impl Capture {
             SourceKind::Window(h) => {
                 let w = Window::from_raw_hwnd(h as *mut std::ffi::c_void);
                 if !w.is_valid() { return Err(anyhow!("janela não existe mais")); }
-                let mk = |b: DrawBorderSettings| Settings::new(w, CursorCaptureSettings::WithCursor, b, SecondaryWindowSettings::Default, interval, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
-                let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(DrawBorderSettings::WithoutBorder)) {
+                let mk = |b: DrawBorderSettings| Settings::new(w, opts.0, b, SecondaryWindowSettings::Default, opts.2, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
+                let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(opts.1)) {
                     Ok(c) => c,
                     Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); crate::netlog::write(&format!("transmissao: captura sem contorno falhou ({e}), tentando com contorno")); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de janela: {e}"))? }
                 };
@@ -563,6 +581,19 @@ mod tests {
         c.stop();
         eprintln!("quadros em 1,5 s: {n} ({w}x{h})");
         assert!(n >= 1 && w > 0 && h > 0);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod option_tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_options_are_never_requested() {
+        let old = wgc_options((false, false, false), 30);
+        assert!(old.0 == CursorCaptureSettings::Default && old.1 == DrawBorderSettings::Default && old.2 == MinimumUpdateIntervalSettings::Default);
+        let new = wgc_options((true, true, true), 30);
+        assert!(new.0 == CursorCaptureSettings::WithCursor && new.1 == DrawBorderSettings::WithoutBorder && new.2 == MinimumUpdateIntervalSettings::Custom(wgc_interval(30)));
     }
 }
 
