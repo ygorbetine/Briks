@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.24", {
+        "Se o Windows travar ao abrir a captura da tela, a chamada não cai mais: aparece um aviso em 10 segundos.",
+        NULL } },
     { "1.6.23", {
         "Entrar com Google: use uma conta @gmail.com. O aviso de idade mostra qual conta foi usada e diz o que falta.",
         "O Briks reabre no grupo, no canal ou na conversa em que você estava.",
