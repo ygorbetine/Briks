@@ -69,6 +69,11 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.23", {
+        "Entrar com Google: use uma conta @gmail.com. O aviso de idade mostra qual conta foi usada e diz o que falta.",
+        "O Briks reabre no grupo, no canal ou na conversa em que você estava.",
+        "Transmissão que não inicia agora deixa o motivo no registro (Configurações > Rede > Enviar log).",
+        NULL } },
     { "1.6.22", {
         "Transmissão em tela cheia: passe o mouse sobre ela e aperte F (ou clique no botão de expandir). F ou Esc voltam.",
         "A barra de baixo não muda mais de tamanho quando a taxa de quadros ou a velocidade variam.",
