@@ -88,6 +88,13 @@ static void kill_orphan_cores(const char *exe) {
     CloseHandle(snap);
 }
 
+static unsigned __stdcall drain_thread(void *h) {
+    char b[1024]; DWORD got = 0;
+    while (ReadFile((HANDLE)h, b, sizeof b, &got, NULL)) {}   /* falha quando o core sai */
+    CloseHandle((HANDLE)h);
+    return 0;
+}
+
 static unsigned __stdcall start_thread(void *unused) {
     (void)unused;
     WSADATA wsa;
@@ -144,8 +151,10 @@ static unsigned __stdcall start_thread(void *unused) {
         if (p && strchr(p, '}')) port = atoi(p + 7);
         if (len >= sizeof buf - 1) break;
     }
-    CloseHandle(rd);
-    if (port <= 0) { fail("O serviço de chamadas não respondeu a tempo."); return 0; }
+    if (port <= 0) { CloseHandle(rd); fail("O serviço de chamadas não respondeu a tempo."); return 0; }
+    /* O canal de saída do core fica ABERTO e é esvaziado até ele sair: fechado, qualquer eprintln!/println! lá dentro vira pânico
+       (foi o que derrubava quem transmitia num PC em que a captura sem contorno falha). */
+    { HANDLE t = (HANDLE)_beginthreadex(NULL, 0, drain_thread, rd, 0, NULL); if (t) CloseHandle(t); else CloseHandle(rd); }
 
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     struct sockaddr_in addr = { 0 };

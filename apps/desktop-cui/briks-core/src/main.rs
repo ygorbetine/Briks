@@ -70,6 +70,12 @@ static LIBLOG: LibLog = LibLog;
 #[tokio::main]
 async fn main() -> Result<()> {
     let _ = log::set_logger(&LIBLOG); log::set_max_level(log::LevelFilter::Warn);
+    // queda interna de qualquer tarefa vai para o rede.log (onde e o quê), senão o suporte só vê a conexão cair
+    std::panic::set_hook(Box::new(|p| {
+        let at = p.location().map(|l| format!("{}:{}", l.file().rsplit(['/', '\\']).next().unwrap_or(""), l.line())).unwrap_or_default();
+        let why = p.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+        netlog::write(&format!("erro interno em {at}: {}", why.chars().take(200).collect::<String>()));
+    }));
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str).unwrap_or("serve-ipc") {
         "import-electron" => std::process::exit(import::cli(&args[2..])),
