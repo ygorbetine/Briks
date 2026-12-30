@@ -85,8 +85,8 @@ static void view_main(cui_ctx *ui, app_state_t *s) {
     bool on = s->acct_configured;
     if (provider_button(ui, "google", "Continuar com Google", "G", logo(ui, 0), CUI_RGB(0xffffff), CUI_RGB(0x4285f4), CUI_RGB(0xffffff), on)) account_oauth(s, "google");
     if (g_more && provider_button(ui, "discord", "Continuar com Discord", "D", logo(ui, 1), CUI_RGB(0x5865f2), CUI_RGB(0xffffff), CUI_RGB(0x5865f2), on)) account_oauth(s, "discord");
-    cui_text(ui, g_more ? "Mais rápido e mais seguro: você entra com uma conta que já tem, sem criar outra senha."
-                                : "Mais rápido e mais seguro: você entra com a conta Google, sem criar outra senha.", .color = B_MUTED, .size = 13);
+    cui_text(ui, g_more ? "Mais rápido e mais seguro: você entra com uma conta que já tem, sem criar outra senha. No Google, use uma conta @gmail.com."
+                                : "Mais rápido e mais seguro: você entra com sua conta @gmail.com, sem criar outra senha. Contas de faculdade ou de trabalho costumam não informar a idade.", .color = B_MUTED, .size = 13);
     messages(ui, s);
     cui_gap(ui, 4);
     if (g_more) {

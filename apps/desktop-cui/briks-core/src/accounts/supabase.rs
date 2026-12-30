@@ -223,7 +223,8 @@ pub(crate) fn session_of(v: &Value) -> AResult<Session> {
 impl AuthProvider for SupabaseProvider {
     fn oauth_url(&self, provider: OAuthProvider, redirect_to: &str, challenge: &str) -> String {
         let extra = if provider == OAuthProvider::Google && crate::accounts::age::google_birthday_on() {
-            format!("&scopes={}", url_encode("https://www.googleapis.com/auth/user.birthday.read"))
+            // prompt: mostra a escolha de conta e a permissão da data de novo (quem desmarcou uma vez consegue marcar)
+            format!("&scopes={}&prompt={}", url_encode("https://www.googleapis.com/auth/user.birthday.read"), url_encode("select_account consent"))
         } else { String::new() };
         format!("{}/auth/v1/authorize?provider={}&redirect_to={}&code_challenge={}&code_challenge_method=s256{}",
             self.base, provider.as_str(), url_encode(redirect_to), url_encode(challenge), extra)

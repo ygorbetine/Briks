@@ -34,11 +34,24 @@ pub fn age_hint_from(v: &Value, today: (i32, u32, u32)) -> &'static str {
     if age >= 18 { "adult" } else { "minor" }
 }
 
+/// A pessoa liberou a leitura da data? (o Google deixa desmarcar; sem o escopo a People API só entrega data pública)
+pub fn has_birthday_scope(info: &Value) -> Option<bool> {
+    info["scope"].as_str().map(|s| s.split_whitespace().any(|x| x.ends_with("/auth/user.birthday.read")))
+}
+
+fn token_scope(token: &str) -> Option<bool> {
+    let res = ureq::post("https://oauth2.googleapis.com/tokeninfo").timeout(std::time::Duration::from_secs(8)).send_form(&[("access_token", token)]);
+    res.ok().and_then(|r| r.into_json::<Value>().ok()).and_then(|v| has_birthday_scope(&v))
+}
+
 pub fn google_age_hint(token: &str) -> String {
     let res = ureq::get("https://people.googleapis.com/v1/people/me?personFields=birthdays")
         .set("Authorization", &format!("Bearer {token}")).timeout(std::time::Duration::from_secs(8)).call();
     match res.ok().and_then(|r| r.into_json::<Value>().ok()) {
-        Some(v) => age_hint_from(&v, civil_today()).to_string(),
+        Some(v) => match age_hint_from(&v, civil_today()) {
+            "unknown" if token_scope(token) == Some(false) => "noscope".into(),
+            hint => hint.to_string(),
+        },
         None => "error".into(),   // sem rede, permissão negada ou API desligada: diferente de "a conta não tem data"
     }
 }
@@ -57,6 +70,13 @@ mod t {
         assert_eq!(age_hint_from(&json!({ "birthdays": [{ "date": { "month": 5, "day": 1 } }] }), today), "unknown");   // sem ano
         assert_eq!(age_hint_from(&json!({}), today), "unknown");
         assert_eq!(age_hint_from(&b(2030, 1, 1), today), "unknown");
+    }
+    #[test]
+    fn birthday_scope_is_detected() {
+        let ok = json!({ "scope": "openid email https://www.googleapis.com/auth/user.birthday.read" });
+        assert_eq!(has_birthday_scope(&ok), Some(true));
+        assert_eq!(has_birthday_scope(&json!({ "scope": "openid email" })), Some(false));
+        assert_eq!(has_birthday_scope(&json!({})), None);   // resposta sem escopo: não afirma nada
     }
     #[test]
     fn civil_today_is_sane() { let (y, m, d) = civil_today(); assert!(y >= 2026 && (1..=12).contains(&m) && (1..=31).contains(&d)); }
