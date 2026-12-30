@@ -543,13 +543,61 @@ impl Default for QpGovernor { fn default() -> Self { Self::new() } }
 /// cada 3 s); em filme a 2 Mbps, −0,6 dB na média e −1,5 dB no pior quadro, com um quadro de 133 KB em vez de 106 (medido).
 pub const KEY_EVERY_S: u32 = 5;
 
+/// Prazo para o Windows abrir a captura (menor que os 15 s que a interface espera pelo primeiro quadro).
+const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+const OPEN_HUNG: &str = "O Windows não abriu a captura. Tente transmitir uma janela ou reinicie o PC.";
+
+/// Roda `open` numa thread à parte e desiste depois de `limit` (ou quando pedem para parar: motivo vazio). Uma abertura travada não se
+/// cancela: a thread fica para trás e, se um dia responder, o resultado é descartado (o Drop da captura a desliga).
+fn open_within<T: Send + 'static>(limit: Duration, stop: &AtomicBool, open: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let _ = tx.send(open()); });
+    let t0 = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100).min(limit)) {
+            Ok(r) => return r,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("A captura falhou ao abrir".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if stop.load(Ordering::Relaxed) { return Err(String::new()); }
+        if t0.elapsed() >= limit { return Err(OPEN_HUNG.into()); }
+    }
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+
+    struct Late(Arc<AtomicBool>);
+    impl Drop for Late { fn drop(&mut self) { self.0.store(true, Ordering::Relaxed); } }
+
+    #[test]
+    fn hung_capture_times_out_and_a_late_one_is_dropped() {
+        let dropped = Arc::new(AtomicBool::new(false));
+        let d = dropped.clone();
+        let t0 = Instant::now();
+        let r = open_within(Duration::from_millis(200), &AtomicBool::new(false), move || { std::thread::sleep(Duration::from_millis(600)); Ok(Late(d)) });
+        assert_eq!(r.err().as_deref(), Some(OPEN_HUNG));
+        assert!(t0.elapsed() < Duration::from_millis(550), "nao esperou a captura travada");
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(dropped.load(Ordering::Relaxed), "a captura atrasada tem de ser desligada");
+    }
+
+    #[test]
+    fn stop_while_opening_gives_up_without_reason() {
+        let r: Result<(), String> = open_within(Duration::from_secs(5), &AtomicBool::new(true), || { std::thread::sleep(Duration::from_secs(1)); Ok(()) });
+        assert_eq!(r, Err(String::new()));
+    }
+
+    #[test]
+    fn open_result_passes_through() {
+        assert_eq!(open_within(Duration::from_secs(5), &AtomicBool::new(false), || Ok(7)), Ok(7));
+        assert_eq!(open_within::<i32>(Duration::from_secs(5), &AtomicBool::new(false), || Err("janela não existe mais".into())), Err("janela não existe mais".into()));
+    }
+}
+
 /// Inicia o emissor numa thread. `ev` recebe eventos JSON ("share.local"...); `preview` = arquivo de quadro compartilhado da prévia.
 pub fn start_sender(gen: u64, idr: Arc<AtomicBool>, net: Arc<Mutex<crate::adapt::NetShared>>, cfg: ShareCfg, out: VideoOut, ev: mpsc::Sender<Value>, preview: Option<PathBuf>, dump: Option<PathBuf>) -> Result<Sender, String> {
-    // sem título de janela nem nome de monitor: o rede.log é colado em conversa de suporte
-    let what = match cfg.kind { crate::capture::SourceKind::Screen(_) => "tela inteira", crate::capture::SourceKind::Window(_) => "janela", crate::capture::SourceKind::Camera(_) => "camera", _ => "fonte de teste" };
-    crate::netlog::write(&format!("transmissao: abrindo a captura ({what}, {}p {} fps)", cfg.height, cfg.fps));
-    let cap = Capture::start(cfg.kind.clone(), cfg.fps, cfg.height, preview.is_some(), dump.is_some()).map_err(|e| { crate::netlog::write(&format!("transmissao: a captura nao abriu: {e}")); e.to_string() })?;
-    crate::netlog::write("transmissao: captura aberta, esperando o primeiro quadro");   // diagnóstico do "Iniciando…" que não termina: este é o 1º passo
     let stop = Arc::new(AtomicBool::new(false));
     idr.store(true, Ordering::Relaxed);
     let (tx, queued) = (out.tx.clone(), out.queued.clone());   // bytes esperando no pacer
@@ -561,6 +609,21 @@ pub fn start_sender(gen: u64, idr: Arc<AtomicBool>, net: Arc<Mutex<crate::adapt:
         // Um pânico aqui dentro não pode deixar a UI mostrando "transmitindo" para sempre: o laço roda protegido e, se cair,
         // a transmissão termina com aviso.
         let ev_panic = ev.clone();
+        // A captura abre AQUI, fora do ator da chamada, e com prazo: em alguns PCs o Windows nunca responde e, aberta no ator, congelava
+        // a chamada inteira (quem transmitia caía para os outros).
+        // sem título de janela nem nome de monitor: o rede.log é colado em conversa de suporte
+        let what = match cfg.kind { crate::capture::SourceKind::Screen(_) => "tela inteira", crate::capture::SourceKind::Window(_) => "janela", crate::capture::SourceKind::Camera(_) => "camera", _ => "fonte de teste" };
+        crate::netlog::write(&format!("transmissao: abrindo a captura ({what}, {}p {} fps)", cfg.height, cfg.fps));
+        let (kind, fps0, h0, pv0, raw0) = (cfg.kind.clone(), cfg.fps, cfg.height, preview.is_some(), dump.is_some());
+        let cap = match open_within(OPEN_TIMEOUT, &st, move || Capture::start(kind, fps0, h0, pv0, raw0).map_err(|e| e.to_string())) {
+            Ok(c) => c,
+            Err(why) => {
+                if !why.is_empty() { crate::netlog::write(&format!("transmissao: a captura nao abriu: {why}")); }
+                let _ = ev.try_send(json!({ "ev": "share.local", "gen": gen, "state": "off", "reason": why }));
+                return;
+            }
+        };
+        crate::netlog::write("transmissao: captura aberta, esperando o primeiro quadro");   // diagnóstico do "Iniciando…" que não termina
         let run = std::panic::AssertUnwindSafe(move || {
         use crate::adapt::{Controller, Estimator};
         let max_fps = cfg.fps.clamp(5, 120);
