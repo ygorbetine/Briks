@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.27", {
+        "Windows 10: transmitir a tela inteira não mostra mais a linha amarela em volta.",
+        NULL } },
     { "1.6.26", {
         "Transmissão de tela: agora funciona no Windows 10, que recusava a captura.",
         NULL } },
