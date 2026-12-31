@@ -125,6 +125,11 @@ impl Shared {
     pub fn push_bgra(&self, data: &[u8], w: usize, h: usize, stride: usize) {
         if w < 2 || h < 2 || stride < w * 4 || data.len() < stride * (h - 1) + w * 4 { return; }
         if !self.accept() { return; }
+        self.push_bgra_now(data, w, h, stride);
+    }
+    /// Como `push_bgra`, para quem já passou por `accept`.
+    pub(crate) fn push_bgra_now(&self, data: &[u8], w: usize, h: usize, stride: usize) {
+        if w < 2 || h < 2 || stride < w * 4 || data.len() < stride * (h - 1) + w * 4 { return; }
         let t0 = std::time::Instant::now();
         let (tw, th) = crate::video::fit_size(w, h, self.target_h.load(Ordering::Relaxed));
         let yuv = crate::video::bgra_to_i420_stride(data, stride, w, h, tw, th);
@@ -443,13 +448,22 @@ impl Capture {
             }
             SourceKind::Screen(h) => {
                 if refuses_primary(h) { return Err(anyhow!("teste: a tela principal está bloqueada (BRIKS_SHARE_NO_PRIMARY)")); }
-                let m = Monitor::from_raw_hmonitor(h as *mut std::ffi::c_void);
-                let mk = |b: DrawBorderSettings| Settings::new(m, opts.0, b, SecondaryWindowSettings::Default, opts.2, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
-                let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(opts.1)) {
-                    Ok(c) => c,
-                    Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); crate::netlog::write(&format!("transmissao: captura sem contorno falhou ({e}), tentando com contorno")); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de tela: {e}"))? }
+                // sem como desligar a borda amarela (Windows 10): tela inteira pela duplicação da área de trabalho, que não a desenha
+                let dup = if wgc_support().1 { None } else {
+                    match crate::dupcap::start(h, shared.clone(), stop.clone()) {
+                        Ok(th) => Some(Handle::Cam(th)),
+                        Err(e) => { crate::netlog::write(&format!("transmissao: captura sem borda indisponivel ({e}), usando a normal")); None }
+                    }
                 };
-                Handle::Wgc(Box::new(move || { let _ = c.stop(); }))
+                if let Some(d) = dup { d } else {
+                    let m = Monitor::from_raw_hmonitor(h as *mut std::ffi::c_void);
+                    let mk = |b: DrawBorderSettings| Settings::new(m, opts.0, b, SecondaryWindowSettings::Default, opts.2, DirtyRegionSettings::Default, ColorFormat::Bgra8, shared.clone());
+                    let c: CaptureControl<Handler, _> = match Handler::start_free_threaded(mk(opts.1)) {
+                        Ok(c) => c,
+                        Err(e) => { eprintln!("captura sem contorno amarelo indisponível ({e}); usando o contorno padrão"); crate::netlog::write(&format!("transmissao: captura sem contorno falhou ({e}), tentando com contorno")); Handler::start_free_threaded(mk(DrawBorderSettings::Default)).map_err(|e| anyhow!("captura de tela: {e}"))? }
+                    };
+                    Handle::Wgc(Box::new(move || { let _ = c.stop(); }))
+                }
             }
             SourceKind::Window(h) => {
                 let w = Window::from_raw_hwnd(h as *mut std::ffi::c_void);

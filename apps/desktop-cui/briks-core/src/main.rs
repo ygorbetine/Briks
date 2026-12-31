@@ -13,6 +13,8 @@ mod chat_events;
 mod adapt;
 mod camera;
 mod capture;
+#[cfg(windows)]
+mod dupcap;
 mod video;
 mod codec;
 mod fec;
