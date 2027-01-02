@@ -69,6 +69,15 @@ void call_request_in(const char *peer_id, const char *name) {
 /* ---------- tela cheia ---------- */
 void titlebar_set_fullscreen(bool on);   /* titlebar.c */
 static struct { bool applied; LONG_PTR style; RECT rc; } g_fsw;   /* estilo e retângulo de antes (janela maximizada volta maximizada: o estilo guarda isso) */
+/* Windows 11 arredonda os cantos e põe um fio de borda na janela: em tela cheia os dois saem */
+static void window_corners(HWND h, bool normal) {
+    typedef HRESULT (WINAPI *set_t)(HWND, DWORD, const void *, DWORD);
+    HMODULE m = LoadLibraryA("dwmapi.dll"); set_t set = m ? (set_t)(void *)GetProcAddress(m, "DwmSetWindowAttribute") : NULL;
+    if (!set) return;
+    const DWORD corner = normal ? 0 : 1, border = normal ? 0xFFFFFFFF : 0xFFFFFFFE;
+    set(h, 33, &corner, sizeof corner); set(h, 34, &border, sizeof border);
+}
+bool call_controls_visible(void) { return g_bar_visible; }
 void call_set_fullscreen(app_state_t *s, bool on) {
     if (g_call.fullscreen == on) return;
     g_call.fullscreen = on; g_call.last_move = -1;
@@ -82,12 +91,14 @@ void call_set_fullscreen(app_state_t *s, bool on) {
         MONITORINFO mi = { sizeof mi };
         if (!GetWindowRect(h, &g_fsw.rc) || !GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) return;
         g_fsw.style = GetWindowLongPtrA(h, GWL_STYLE);
+        window_corners(h, false);
         SetWindowLongPtrA(h, GWL_STYLE, g_fsw.style & ~(LONG_PTR)WS_OVERLAPPEDWINDOW);
         SetWindowPos(h, NULL, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
                      SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
         g_fsw.applied = true;
     } else if (!on && g_fsw.applied) {
         g_fsw.applied = false;
+        window_corners(h, true);
         SetWindowLongPtrA(h, GWL_STYLE, g_fsw.style);
         SetWindowPos(h, NULL, g_fsw.rc.left, g_fsw.rc.top, g_fsw.rc.right - g_fsw.rc.left, g_fsw.rc.bottom - g_fsw.rc.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
     }
@@ -832,7 +843,7 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
     const bool fs = g_call.fullscreen;
     const bool modal = s->sh.dialog_open || s->kick_open || briks_modal_open();
     /* teclado: F11 alterna a tela cheia; Esc sai dela (se não houver diálogo aberto, que usa o Esc para fechar) */
-    if (cui_key_pressed(ui, CUI_KEY_F11)) call_set_fullscreen(s, !fs);
+    if (cui_key_pressed(ui, CUI_KEY_F11)) { if (!fs && s->call_mode == 1 && s->call_view == 0 && share_any_live(s)) share_cinema_toggle(s); else call_set_fullscreen(s, !fs); }
     else if (fs && !modal && cui_key_pressed(ui, CUI_KEY_ESCAPE)) call_set_fullscreen(s, false);
     /* F: tela cheia da transmissão. Tecla solta (sem Ctrl/Alt/Shift), só com o Briks em primeiro plano e fora de campos de texto */
     if (s->call_mode == 1 && s->call_view == 0 && !modal && !s->settings_open && !cui_wants_keyboard(ui) && cui_key_pressed(ui, CUI_KEY_F) && cui_key_mods(ui) == 0) share_cinema_toggle(s);
@@ -849,8 +860,10 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
     const bool compact = ew < 1120.0f, tiny = ew < 740.0f, bar_compact = ew < 900.0f;   /* 1280 px com o texto padrão (x1,12) ainda mostra os rótulos */
     const cui_rect barr = cui_get_rect(ui, cui_make_id(ui, "ctlbar"));
     const float bar_h = fmaxf(104.0f, barr.h > 0 ? barr.h + 26.0f : 104.0f);   /* a barra pode ter duas linhas; ela não depende do palco, então medir é seguro */
-    briks_ambient(ui, 0.85f);
-    cui_box(ui, .id = "callroot", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+    const bool cine = share_cinema_on();   /* transmissão em tela cheia: só o vídeo sobre preto */
+    if (!cine) briks_ambient(ui, 0.85f);
+    if (cine && !g_bar_visible && !modal) SetCursor(NULL);   /* o ponteiro some junto com a barra */
+    cui_box(ui, .id = "callroot", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL, .bg = cine ? CUI_RGB(0x000000) : CUI_RGBA(0x00000000)) {
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0) {
             if (!g_call.fullscreen) {
                 /* cabeçalho */
@@ -897,7 +910,7 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
                             if (tab(ui, 14, CUI_ICON_MESSAGE_SQUARE, "Chat", s->call_view == 1, compact, s->call_view == 1 ? 0 : g_call.unread)) s->call_view = 1;
                         }
                         if (s->call_mode == 1 && s->call_view == 0) share_hide_chip(ui, s, compact);   /* QoL-6 */
-                        if (head_icon(ui, 901, CUI_ICON_MAXIMIZE_2, "Tela cheia (F11)")) call_set_fullscreen(s, true);
+                        if (head_icon(ui, 901, CUI_ICON_MAXIMIZE_2, "Tela cheia (F11)")) { if (s->call_mode == 1 && s->call_view == 0 && share_any_live(s)) share_cinema_toggle(s); else call_set_fullscreen(s, true); }
                     }
                 }
                 cui_separator(ui);
@@ -939,7 +952,7 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
                 }
                 /* tamanho do palco a partir da janela (menos a faixa de 3 px do topo), nunca de uma caixa medida: os blocos têm tamanho fixo em px,
                    então medir o palco ou a raiz realimentava o tamanho antigo (ao sair da tela cheia a barra era empurrada para fora) */
-                const float rw = vp.x, rh = vp.y - 4.0f - titlebar_height();   /* desconta a barra de título própria: sem isto o palco passava da base da janela e a barra de controles saía cortada */
+                const float rw = vp.x, rh = vp.y - (cine ? 0.0f : 4.0f) - titlebar_height();   /* desconta a barra de título própria: sem isto o palco passava da base da janela e a barra de controles saía cortada */
                 float W = rw - pad * 2, H = rh - (g_call.fullscreen ? 0.0f : 70.0f + 1.0f + bar_h) - pad * 2;
                 if (s->net_failed || s->net_ask[0]) H -= 78.0f;                              /* faixa "não foi possível entrar pelo servidor" */
                 if (s->in_room && s->rtc_overflow > 0) H -= 46.0f;           /* faixa "+N pessoas fora da grade" */

@@ -1415,13 +1415,14 @@ static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, co
     g_tiles++;
     if (!compact && r.w > 0 && pt_in(r, cui_mouse_pos(ui))) g_hover_key = key;
     /* 1.5.20: nome, olhinho, qualidade e volume só aparecem com o mouse sobre a transmissão (a miniatura compacta mantém o nome) */
-    const bool hov = compact || (r.w > 0 && pt_in(r, cui_mouse_pos(ui)) && !s_modal_hint);
-    cui_box(ui, .id = "vt", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL, .radius = 20, .bg = CUI_RGBA(0x1a0a2680), .border = 1, .border_color = CUI_RGBA(0x6d5cf655)) {
+    const bool cine = g_cinema == key && g_call.fullscreen;   /* tela cheia: sem moldura, o vídeo encosta nas bordas e o resto é preto */
+    const bool hov = compact || (r.w > 0 && pt_in(r, cui_mouse_pos(ui)) && !s_modal_hint && (!cine || call_controls_visible()));
+    cui_box(ui, .id = "vt", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL, .radius = cine ? 0 : 20, .bg = cine ? CUI_RGB(0x000000) : CUI_RGBA(0x1a0a2680), .border = cine ? 0 : 1, .border_color = CUI_RGBA(0x6d5cf655)) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER, .gap = 10) {
             if (tex && tw > 0 && th > 0 && r.w > 60 && r.h > 60) {
                 /* O retângulo exibido sai do container e da razão de aspecto SUAVIZADA, nunca do tamanho do quadro decodificado: trocar a
                    resolução da fonte (1080p <-> 720p), a redução ou a textura não faz a imagem diminuir/aumentar (a textura antiga fica até a nova chegar) */
-                float aw = r.w - 16, ah = r.h - 16, dw, dh;
+                float aw = r.w - (cine ? 0 : 16), ah = r.h - (cine ? 0 : 16), dw, dh;
                 const float ar = (key >= 0 && key < 2 * FV_N) ? share_aspect_update(&g_aspect[key], tw, th) : (float)tw / (float)th;
                 share_fit_rect(aw, ah, ar, &dw, &dh);
                 const float sc = dw / (float)tw;
@@ -1430,13 +1431,13 @@ static bool video_tile(cui_ctx *ui, int key, cui_texture tex, int tw, int th, co
                 if (zv) {
                     /* quem assiste: roda do mouse ou pinça ampliam em torno do ponteiro, arrastar move; a moldura fica do tamanho
                        da imagem encaixada (cantos curvos, nada vaza) e o zoom nunca fica abaixo do encaixe */
-                    cui_box(ui, .width = CUI_PX(floorf(dw)), .height = CUI_PX(floorf(dh)), .radius = 13, .clip = true) {
+                    cui_box(ui, .width = CUI_PX(floorf(dw)), .height = CUI_PX(floorf(dh)), .radius = cine ? 0 : 13, .clip = true) {
                         if (!annot_tile_image(ui, g_vt_s, key, tex, tw, th, zv, floorf(dw), floorf(dh), sc))   /* anotações: com desenho ou ferramenta ativa, a imagem sai pela camada própria (annot.c) */
                         cui_image_viewer_ex(ui, "zv", tex, tw, th, zv, &(cui_image_viewer_opts){ .width = CUI_FILL, .height = CUI_PX(floorf(dh)), .max_zoom = sc * 8, .no_toolbar = true });
                     }
                     if (share_zoom_clamp(&zv->zoom, &zv->cx, &zv->cy, sc, 8)) zoom_pct = share_zoom_pct(zv->zoom, sc);
                     if (key >= 0 && key < 2 * FV_N) g_zoom_pct[key] = zoom_pct;
-                } else cui_image(ui, tex, .width = CUI_PX(floorf(dw)), .height = CUI_PX(floorf(dh)), .radius = 13);
+                } else cui_image(ui, tex, .width = CUI_PX(floorf(dw)), .height = CUI_PX(floorf(dh)), .radius = cine ? 0 : 13);
             } else {
                 if (key >= 0 && key < 2 * FV_N && !tex) share_aspect_reset(&g_aspect[key]);   /* tile sem imagem: a próxima transmissão começa do zero */
                 cui_icon(ui, CUI_ICON_MONITOR, 34, B_C3);

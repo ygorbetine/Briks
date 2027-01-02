@@ -152,7 +152,7 @@ static void frame(cui_ctx *ui) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {   /* pilha: a abertura (intro.c) cobre a janela toda, barra de título incluída */
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0) {
         titlebar_draw(ui, &state);   /* barra de título própria (titlebar.c) */
-        briks_gradient_bar(ui);
+        if (!share_cinema_on()) briks_gradient_bar(ui);
         cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
             switch (state.screen) {
             case SCREEN_AUTH: ui_auth(ui, &state); break;

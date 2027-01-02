@@ -77,7 +77,7 @@ bool titlebar_proc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res) {
     case WM_NCCALCSIZE:
         if (w) {   /* sem moldura nem título do sistema: o cliente é a janela toda (maximizada, recua a borda invisível para não passar da tela) */
             NCCALCSIZE_PARAMS *p = (NCCALCSIZE_PARAMS *)l;
-            if (IsZoomed(h)) {
+            if (IsZoomed(h) && !g_fullscreen) {   /* em tela cheia não recua: sobraria uma margem em volta */
                 const UINT dpi = GetDpiForWindow(h);
                 const int fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi), fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
                 p->rgrc[0].left += fx; p->rgrc[0].right -= fx; p->rgrc[0].top += fy; p->rgrc[0].bottom -= fy;

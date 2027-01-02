@@ -434,6 +434,7 @@ void ui_share_notice_row(cui_ctx *ui, app_state_t *s);        /* a linha do avis
 bool ui_share_stage(cui_ctx *ui, app_state_t *s, float W, float H, int layout);             /* palco do modo Transmissão; false = ninguém transmitindo */
 bool share_peer_live(const app_state_t *s, int slot);
 bool share_hide_chip(cui_ctx *ui, app_state_t *s, bool compact);   /* QoL-6: atalho "Parar de ver" na barra (2+ transmissões); true se desenhou */
+bool call_controls_visible(void);                        /* em tela cheia: a barra e o ponteiro estão à mostra */
 bool share_cinema_on(void);                              /* uma transmissão em tela cheia sozinha */
 void share_cinema_off(void);
 void share_cinema_toggle(app_state_t *s);                /* atalho F no modo Transmissão */
