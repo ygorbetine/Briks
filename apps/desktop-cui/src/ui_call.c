@@ -851,8 +851,14 @@ void ui_call(cui_ctx *ui, app_state_t *s) {
     {
         const cui_vec2 m = cui_mouse_pos(ui);
         if (g_call.last_move < 0 || fabsf(m.x - g_call.mx) > 1.0f || fabsf(m.y - g_call.my) > 1.0f || cui_mouse_down(ui, CUI_MOUSE_LEFT)) { g_call.last_move = now; g_call.mx = m.x; g_call.my = m.y; }
-        g_bar_visible = !g_call.fullscreen || now - g_call.last_move < 3.0 || g_aud_open || g_son_open || modal;
-        if (g_call.fullscreen && g_bar_visible) cui_request_wakeup(ui, 0.5f);
+        /* em tela cheia: com o ponteiro fora da tela (noutro monitor) os controles saem na hora; em cima da barra, ela fica */
+        bool away = false;
+        HWND wh = g_call.fullscreen && s->app ? (HWND)cui_app_native_window(s->app) : NULL;
+        if (wh && IsWindowVisible(wh)) { POINT p; RECT wr; away = GetCursorPos(&p) && GetWindowRect(wh, &wr) && !PtInRect(&wr, p); }
+        const cui_rect br = cui_get_rect(ui, cui_make_id(ui, "ctlbar"));
+        const bool on_bar = g_bar_visible && br.w > 0 && m.x >= br.x && m.x < br.x + br.w && m.y >= br.y && m.y < br.y + br.h;
+        g_bar_visible = !g_call.fullscreen || (!away && (on_bar || now - g_call.last_move < 3.0)) || g_aud_open || g_son_open || modal;
+        if (g_call.fullscreen) cui_request_wakeup(ui, 0.2f);   /* o ponteiro saindo da tela não gera evento: confere de tempos em tempos */
     }
     char title[120], st[160]; call_room_title(s, title, sizeof title); rtc_status_text(s, st, sizeof st);
     /* os limites usam a largura "em texto": com o texto no Máximo (x1,4) os rótulos saem mais cedo */
