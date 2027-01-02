@@ -69,6 +69,9 @@ void update_dialog(cui_ctx *ui, app_state_t *s) {
 
 typedef struct { const char *version; const char *items[14]; } notes_t;
 static const notes_t NOTES[] = {
+    { "1.6.28", {
+        "Tela cheia da transmissão: o vídeo ocupa a tela toda, com fundo preto, como em um player de vídeo.",
+        NULL } },
     { "1.6.27", {
         "Windows 10: transmitir a tela inteira não mostra mais a linha amarela em volta.",
         NULL } },
